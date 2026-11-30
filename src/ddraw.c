@@ -563,7 +563,7 @@ static HWND create_dialog(DWORD ex_style, LPCSTR class_name, LPCSTR title, DWORD
 	return window;
 }
 
-static HWND WINAPI hooked_CreateWindowExA(DWORD ex_style, LPCSTR class_name, LPCSTR title, DWORD style,
+static HWND create_window(DWORD ex_style, LPCSTR class_name, LPCSTR title, DWORD style,
 	int x, int y, int width, int height, HWND parent, HMENU menu, HINSTANCE instance, void *param)
 {
 	struct surface *parent_surface;
@@ -584,7 +584,47 @@ static HWND WINAPI hooked_CreateWindowExA(DWORD ex_style, LPCSTR class_name, LPC
 		parent, menu, instance, param);
 }
 
-static BOOL WINAPI hooked_MoveWindow(HWND window, int x, int y, int width, int height, BOOL repaint)
+/*
+ * The game lays out a dialog by creating a Windows dialog from a template and
+ * reading the positions of its controls, in pixels. The layout only comes out
+ * as the game's artwork expects at 96 DPI, so the template dialog is created
+ * DPI-unaware, and the game is told the dialog base units of 96 DPI.
+ */
+static HWND WINAPI hooked_CreateDialogParamA(HINSTANCE instance, LPCSTR name, HWND parent, DLGPROC proc, LPARAM param)
+{
+	DPI_AWARENESS_CONTEXT previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
+	HWND dialog = CreateDialogParamA(instance, name, parent, proc, param);
+
+	SetThreadDpiAwarenessContext(previous);
+	return dialog;
+}
+
+static LONG WINAPI hooked_GetDialogBaseUnits(void)
+{
+	DPI_AWARENESS_CONTEXT previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
+	LONG units = GetDialogBaseUnits();
+
+	SetThreadDpiAwarenessContext(previous);
+	return units;
+}
+
+/*
+ * The game creates and sizes a dialog's window from the dialog procedure of
+ * the template dialog, which Windows calls DPI-unaware. The windows that this
+ * DLL makes are never DPI-unaware.
+ */
+static HWND WINAPI hooked_CreateWindowExA(DWORD ex_style, LPCSTR class_name, LPCSTR title, DWORD style,
+	int x, int y, int width, int height, HWND parent, HMENU menu, HINSTANCE instance, void *param)
+{
+	DPI_AWARENESS_CONTEXT previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+	HWND window = create_window(ex_style, class_name, title, style, x, y, width, height,
+		parent, menu, instance, param);
+
+	SetThreadDpiAwarenessContext(previous);
+	return window;
+}
+
+static BOOL move_window(HWND window, int x, int y, int width, int height, BOOL repaint)
 {
 	struct surface *surface = surface_of_window(window);
 	struct surface *parent;
@@ -607,6 +647,15 @@ static BOOL WINAPI hooked_MoveWindow(HWND window, int x, int y, int width, int h
 	if (parent && (GetWindowLongA(window, GWL_STYLE) & WS_CHILD))
 		return place_child(parent, window, x, y, width, height, repaint);
 	return MoveWindow(window, x, y, width, height, repaint);
+}
+
+static BOOL WINAPI hooked_MoveWindow(HWND window, int x, int y, int width, int height, BOOL repaint)
+{
+	DPI_AWARENESS_CONTEXT previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+	BOOL result = move_window(window, x, y, width, height, repaint);
+
+	SetThreadDpiAwarenessContext(previous);
+	return result;
 }
 
 static BOOL WINAPI hooked_ShowWindow(HWND window, int command)
@@ -845,6 +894,8 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
 
 		hook("USER32.dll", "RegisterClassA", hooked_RegisterClassA);
 		hook("USER32.dll", "CreateWindowExA", hooked_CreateWindowExA);
+		hook("USER32.dll", "CreateDialogParamA", hooked_CreateDialogParamA);
+		hook("USER32.dll", "GetDialogBaseUnits", hooked_GetDialogBaseUnits);
 		hook("USER32.dll", "MoveWindow", hooked_MoveWindow);
 		hook("USER32.dll", "ShowWindow", hooked_ShowWindow);
 		hook("USER32.dll", "GetWindowRect", hooked_GetWindowRect);
