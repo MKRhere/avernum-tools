@@ -58,6 +58,8 @@ Dialog 810 (the resolution prompt, `0x446611`) is a real `DialogBoxParamA` dialo
 | 1 | covers the desktop | (desktop width − 800) / 2 + 10 | (desktop height − 600) / 2 + 5 |
 | 0 | 800×600, centred, 20 px above centre | 11 | 11 |
 
+`WinMain` calls `0x42C320` at `0x408453`, after it has read the preferences and before it shows the main window.
+The preferences dialog calls it at `0x41EBE6`.
 `0x4A6420` adds the offsets to a rectangle.
 `0x4A6530` subtracts the offsets from a mouse position.
 
