@@ -86,10 +86,26 @@ Dialogs get their device contexts at `0x4230E0`, `0x423283` and `0x423469`.
 
 The other indices were not identified.
 
+## Cutscenes
+
+The intro cutscene (`0x469D00` onwards) runs inside the `WM_LBUTTONDOWN` handler.
+It waits with `GetTickCount` loops and doesn't handle messages.
+`0x438B00` polls for a click or key with `PeekMessageA` on the mouse and key ranges.
+`0x468519` validates the client area of the main window, so that a paint message doesn't stay pending.
+After a click during the cutscene, Windows replaces the window with a "Not Responding" copy.
+The unmodified game does this too.
+
+## Background pattern
+
+`0x42D378` creates a pattern brush for the wood background.
+The pattern is aligned to the client area, not to the layout offsets, so the background differs between the two values of `0x4B42A4`.
+
 ## Windows display scaling
 
 The game is not DPI-aware.
 At 175% scaling, Windows stretches the 800×600 window to 1400×1050 with smoothing.
+In a DPI-aware process the main window draws the same pixels: the party creation screen is identical to the unmodified game's with "Avernum takes up full screen" off.
+The Settings dialog is 443×425 in a DPI-aware process and 444×424 otherwise.
 
 ## Existing tools
 
