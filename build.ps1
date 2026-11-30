@@ -8,5 +8,5 @@ zig cc -target x86-windows-gnu -shared -O2 -s -Wall -Wextra `
 	-o (Join-Path $build 'ddraw.dll') `
 	(Join-Path $PSScriptRoot 'src\ddraw.c') `
 	(Join-Path $PSScriptRoot 'src\ddraw.def') `
-	-luser32
+	-luser32 -lgdi32
 exit $LASTEXITCODE
