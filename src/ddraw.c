@@ -5,23 +5,46 @@
  * switch the display to 800x600. Windows loads this DLL from the game folder
  * instead of the system ddraw.dll.
  *
- * The game draws with GDI to the device context of its main window. This DLL
- * gives the game an 800x600 bitmap to draw to instead, and shows the bitmap
- * scaled at 4:3 in the main window. The game's "Avernum takes up full screen"
- * setting chooses between a borderless window that covers the monitor and a
- * normal resizable window.
+ * The game draws with GDI to the device contexts of its main window and of its
+ * dialogs, which are separate top-level windows. This DLL gives the game a
+ * bitmap to draw each window to instead, and shows the bitmaps scaled. The main
+ * window keeps 4:3. The game's "Avernum takes up full screen" setting chooses
+ * between a borderless main window that covers the monitor and a normal
+ * resizable one.
  *
  * "Game coordinates" are positions on the 800x600 desktop that the game is
- * told about. "View coordinates" are positions in the client area of the real
- * main window.
+ * told about, or in the client area of one of its windows. The "view" is the
+ * part of the real main window that shows the game's desktop.
  */
 #include <windows.h>
 
 #define GAME_WIDTH 800
 #define GAME_HEIGHT 600
-#define MAX_CHILDREN 8
+#define MAX_DIALOGS 16
+#define MAX_CHILDREN 16
 
-static HWND main_window;
+/* The largest scale_denominator, which the height of the view being a multiple of 3 gives. */
+#define MAX_STEP (GAME_HEIGHT / 3)
+
+/* A window of the game and the bitmap that the game draws it to. */
+struct surface {
+	HWND window;
+	HDC dc;
+	HBITMAP bitmap;
+	/* The size of the client area in game coordinates. The bitmap is MAX_STEP larger each way. */
+	SIZE size;
+	/* The part of the real client area that shows the bitmap. */
+	RECT area;
+	/* The window rectangle of a dialog on the game's desktop. */
+	RECT rect;
+	/* The number of GetDC calls on a dialog that the game hasn't released yet. */
+	int dc_depth;
+};
+
+/* The area of main_surface is the view. */
+static struct surface main_surface;
+static struct surface dialogs[MAX_DIALOGS];
+
 static WNDPROC game_proc;
 
 /* TRUE while the main window is borderless and covers its monitor. */
@@ -30,22 +53,45 @@ static BOOL fullscreen = TRUE;
 /* Where the resizable window was when the game last left that mode. Empty until then. */
 static RECT windowed_rect;
 
-/* The device context of the 800x600 bitmap that the game draws its main window to. */
-static HDC buffer_dc;
-
-/* The part of the main window's client area that shows the bitmap. */
-static RECT view;
-
 /* view height / GAME_HEIGHT in lowest terms. */
 static int scale_numerator = 1;
 static int scale_denominator = 1;
 
-/* The child windows of the main window, with their rectangles in game coordinates. */
+/* The child windows of the game's windows, with their rectangles in game coordinates. */
 static struct {
 	HWND window;
+	struct surface *parent;
 	RECT rect;
 } children[MAX_CHILDREN];
 static int child_count;
+
+static struct surface *surface_of_window(HWND window)
+{
+	int i;
+
+	if (!window)
+		return NULL;
+	if (window == main_surface.window)
+		return &main_surface;
+	for (i = 0; i < MAX_DIALOGS; i++)
+		if (dialogs[i].window == window)
+			return &dialogs[i];
+	return NULL;
+}
+
+static struct surface *surface_of_dc(HDC dc)
+{
+	int i;
+
+	if (!dc)
+		return NULL;
+	if (dc == main_surface.dc)
+		return &main_surface;
+	for (i = 0; i < MAX_DIALOGS; i++)
+		if (dialogs[i].dc == dc)
+			return &dialogs[i];
+	return NULL;
+}
 
 static int greatest_common_divisor(int a, int b)
 {
@@ -58,19 +104,20 @@ static int greatest_common_divisor(int a, int b)
 	return a;
 }
 
-/* Fits the largest 4:3 rectangle in a client area of the passed size. */
+/* Fits the largest 4:3 rectangle in a main window client area of the passed size. */
 static void set_view(int width, int height)
 {
+	RECT *view = &main_surface.area;
 	int view_width, view_height, divisor;
 
 	view_height = min(height, width * 3 / 4);
 	/* A height that is a multiple of 3 has a whole 4:3 width. */
 	view_height = max(view_height - view_height % 3, 3);
 	view_width = view_height / 3 * 4;
-	view.left = (width - view_width) / 2;
-	view.top = (height - view_height) / 2;
-	view.right = view.left + view_width;
-	view.bottom = view.top + view_height;
+	view->left = (width - view_width) / 2;
+	view->top = (height - view_height) / 2;
+	view->right = view->left + view_width;
+	view->bottom = view->top + view_height;
 	divisor = greatest_common_divisor(view_height, GAME_HEIGHT);
 	scale_numerator = view_height / divisor;
 	scale_denominator = GAME_HEIGHT / divisor;
@@ -81,8 +128,8 @@ static int scaled(int length)
 	return length * scale_numerator / scale_denominator;
 }
 
-/* Converts a rectangle from game coordinates to view coordinates. */
-static void to_view(int *x, int *y, int *width, int *height)
+/* Converts a rectangle in a window's client area from game coordinates to real ones. */
+static void to_real(const struct surface *surface, int *x, int *y, int *width, int *height)
 {
 	int right = scaled(*x + *width);
 	int bottom = scaled(*y + *height);
@@ -91,43 +138,49 @@ static void to_view(int *x, int *y, int *width, int *height)
 	*y = scaled(*y);
 	*width = right - *x;
 	*height = bottom - *y;
-	*x += view.left;
-	*y += view.top;
+	*x += surface->area.left;
+	*y += surface->area.top;
 }
 
-/* Returns -1 for a position left of or above the view, which the game treats as outside its window. */
-static int to_game_axis(int position, int view_start)
+/* Returns -1 for a position left of or above the area, which the game treats as outside its window. */
+static int to_game_axis(int position, int area_start)
 {
-	position -= view_start;
+	position -= area_start;
 	return position < 0 ? -1 : position * scale_denominator / scale_numerator;
 }
 
-/* Converts a point from view coordinates to game coordinates. */
-static void to_game(POINT *point)
+/* Converts a point in a window's client area from real coordinates to game ones. */
+static void to_game(const struct surface *surface, POINT *point)
 {
-	point->x = to_game_axis(point->x, view.left);
-	point->y = to_game_axis(point->y, view.top);
+	point->x = to_game_axis(point->x, surface->area.left);
+	point->y = to_game_axis(point->y, surface->area.top);
 }
 
-/* Shows a rectangle of the bitmap, passed in game coordinates. NULL shows all of it and blacks out the rest of the window. */
-static void present(const RECT *changed)
+/*
+ * Shows a rectangle of a window's bitmap, passed in game coordinates.
+ * NULL shows all of it and blacks out the rest of the window.
+ */
+static void present(struct surface *surface, const RECT *changed)
 {
-	RECT source = {0, 0, GAME_WIDTH, GAME_HEIGHT};
+	int step = scale_denominator;
+	const RECT *area = &surface->area;
+	RECT whole, source;
 	int x, y, width, height;
 	HDC dc;
 
+	/*
+	 * A source rectangle on multiples of scale_denominator maps to whole real
+	 * pixels, so a partial update puts each pixel where a full update puts it.
+	 * The spare pixels of the bitmap let the last multiple lie past the client
+	 * area.
+	 */
+	SetRect(&whole, 0, 0, (surface->size.cx + step - 1) / step * step, (surface->size.cy + step - 1) / step * step);
+	source = whole;
 	if (changed) {
-		int step = scale_denominator;
-
-		/*
-		 * A source rectangle on multiples of scale_denominator maps to whole
-		 * view pixels, so a partial update puts each pixel where a full update
-		 * puts it.
-		 */
 		source.left = max(changed->left, 0) / step * step;
 		source.top = max(changed->top, 0) / step * step;
-		source.right = min((changed->right + step - 1) / step * step, GAME_WIDTH);
-		source.bottom = min((changed->bottom + step - 1) / step * step, GAME_HEIGHT);
+		source.right = min((changed->right + step - 1) / step * step, whole.right);
+		source.bottom = min((changed->bottom + step - 1) / step * step, whole.bottom);
 		if (source.left >= source.right || source.top >= source.bottom)
 			return;
 	}
@@ -135,10 +188,20 @@ static void present(const RECT *changed)
 	y = source.top;
 	width = source.right - source.left;
 	height = source.bottom - source.top;
-	to_view(&x, &y, &width, &height);
+	to_real(surface, &x, &y, &width, &height);
 
-	dc = GetDC(main_window);
-	if (scale_denominator == 1) {
+	dc = GetDC(surface->window);
+	if (!changed) {
+		RECT client;
+
+		GetClientRect(surface->window, &client);
+		ExcludeClipRect(dc, area->left, area->top, area->right, area->bottom);
+		PatBlt(dc, 0, 0, client.right, client.bottom, BLACKNESS);
+		SelectClipRgn(dc, NULL);
+	}
+	/* The spare pixels of the bitmap are not part of the window. */
+	IntersectClipRect(dc, area->left, area->top, area->right, area->bottom);
+	if (step == 1) {
 		/* A whole-number scale repeats each pixel. */
 		SetStretchBltMode(dc, COLORONCOLOR);
 	} else {
@@ -146,8 +209,6 @@ static void present(const RECT *changed)
 		SetStretchBltMode(dc, HALFTONE);
 		SetBrushOrgEx(dc, 0, 0, NULL);
 		if (changed) {
-			int step = scale_denominator;
-
 			/*
 			 * Smoothing blends neighbouring pixels. The rectangle is stretched
 			 * with a margin, clipped to the part that changed, so that its edge
@@ -156,70 +217,72 @@ static void present(const RECT *changed)
 			IntersectClipRect(dc, x, y, x + width, y + height);
 			source.left = max(source.left - step, 0);
 			source.top = max(source.top - step, 0);
-			source.right = min(source.right + step, GAME_WIDTH);
-			source.bottom = min(source.bottom + step, GAME_HEIGHT);
+			source.right = min(source.right + step, whole.right);
+			source.bottom = min(source.bottom + step, whole.bottom);
 			x = source.left;
 			y = source.top;
 			width = source.right - source.left;
 			height = source.bottom - source.top;
-			to_view(&x, &y, &width, &height);
+			to_real(surface, &x, &y, &width, &height);
 		}
 	}
-	StretchBlt(dc, x, y, width, height, buffer_dc, source.left, source.top,
+	StretchBlt(dc, x, y, width, height, surface->dc, source.left, source.top,
 		source.right - source.left, source.bottom - source.top, SRCCOPY);
-	if (!changed) {
-		RECT client;
-
-		GetClientRect(main_window, &client);
-		ExcludeClipRect(dc, view.left, view.top, view.right, view.bottom);
-		PatBlt(dc, 0, 0, client.right, client.bottom, BLACKNESS);
-	}
-	ReleaseDC(main_window, dc);
+	ReleaseDC(surface->window, dc);
 }
 
-/* Shows what the game drew to the bitmap since the last call. */
+/* Shows what the game drew to a window's bitmap since the last call. */
 static void flush(HDC dc)
 {
+	struct surface *surface = surface_of_dc(dc);
 	RECT bounds;
 
-	if (dc != buffer_dc)
-		return;
-	if (GetBoundsRect(dc, &bounds, DCB_RESET) & DCB_SET)
-		present(&bounds);
+	if (surface && (GetBoundsRect(dc, &bounds, DCB_RESET) & DCB_SET))
+		present(surface, &bounds);
 }
 
-static void create_buffer(void)
+/* Gives a window a bitmap for a client area of the passed size. The bitmap starts black. */
+static void size_surface(struct surface *surface, int width, int height)
 {
 	BITMAPINFO info = {0};
+	HBITMAP previous = surface->bitmap;
 
 	info.bmiHeader.biSize = sizeof(info.bmiHeader);
-	info.bmiHeader.biWidth = GAME_WIDTH;
-	info.bmiHeader.biHeight = -GAME_HEIGHT;
+	info.bmiHeader.biWidth = width + MAX_STEP;
+	info.bmiHeader.biHeight = -(height + MAX_STEP);
 	info.bmiHeader.biPlanes = 1;
 	info.bmiHeader.biBitCount = 32;
-	buffer_dc = CreateCompatibleDC(NULL);
-	SelectObject(buffer_dc, CreateDIBSection(buffer_dc, &info, DIB_RGB_COLORS, NULL, NULL, 0));
+	if (!surface->dc)
+		surface->dc = CreateCompatibleDC(NULL);
+	surface->bitmap = CreateDIBSection(NULL, &info, DIB_RGB_COLORS, NULL, NULL, 0);
+	SelectObject(surface->dc, surface->bitmap);
+	if (previous)
+		DeleteObject(previous);
 	/* GDI then records the bounding rectangle of everything drawn, which flush reads. */
-	SetBoundsRect(buffer_dc, NULL, DCB_ENABLE);
+	SetBoundsRect(surface->dc, NULL, DCB_ENABLE | DCB_RESET);
+	surface->size.cx = width;
+	surface->size.cy = height;
 }
 
-/*
- * Returns the screen position of the game's 800x600 desktop for windows that
- * are not scaled yet: the game's dialogs, which are separate top-level windows.
- * It is centred on the view.
- */
-static POINT origin(void)
+/* Sets a device context to the attributes of one that GetDC has just returned. */
+static void reset_dc(HDC dc)
 {
-	POINT point;
-
-	point.x = (view.left + view.right - GAME_WIDTH) / 2;
-	point.y = (view.top + view.bottom - GAME_HEIGHT) / 2;
-	ClientToScreen(main_window, &point);
-	return point;
+	SelectObject(dc, GetStockObject(SYSTEM_FONT));
+	SelectObject(dc, GetStockObject(BLACK_PEN));
+	SelectObject(dc, GetStockObject(WHITE_BRUSH));
+	SelectClipRgn(dc, NULL);
+	SetTextColor(dc, RGB(0, 0, 0));
+	SetBkColor(dc, RGB(255, 255, 255));
+	SetBkMode(dc, OPAQUE);
+	SetROP2(dc, R2_COPYPEN);
+	SetStretchBltMode(dc, BLACKONWHITE);
+	SetTextAlign(dc, TA_LEFT | TA_TOP);
+	SetMapMode(dc, MM_TEXT);
+	MoveToEx(dc, 0, 0, NULL);
 }
 
-/* Moves a child of the main window to a rectangle in game coordinates and remembers the rectangle. */
-static BOOL place_child(HWND window, int x, int y, int width, int height, BOOL repaint)
+/* Moves a child of one of the game's windows to a rectangle in game coordinates and remembers the rectangle. */
+static BOOL place_child(struct surface *parent, HWND window, int x, int y, int width, int height, BOOL repaint)
 {
 	int i;
 
@@ -227,16 +290,17 @@ static BOOL place_child(HWND window, int x, int y, int width, int height, BOOL r
 		;
 	if (i < MAX_CHILDREN) {
 		children[i].window = window;
+		children[i].parent = parent;
 		SetRect(&children[i].rect, x, y, x + width, y + height);
 		if (i == child_count)
 			child_count++;
 	}
-	to_view(&x, &y, &width, &height);
+	to_real(parent, &x, &y, &width, &height);
 	return MoveWindow(window, x, y, width, height, repaint);
 }
 
-/* Moves the children of the main window to where the view now shows them. */
-static void place_children(void)
+/* Moves the children of a window to where its area now shows them. */
+static void place_children(struct surface *parent)
 {
 	int i;
 
@@ -245,9 +309,74 @@ static void place_children(void)
 		int x = rect->left, y = rect->top;
 		int width = rect->right - rect->left, height = rect->bottom - rect->top;
 
-		to_view(&x, &y, &width, &height);
+		if (children[i].parent != parent)
+			continue;
+		to_real(parent, &x, &y, &width, &height);
 		MoveWindow(children[i].window, x, y, width, height, TRUE);
 	}
+}
+
+static void forget_children(struct surface *parent)
+{
+	int i = 0;
+
+	while (i < child_count) {
+		if (children[i].parent == parent)
+			children[i] = children[--child_count];
+		else
+			i++;
+	}
+}
+
+/*
+ * Sizes and moves the real window of a dialog to match its rectangle on the
+ * game's desktop. The game's dialogs have a border one pixel wide, which the
+ * real window shows as a black edge around the bitmap.
+ */
+static void place_dialog(struct surface *dialog)
+{
+	const RECT *view = &main_surface.area;
+	int border = max(scaled(1), 1);
+	int width = scaled(dialog->size.cx), height = scaled(dialog->size.cy);
+	POINT position;
+
+	position.x = view->left + scaled(dialog->rect.left);
+	position.y = view->top + scaled(dialog->rect.top);
+	ClientToScreen(main_surface.window, &position);
+	SetRect(&dialog->area, border, border, border + width, border + height);
+	SetWindowPos(dialog->window, NULL, position.x, position.y, width + 2 * border, height + 2 * border,
+		SWP_NOZORDER | SWP_NOACTIVATE);
+	place_children(dialog);
+}
+
+static void place_dialogs(void)
+{
+	int i;
+
+	for (i = 0; i < MAX_DIALOGS; i++)
+		if (dialogs[i].window)
+			place_dialog(&dialogs[i]);
+}
+
+/* Applies a window rectangle that the game chose for a dialog. */
+static void set_dialog_rect(struct surface *dialog, int x, int y, int width, int height)
+{
+	int client_width = max(width - 2, 1), client_height = max(height - 2, 1);
+
+	SetRect(&dialog->rect, x, y, x + width, y + height);
+	if (!dialog->bitmap || dialog->size.cx != client_width || dialog->size.cy != client_height)
+		size_surface(dialog, client_width, client_height);
+	place_dialog(dialog);
+}
+
+static void release_dialog(struct surface *dialog)
+{
+	static const struct surface empty;
+
+	forget_children(dialog);
+	DeleteDC(dialog->dc);
+	DeleteObject(dialog->bitmap);
+	*dialog = empty;
 }
 
 /* Returns how much larger a window with the passed style is than its client area. */
@@ -256,7 +385,7 @@ static SIZE frame_size(DWORD style)
 	RECT rect = {0, 0, 0, 0};
 	SIZE size;
 
-	AdjustWindowRectExForDpi(&rect, style, FALSE, 0, GetDpiForWindow(main_window));
+	AdjustWindowRectExForDpi(&rect, style, FALSE, 0, GetDpiForWindow(main_surface.window));
 	size.cx = rect.right - rect.left;
 	size.cy = rect.bottom - rect.top;
 	return size;
@@ -283,16 +412,17 @@ static RECT default_windowed_rect(const RECT *work)
 
 static void set_fullscreen(BOOL enable)
 {
+	HWND window = main_surface.window;
 	MONITORINFO monitor;
-	DWORD style = GetWindowLongA(main_window, GWL_STYLE);
+	DWORD style = GetWindowLongA(window, GWL_STYLE);
 	RECT rect;
 
 	if (enable == fullscreen)
 		return;
 	monitor.cbSize = sizeof(monitor);
-	GetMonitorInfoA(MonitorFromWindow(main_window, MONITOR_DEFAULTTONEAREST), &monitor);
+	GetMonitorInfoA(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor);
 	if (enable) {
-		GetWindowRect(main_window, &windowed_rect);
+		GetWindowRect(window, &windowed_rect);
 		rect = monitor.rcMonitor;
 	} else if (IsRectEmpty(&windowed_rect)) {
 		rect = default_windowed_rect(&monitor.rcWork);
@@ -302,15 +432,15 @@ static void set_fullscreen(BOOL enable)
 	fullscreen = enable;
 	/* The main window is disabled while one of the game's dialogs is open, which is when the setting changes. */
 	style = (style & (WS_VISIBLE | WS_DISABLED)) | WS_CLIPCHILDREN | (enable ? WS_POPUP : WS_OVERLAPPEDWINDOW);
-	SetWindowLongA(main_window, GWL_STYLE, style);
-	SetWindowPos(main_window, NULL, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+	SetWindowLongA(window, GWL_STYLE, style);
+	SetWindowPos(window, NULL, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
 		SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
 
 /* Changes the window rectangle that the user is dragging so that the client area is 4:3. */
 static void keep_aspect(WPARAM edge, RECT *rect)
 {
-	SIZE frame = frame_size(GetWindowLongA(main_window, GWL_STYLE));
+	SIZE frame = frame_size(GetWindowLongA(main_surface.window, GWL_STYLE));
 	int width = rect->right - rect->left - frame.cx;
 	int height = rect->bottom - rect->top - frame.cy;
 
@@ -331,25 +461,42 @@ static void keep_aspect(WPARAM edge, RECT *rect)
 
 static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
-	if (window == main_window) {
-		if (message >= WM_MOUSEFIRST && message <= WM_MBUTTONDBLCLK) {
-			POINT point = {(short)LOWORD(lparam), (short)HIWORD(lparam)};
+	struct surface *surface = surface_of_window(window);
 
-			to_game(&point);
-			lparam = MAKELPARAM(point.x, point.y);
-		} else if (message == WM_PAINT) {
-			/* The game repaints the bitmap. present(NULL) then repaints the window, including the black bars. */
-			LRESULT result = CallWindowProcA(game_proc, window, message, wparam, lparam);
+	if (!surface)
+		return CallWindowProcA(game_proc, window, message, wparam, lparam);
 
-			present(NULL);
-			return result;
-		} else if (message == WM_SIZE && wparam != SIZE_MINIMIZED) {
+	if (message >= WM_MOUSEFIRST && message <= WM_MBUTTONDBLCLK) {
+		POINT point = {(short)LOWORD(lparam), (short)HIWORD(lparam)};
+
+		to_game(surface, &point);
+		lparam = MAKELPARAM(point.x, point.y);
+	} else if (message == WM_PAINT) {
+		/* The game repaints the bitmap. present then repaints the whole real window. */
+		LRESULT result = CallWindowProcA(game_proc, window, message, wparam, lparam);
+
+		present(surface, NULL);
+		return result;
+	} else if (surface == &main_surface) {
+		if (message == WM_SIZE && wparam != SIZE_MINIMIZED) {
 			set_view(LOWORD(lparam), HIWORD(lparam));
-			place_children();
+			place_children(surface);
+			place_dialogs();
+		} else if (message == WM_MOVE) {
+			place_dialogs();
 		} else if (message == WM_SIZING) {
 			keep_aspect(wparam, (RECT *)lparam);
 			return TRUE;
 		}
+	} else if (message == WM_ERASEBKGND) {
+		/* The game lets Windows erase its dialogs with the white brush of their window class. */
+		PatBlt(surface->dc, 0, 0, surface->size.cx, surface->size.cy, WHITENESS);
+		return TRUE;
+	} else if (message == WM_NCDESTROY) {
+		LRESULT result = CallWindowProcA(game_proc, window, message, wparam, lparam);
+
+		release_dialog(surface);
+		return result;
 	}
 	return CallWindowProcA(game_proc, window, message, wparam, lparam);
 }
@@ -364,40 +511,74 @@ static ATOM WINAPI hooked_RegisterClassA(const WNDCLASSA *window_class)
 	return RegisterClassA(&copy);
 }
 
+static BOOL is_class(LPCSTR class_name, LPCSTR expected)
+{
+	return !IS_INTRESOURCE(class_name) && lstrcmpiA(class_name, expected) == 0;
+}
+
+static HWND create_main_window(DWORD ex_style, LPCSTR class_name, LPCSTR title, DWORD style,
+	HWND parent, HMENU menu, HINSTANCE instance, void *param)
+{
+	MONITORINFO monitor;
+	POINT primary = {0, 0};
+	const RECT *rect = &monitor.rcMonitor;
+
+	monitor.cbSize = sizeof(monitor);
+	GetMonitorInfoA(MonitorFromPoint(primary, MONITOR_DEFAULTTOPRIMARY), &monitor);
+	set_view(rect->right - rect->left, rect->bottom - rect->top);
+	size_surface(&main_surface, GAME_WIDTH, GAME_HEIGHT);
+	/*
+	 * The window stays hidden until the game shows it, which is after the game
+	 * has read its settings and chosen between the two window modes.
+	 * WS_CLIPCHILDREN keeps present off the scrollbars.
+	 */
+	style = (style & ~(WS_BORDER | WS_VISIBLE)) | WS_CLIPCHILDREN;
+	main_surface.window = CreateWindowExA(ex_style, class_name, title, style, rect->left, rect->top,
+		rect->right - rect->left, rect->bottom - rect->top, parent, menu, instance, param);
+	return main_surface.window;
+}
+
+static HWND create_dialog(DWORD ex_style, LPCSTR class_name, LPCSTR title, DWORD style,
+	int x, int y, int width, int height, HMENU menu, HINSTANCE instance, void *param)
+{
+	struct surface *dialog = NULL;
+	HWND window;
+	int i;
+
+	for (i = 0; i < MAX_DIALOGS && !dialog; i++)
+		if (!dialogs[i].window)
+			dialog = &dialogs[i];
+	/*
+	 * The game creates its dialogs without an owner. With the main window as
+	 * their owner they stay above it and don't get a taskbar button of their
+	 * own, so a dialog can't end up hidden behind the disabled main window.
+	 */
+	style = (style & ~WS_BORDER) | WS_CLIPCHILDREN;
+	window = CreateWindowExA(ex_style, class_name, title, style, 0, 0, 0, 0,
+		main_surface.window, menu, instance, param);
+	if (dialog && window) {
+		dialog->window = window;
+		set_dialog_rect(dialog, x, y, width, height);
+	}
+	return window;
+}
+
 static HWND WINAPI hooked_CreateWindowExA(DWORD ex_style, LPCSTR class_name, LPCSTR title, DWORD style,
 	int x, int y, int width, int height, HWND parent, HMENU menu, HINSTANCE instance, void *param)
 {
-	if (!main_window && !IS_INTRESOURCE(class_name) && lstrcmpA(class_name, "Avernum 3") == 0) {
-		MONITORINFO monitor;
-		POINT primary = {0, 0};
-		const RECT *rect = &monitor.rcMonitor;
+	struct surface *parent_surface;
 
-		monitor.cbSize = sizeof(monitor);
-		GetMonitorInfoA(MonitorFromPoint(primary, MONITOR_DEFAULTTOPRIMARY), &monitor);
-		set_view(rect->right - rect->left, rect->bottom - rect->top);
-		create_buffer();
-		/*
-		 * The window stays hidden until the game shows it, which is after the
-		 * game has read its settings and chosen between the two window modes.
-		 * WS_CLIPCHILDREN keeps present off the scrollbars.
-		 */
-		style = (style & ~(WS_BORDER | WS_VISIBLE)) | WS_CLIPCHILDREN;
-		main_window = CreateWindowExA(ex_style, class_name, title, style, rect->left, rect->top,
-			rect->right - rect->left, rect->bottom - rect->top, parent, menu, instance, param);
-		return main_window;
-	}
-	if (main_window && parent == main_window && (style & WS_CHILD)) {
+	if (!main_surface.window && is_class(class_name, "Avernum 3"))
+		return create_main_window(ex_style, class_name, title, style, parent, menu, instance, param);
+	if (main_surface.window && is_class(class_name, "Avernum 3 Dialogs"))
+		return create_dialog(ex_style, class_name, title, style, x, y, width, height, menu, instance, param);
+	parent_surface = surface_of_window(parent);
+	if (parent_surface && (style & WS_CHILD)) {
 		HWND child = CreateWindowExA(ex_style, class_name, title, style, 0, 0, 0, 0,
 			parent, menu, instance, param);
 
-		place_child(child, x, y, width, height, FALSE);
+		place_child(parent_surface, child, x, y, width, height, FALSE);
 		return child;
-	}
-	if (!(style & WS_CHILD)) {
-		POINT o = origin();
-
-		x += o.x;
-		y += o.y;
 	}
 	return CreateWindowExA(ex_style, class_name, title, style, x, y, width, height,
 		parent, menu, instance, param);
@@ -405,7 +586,10 @@ static HWND WINAPI hooked_CreateWindowExA(DWORD ex_style, LPCSTR class_name, LPC
 
 static BOOL WINAPI hooked_MoveWindow(HWND window, int x, int y, int width, int height, BOOL repaint)
 {
-	if (window == main_window) {
+	struct surface *surface = surface_of_window(window);
+	struct surface *parent;
+
+	if (surface == &main_surface) {
 		/*
 		 * The game places its main window from its "Avernum takes up full
 		 * screen" setting: over the desktop when on, and 800x600 in size,
@@ -415,24 +599,24 @@ static BOOL WINAPI hooked_MoveWindow(HWND window, int x, int y, int width, int h
 		set_fullscreen(y >= 0);
 		return TRUE;
 	}
-	if (main_window && GetParent(window) == main_window)
-		return place_child(window, x, y, width, height, repaint);
-	if (!(GetWindowLongA(window, GWL_STYLE) & WS_CHILD)) {
-		POINT o = origin();
-
-		x += o.x;
-		y += o.y;
+	if (surface) {
+		set_dialog_rect(surface, x, y, width, height);
+		return TRUE;
 	}
+	parent = surface_of_window(GetParent(window));
+	if (parent && (GetWindowLongA(window, GWL_STYLE) & WS_CHILD))
+		return place_child(parent, window, x, y, width, height, repaint);
 	return MoveWindow(window, x, y, width, height, repaint);
 }
 
 static BOOL WINAPI hooked_ShowWindow(HWND window, int command)
 {
+	struct surface *surface = surface_of_window(window);
 	BOOL result = ShowWindow(window, command);
 
-	/* The game doesn't erase the background of its main window, so a newly shown window has no content yet. */
-	if (window == main_window)
-		present(NULL);
+	/* A newly shown window has no content until the first WM_PAINT. */
+	if (surface)
+		present(surface, NULL);
 	return result;
 }
 
@@ -443,85 +627,117 @@ static BOOL WINAPI hooked_ShowWindow(HWND window, int command)
  */
 static BOOL WINAPI hooked_GetWindowRect(HWND window, RECT *rect)
 {
-	POINT o;
+	struct surface *surface = surface_of_window(window);
 
-	if (window == main_window || window == GetDesktopWindow())
+	if (surface == &main_surface || window == GetDesktopWindow())
 		return SetRect(rect, 0, 0, GAME_WIDTH, GAME_HEIGHT);
-	if (!GetWindowRect(window, rect))
-		return FALSE;
-	o = origin();
-	return OffsetRect(rect, -o.x, -o.y);
+	if (surface)
+		return CopyRect(rect, &surface->rect);
+	return GetWindowRect(window, rect);
 }
 
 static BOOL WINAPI hooked_GetClientRect(HWND window, RECT *rect)
 {
-	if (window == main_window)
-		return SetRect(rect, 0, 0, GAME_WIDTH, GAME_HEIGHT);
+	struct surface *surface = surface_of_window(window);
+
+	if (surface)
+		return SetRect(rect, 0, 0, surface->size.cx, surface->size.cy);
 	return GetClientRect(window, rect);
 }
 
 static BOOL WINAPI hooked_ScreenToClient(HWND window, POINT *point)
 {
+	struct surface *surface = surface_of_window(window);
 	BOOL result = ScreenToClient(window, point);
 
-	if (window == main_window)
-		to_game(point);
+	if (surface)
+		to_game(surface, point);
 	return result;
 }
 
 /*
- * Converts a rectangle of the game's client area to view coordinates.
- * A rectangle that covers the client area becomes NULL, which is the whole
- * window with its black bars. The game validates its client area during
- * cutscenes that don't handle messages; if the bars stayed invalid, a paint
- * message would stay pending and Windows would treat the game as not
- * responding.
+ * Converts a rectangle in a window's client area from game coordinates to real
+ * ones. A rectangle that covers the client area becomes NULL, which is the
+ * whole real window with its black bars. The game validates the client area of
+ * its main window during cutscenes that don't handle messages; if the bars
+ * stayed invalid, a paint message would stay pending and Windows would treat
+ * the game as not responding.
  */
-static const RECT *client_rect_to_view(const RECT *rect, RECT *converted)
+static const RECT *client_rect_to_real(const struct surface *surface, const RECT *rect, RECT *converted)
 {
 	int x, y, width, height;
 
-	if (!rect || (rect->left <= 0 && rect->top <= 0 && rect->right >= GAME_WIDTH && rect->bottom >= GAME_HEIGHT))
+	if (!rect || (rect->left <= 0 && rect->top <= 0 && rect->right >= surface->size.cx && rect->bottom >= surface->size.cy))
 		return NULL;
 	x = rect->left;
 	y = rect->top;
 	width = rect->right - rect->left;
 	height = rect->bottom - rect->top;
-	to_view(&x, &y, &width, &height);
+	to_real(surface, &x, &y, &width, &height);
 	SetRect(converted, x, y, x + width, y + height);
 	return converted;
 }
 
 static BOOL WINAPI hooked_InvalidateRect(HWND window, const RECT *rect, BOOL erase)
 {
+	struct surface *surface = surface_of_window(window);
 	RECT converted;
 
-	if (window == main_window)
-		rect = client_rect_to_view(rect, &converted);
+	if (surface)
+		rect = client_rect_to_real(surface, rect, &converted);
 	return InvalidateRect(window, rect, erase);
 }
 
 static BOOL WINAPI hooked_ValidateRect(HWND window, const RECT *rect)
 {
+	struct surface *surface = surface_of_window(window);
 	RECT converted;
 
-	if (window == main_window)
-		rect = client_rect_to_view(rect, &converted);
+	if (surface)
+		rect = client_rect_to_real(surface, rect, &converted);
 	return ValidateRect(window, rect);
 }
 
+/*
+ * The game keeps the device context of its main window for as long as it runs.
+ * For a dialog it gets one for each piece of drawing, at times while it holds
+ * another, and expects each to start with default attributes. A dialog has one
+ * bitmap and so one device context, whose attributes are saved for the outer
+ * user and reset for the inner one.
+ */
 static HDC WINAPI hooked_GetDC(HWND window)
 {
-	if (window && window == main_window)
-		return buffer_dc;
-	return GetDC(window);
+	struct surface *surface = surface_of_window(window);
+
+	if (!surface)
+		return GetDC(window);
+	if (surface != &main_surface) {
+		SaveDC(surface->dc);
+		surface->dc_depth++;
+		reset_dc(surface->dc);
+	}
+	return surface->dc;
 }
 
 static int WINAPI hooked_ReleaseDC(HWND window, HDC dc)
 {
-	if (dc == buffer_dc)
-		return 1;
-	return ReleaseDC(window, dc);
+	struct surface *surface = surface_of_dc(dc);
+
+	if (!surface)
+		return ReleaseDC(window, dc);
+	if (surface->dc_depth > 0) {
+		RestoreDC(dc, -1);
+		surface->dc_depth--;
+	}
+	return 1;
+}
+
+/* The game calls DeleteDC on the device context of a dialog after it has released it. */
+static BOOL WINAPI hooked_DeleteDC(HDC dc)
+{
+	if (surface_of_dc(dc))
+		return TRUE;
+	return DeleteDC(dc);
 }
 
 /* Every imported function that the game draws with ends in flush, so the window shows each drawing step as the game makes it. */
@@ -639,6 +855,7 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
 		hook("USER32.dll", "GetDC", hooked_GetDC);
 		hook("USER32.dll", "ReleaseDC", hooked_ReleaseDC);
 		hook("USER32.dll", "DrawTextA", hooked_DrawTextA);
+		hook("GDI32.dll", "DeleteDC", hooked_DeleteDC);
 		hook("GDI32.dll", "BitBlt", hooked_BitBlt);
 		hook("GDI32.dll", "StretchBlt", hooked_StretchBlt);
 		hook("GDI32.dll", "Rectangle", hooked_Rectangle);
