@@ -49,6 +49,30 @@ Dialog window handles are stored in the array at `0xC5C7F0`.
 Dialog layouts come from the 120 `DIALOG` resources: `0x420736` instantiates the template with `CreateDialogParamA`, reads the controls and destroys it.
 Dialog 810 (the resolution prompt, `0x446611`) is a real `DialogBoxParamA` dialog.
 
+## Dialogs
+
+`0x420640` creates a dialog.
+It instantiates the template with `CreateDialogParamA` and the dialog procedure `0x4207C0`.
+The `WM_INITDIALOG` handler of `0x4207C0` creates the dialog window, reads each control, and sizes the window with `MoveWindow` at `0x4210E4`.
+`0x4231C0` returns the rectangle of a control in pixels, relative to the template dialog.
+The pixel positions depend on the dialog base units, which are 8×16 at 96 DPI and 10×20 in a DPI-aware process at 175% scaling.
+`0x421120` closes a dialog.
+
+`0x4230D0` gets a device context for a dialog with `GetDC`, selects the font at `0xC5C968` and sets a transparent background.
+`0x437730` releases a device context: it calls `ReleaseDC` and then `DeleteDC` on it.
+`0x421A60` draws a dialog item and stores its device context at `0xC5C988` while it runs.
+`0x423230` and `0x423340` draw to the main device context, to the one at `0xC5C988`, or to one from their own `GetDC` call.
+
+The text input is an `edit` control, created at `0x421009` and stored at `0xC5C82C`.
+The game doesn't set its font.
+Its window procedure `0x41FBD0` sends `WM_COMMAND` 9 to the dialog for Enter and 8 for Escape.
+
+## Cursors
+
+`0x4095F0` loads the cursor resources with `LoadCursorA`: 89 to 97 into the table at `0xC69FC4`, and 120 into `0xC5C770`.
+The resources are 32×32.
+`LoadCursorA` loads them at 48×48 in a DPI-aware process at 175% scaling.
+
 ## Layout
 
 `0x42C320` positions the main window and the scrollbars.
