@@ -439,6 +439,12 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
 	if (reason == DLL_PROCESS_ATTACH) {
 		/* Without this, Windows gives the game a smaller desktop and stretches its windows with smoothing. */
 		SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+		/*
+		 * Cutscenes run for longer than five seconds without handling messages.
+		 * After a click in one, Windows would replace the game's window with a
+		 * "Not Responding" copy that takes the clicks the cutscene waits for.
+		 */
+		DisableProcessWindowsGhosting();
 
 		hook("USER32.dll", "RegisterClassA", hooked_RegisterClassA);
 		hook("USER32.dll", "CreateWindowExA", hooked_CreateWindowExA);
