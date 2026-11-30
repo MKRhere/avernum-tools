@@ -565,6 +565,22 @@ static HWND create_dialog(DWORD ex_style, LPCSTR class_name, LPCSTR title, DWORD
 	return window;
 }
 
+/*
+ * Gives a text box the font that an edit control has at 96 DPI when the game
+ * doesn't set one, at the scale of the game. That font is the bold 16 pixel
+ * System font. The game has one text box at a time.
+ */
+static void set_edit_font(HWND edit)
+{
+	static HFONT font;
+
+	if (font)
+		DeleteObject(font);
+	font = CreateFontA(scaled(16), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+		OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH, "System");
+	SendMessageA(edit, WM_SETFONT, (WPARAM)font, FALSE);
+}
+
 static HWND create_window(DWORD ex_style, LPCSTR class_name, LPCSTR title, DWORD style,
 	int x, int y, int width, int height, HWND parent, HMENU menu, HINSTANCE instance, void *param)
 {
@@ -580,6 +596,8 @@ static HWND create_window(DWORD ex_style, LPCSTR class_name, LPCSTR title, DWORD
 			parent, menu, instance, param);
 
 		place_child(parent_surface, child, x, y, width, height, FALSE);
+		if (is_class(class_name, "edit"))
+			set_edit_font(child);
 		return child;
 	}
 	return CreateWindowExA(ex_style, class_name, title, style, x, y, width, height,
