@@ -7,7 +7,9 @@
  *
  * The game draws with GDI to the device context of its main window. This DLL
  * gives the game an 800x600 bitmap to draw to instead, and shows the bitmap
- * scaled at 4:3 in a borderless window that covers the monitor.
+ * scaled at 4:3 in the main window. The game's "Avernum takes up full screen"
+ * setting chooses between a borderless window that covers the monitor and a
+ * normal resizable window.
  *
  * "Game coordinates" are positions on the 800x600 desktop that the game is
  * told about. "View coordinates" are positions in the client area of the real
@@ -17,9 +19,16 @@
 
 #define GAME_WIDTH 800
 #define GAME_HEIGHT 600
+#define MAX_CHILDREN 8
 
 static HWND main_window;
 static WNDPROC game_proc;
+
+/* TRUE while the main window is borderless and covers its monitor. */
+static BOOL fullscreen = TRUE;
+
+/* Where the resizable window was when the game last left that mode. Empty until then. */
+static RECT windowed_rect;
 
 /* The device context of the 800x600 bitmap that the game draws its main window to. */
 static HDC buffer_dc;
@@ -30,6 +39,13 @@ static RECT view;
 /* view height / GAME_HEIGHT in lowest terms. */
 static int scale_numerator = 1;
 static int scale_denominator = 1;
+
+/* The child windows of the main window, with their rectangles in game coordinates. */
+static struct {
+	HWND window;
+	RECT rect;
+} children[MAX_CHILDREN];
+static int child_count;
 
 static int greatest_common_divisor(int a, int b)
 {
@@ -49,7 +65,7 @@ static void set_view(int width, int height)
 
 	view_height = min(height, width * 3 / 4);
 	/* A height that is a multiple of 3 has a whole 4:3 width. */
-	view_height -= view_height % 3;
+	view_height = max(view_height - view_height % 3, 3);
 	view_width = view_height / 3 * 4;
 	view.left = (width - view_width) / 2;
 	view.top = (height - view_height) / 2;
@@ -164,21 +180,127 @@ static void create_buffer(void)
 /*
  * Returns the screen position of the game's 800x600 desktop for windows that
  * are not scaled yet: the game's dialogs, which are separate top-level windows.
+ * It is centred on the view.
  */
 static POINT origin(void)
 {
-	static POINT point;
-	static BOOL known;
+	POINT point;
 
-	if (!known) {
-		RECT desktop;
-
-		GetWindowRect(GetDesktopWindow(), &desktop);
-		point.x = (desktop.right - GAME_WIDTH) / 2;
-		point.y = (desktop.bottom - GAME_HEIGHT) / 2;
-		known = TRUE;
-	}
+	point.x = (view.left + view.right - GAME_WIDTH) / 2;
+	point.y = (view.top + view.bottom - GAME_HEIGHT) / 2;
+	ClientToScreen(main_window, &point);
 	return point;
+}
+
+/* Moves a child of the main window to a rectangle in game coordinates and remembers the rectangle. */
+static BOOL place_child(HWND window, int x, int y, int width, int height, BOOL repaint)
+{
+	int i;
+
+	for (i = 0; i < child_count && children[i].window != window; i++)
+		;
+	if (i < MAX_CHILDREN) {
+		children[i].window = window;
+		SetRect(&children[i].rect, x, y, x + width, y + height);
+		if (i == child_count)
+			child_count++;
+	}
+	to_view(&x, &y, &width, &height);
+	return MoveWindow(window, x, y, width, height, repaint);
+}
+
+/* Moves the children of the main window to where the view now shows them. */
+static void place_children(void)
+{
+	int i;
+
+	for (i = 0; i < child_count; i++) {
+		const RECT *rect = &children[i].rect;
+		int x = rect->left, y = rect->top;
+		int width = rect->right - rect->left, height = rect->bottom - rect->top;
+
+		to_view(&x, &y, &width, &height);
+		MoveWindow(children[i].window, x, y, width, height, TRUE);
+	}
+}
+
+/* Returns how much larger a window with the passed style is than its client area. */
+static SIZE frame_size(DWORD style)
+{
+	RECT rect = {0, 0, 0, 0};
+	SIZE size;
+
+	AdjustWindowRectExForDpi(&rect, style, FALSE, 0, GetDpiForWindow(main_window));
+	size.cx = rect.right - rect.left;
+	size.cy = rect.bottom - rect.top;
+	return size;
+}
+
+/* Returns a window rectangle centred in the work area, with the largest whole-number scale that fits. */
+static RECT default_windowed_rect(const RECT *work)
+{
+	SIZE frame = frame_size(WS_OVERLAPPEDWINDOW);
+	int work_width = work->right - work->left, work_height = work->bottom - work->top;
+	int factor = min((work_width - frame.cx) / GAME_WIDTH, (work_height - frame.cy) / GAME_HEIGHT);
+	int width, height;
+	RECT rect;
+
+	factor = max(factor, 1);
+	width = GAME_WIDTH * factor + frame.cx;
+	height = GAME_HEIGHT * factor + frame.cy;
+	rect.left = work->left + (work_width - width) / 2;
+	rect.top = work->top + (work_height - height) / 2;
+	rect.right = rect.left + width;
+	rect.bottom = rect.top + height;
+	return rect;
+}
+
+static void set_fullscreen(BOOL enable)
+{
+	MONITORINFO monitor;
+	DWORD style = GetWindowLongA(main_window, GWL_STYLE);
+	RECT rect;
+
+	if (enable == fullscreen)
+		return;
+	monitor.cbSize = sizeof(monitor);
+	GetMonitorInfoA(MonitorFromWindow(main_window, MONITOR_DEFAULTTONEAREST), &monitor);
+	if (enable) {
+		GetWindowRect(main_window, &windowed_rect);
+		rect = monitor.rcMonitor;
+	} else if (IsRectEmpty(&windowed_rect)) {
+		rect = default_windowed_rect(&monitor.rcWork);
+	} else {
+		rect = windowed_rect;
+	}
+	fullscreen = enable;
+	/* The main window is disabled while one of the game's dialogs is open, which is when the setting changes. */
+	style = (style & (WS_VISIBLE | WS_DISABLED)) | WS_CLIPCHILDREN | (enable ? WS_POPUP : WS_OVERLAPPEDWINDOW);
+	SetWindowLongA(main_window, GWL_STYLE, style);
+	SetWindowPos(main_window, NULL, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+		SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
+/* Changes the window rectangle that the user is dragging so that the client area is 4:3. */
+static void keep_aspect(WPARAM edge, RECT *rect)
+{
+	SIZE frame = frame_size(GetWindowLongA(main_window, GWL_STYLE));
+	int width = rect->right - rect->left - frame.cx;
+	int height = rect->bottom - rect->top - frame.cy;
+
+	if (edge != WMSZ_TOP && edge != WMSZ_BOTTOM)
+		height = width * 3 / 4;
+	/* A height that is a multiple of 3 has a whole 4:3 width. */
+	height = max(height - height % 3, 3);
+	width = height / 3 * 4;
+	if (edge == WMSZ_LEFT || edge == WMSZ_TOPLEFT || edge == WMSZ_BOTTOMLEFT)
+		rect->left = rect->right - width - frame.cx;
+	else
+		rect->right = rect->left + width + frame.cx;
+	if (edge == WMSZ_TOP || edge == WMSZ_TOPLEFT || edge == WMSZ_TOPRIGHT)
+		rect->top = rect->bottom - height - frame.cy;
+	else
+		rect->bottom = rect->top + height + frame.cy;
 }
 
 static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
@@ -195,6 +317,12 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
 
 			present(NULL);
 			return result;
+		} else if (message == WM_SIZE && wparam != SIZE_MINIMIZED) {
+			set_view(LOWORD(lparam), HIWORD(lparam));
+			place_children();
+		} else if (message == WM_SIZING) {
+			keep_aspect(wparam, (RECT *)lparam);
+			return TRUE;
 		}
 	}
 	return CallWindowProcA(game_proc, window, message, wparam, lparam);
@@ -214,22 +342,32 @@ static HWND WINAPI hooked_CreateWindowExA(DWORD ex_style, LPCSTR class_name, LPC
 	int x, int y, int width, int height, HWND parent, HMENU menu, HINSTANCE instance, void *param)
 {
 	if (!main_window && !IS_INTRESOURCE(class_name) && lstrcmpA(class_name, "Avernum 3") == 0) {
-		RECT desktop;
+		MONITORINFO monitor;
+		POINT primary = {0, 0};
+		const RECT *rect = &monitor.rcMonitor;
 
-		GetWindowRect(GetDesktopWindow(), &desktop);
-		set_view(desktop.right, desktop.bottom);
+		monitor.cbSize = sizeof(monitor);
+		GetMonitorInfoA(MonitorFromPoint(primary, MONITOR_DEFAULTTOPRIMARY), &monitor);
+		set_view(rect->right - rect->left, rect->bottom - rect->top);
 		create_buffer();
-		/* Without WS_BORDER the client area is the whole window. WS_CLIPCHILDREN keeps present off the scrollbars. */
-		style = (style & ~WS_BORDER) | WS_CLIPCHILDREN;
-		main_window = CreateWindowExA(ex_style, class_name, title, style, 0, 0, desktop.right, desktop.bottom,
-			parent, menu, instance, param);
-		/* The game doesn't erase the background of its main window. */
-		present(NULL);
+		/*
+		 * The window stays hidden until the game shows it, which is after the
+		 * game has read its settings and chosen between the two window modes.
+		 * WS_CLIPCHILDREN keeps present off the scrollbars.
+		 */
+		style = (style & ~(WS_BORDER | WS_VISIBLE)) | WS_CLIPCHILDREN;
+		main_window = CreateWindowExA(ex_style, class_name, title, style, rect->left, rect->top,
+			rect->right - rect->left, rect->bottom - rect->top, parent, menu, instance, param);
 		return main_window;
 	}
 	if (main_window && parent == main_window && (style & WS_CHILD)) {
-		to_view(&x, &y, &width, &height);
-	} else if (!(style & WS_CHILD)) {
+		HWND child = CreateWindowExA(ex_style, class_name, title, style, 0, 0, 0, 0,
+			parent, menu, instance, param);
+
+		place_child(child, x, y, width, height, FALSE);
+		return child;
+	}
+	if (!(style & WS_CHILD)) {
 		POINT o = origin();
 
 		x += o.x;
@@ -241,18 +379,35 @@ static HWND WINAPI hooked_CreateWindowExA(DWORD ex_style, LPCSTR class_name, LPC
 
 static BOOL WINAPI hooked_MoveWindow(HWND window, int x, int y, int width, int height, BOOL repaint)
 {
-	/* The main window always covers the monitor. */
-	if (window == main_window)
+	if (window == main_window) {
+		/*
+		 * The game places its main window from its "Avernum takes up full
+		 * screen" setting: over the desktop when on, and 800x600 in size,
+		 * 20 pixels above the centre of the desktop, when off. On the 800x600
+		 * desktop that the game is told about, only y differs.
+		 */
+		set_fullscreen(y >= 0);
 		return TRUE;
-	if (main_window && GetParent(window) == main_window) {
-		to_view(&x, &y, &width, &height);
-	} else if (!(GetWindowLongA(window, GWL_STYLE) & WS_CHILD)) {
+	}
+	if (main_window && GetParent(window) == main_window)
+		return place_child(window, x, y, width, height, repaint);
+	if (!(GetWindowLongA(window, GWL_STYLE) & WS_CHILD)) {
 		POINT o = origin();
 
 		x += o.x;
 		y += o.y;
 	}
 	return MoveWindow(window, x, y, width, height, repaint);
+}
+
+static BOOL WINAPI hooked_ShowWindow(HWND window, int command)
+{
+	BOOL result = ShowWindow(window, command);
+
+	/* The game doesn't erase the background of its main window, so a newly shown window has no content yet. */
+	if (window == main_window)
+		present(NULL);
+	return result;
 }
 
 /*
@@ -449,6 +604,7 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
 		hook("USER32.dll", "RegisterClassA", hooked_RegisterClassA);
 		hook("USER32.dll", "CreateWindowExA", hooked_CreateWindowExA);
 		hook("USER32.dll", "MoveWindow", hooked_MoveWindow);
+		hook("USER32.dll", "ShowWindow", hooked_ShowWindow);
 		hook("USER32.dll", "GetWindowRect", hooked_GetWindowRect);
 		hook("USER32.dll", "GetClientRect", hooked_GetClientRect);
 		hook("USER32.dll", "ScreenToClient", hooked_ScreenToClient);
