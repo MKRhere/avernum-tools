@@ -158,7 +158,7 @@ static void to_game(const struct surface *surface, POINT *point)
 
 /*
  * Shows a rectangle of a window's bitmap, passed in game coordinates.
- * NULL shows all of it and blacks out the rest of the window.
+ * NULL shows all of it and fills the rest of the window.
  */
 static void present(struct surface *surface, const RECT *changed)
 {
@@ -196,7 +196,9 @@ static void present(struct surface *surface, const RECT *changed)
 
 		GetClientRect(surface->window, &client);
 		ExcludeClipRect(dc, area->left, area->top, area->right, area->bottom);
-		PatBlt(dc, 0, 0, client.right, client.bottom, BLACKNESS);
+		/* Black bars around the view, and the colour of a WS_BORDER border around a dialog. */
+		FillRect(dc, &client, surface == &main_surface ?
+			GetStockObject(BLACK_BRUSH) : GetSysColorBrush(COLOR_WINDOWFRAME));
 		SelectClipRgn(dc, NULL);
 	}
 	/* The spare pixels of the bitmap are not part of the window. */
@@ -331,7 +333,7 @@ static void forget_children(struct surface *parent)
 /*
  * Sizes and moves the real window of a dialog to match its rectangle on the
  * game's desktop. The game's dialogs have a border one pixel wide, which the
- * real window shows as a black edge around the bitmap.
+ * real window shows as an edge around the bitmap.
  */
 static void place_dialog(struct surface *dialog)
 {
