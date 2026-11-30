@@ -22,6 +22,10 @@
 #define GAME_HEIGHT 600
 #define MAX_DIALOGS 16
 #define MAX_CHILDREN 16
+#define MAX_CURSORS 32
+
+/* The size of the game's cursors on its 800x600 desktop. */
+#define CURSOR_SIZE 32
 
 /* The largest scale_denominator, which the height of the view being a multiple of 3 gives. */
 #define MAX_STEP (GAME_HEIGHT / 3)
@@ -64,6 +68,18 @@ static struct {
 	RECT rect;
 } children[MAX_CHILDREN];
 static int child_count;
+
+/* The cursors that the game loaded from its resources, each with a copy at the scale of the game. */
+static struct {
+	HCURSOR cursor;
+	LPCSTR name;
+	HCURSOR scaled;
+	int size;
+} cursors[MAX_CURSORS];
+static int cursor_count;
+
+/* The cursor that the game last set. */
+static HCURSOR game_cursor;
 
 static struct surface *surface_of_window(HWND window)
 {
@@ -381,6 +397,31 @@ static void release_dialog(struct surface *dialog)
 	*dialog = empty;
 }
 
+/* Shows the cursor that the game last set, at the scale of the game. */
+static void show_game_cursor(void)
+{
+	int size = max(scaled(CURSOR_SIZE), 1);
+	HCURSOR cursor = game_cursor, stale = NULL;
+	int i;
+
+	for (i = 0; i < cursor_count; i++) {
+		if (cursors[i].cursor != game_cursor)
+			continue;
+		if (cursors[i].size != size) {
+			stale = cursors[i].scaled;
+			cursors[i].scaled = LoadImageA(GetModuleHandleA(NULL), cursors[i].name, IMAGE_CURSOR, size, size, 0);
+			cursors[i].size = size;
+		}
+		if (cursors[i].scaled)
+			cursor = cursors[i].scaled;
+		break;
+	}
+	SetCursor(cursor);
+	/* The copy at the previous scale may have been the cursor on screen until now. */
+	if (stale)
+		DestroyCursor(stale);
+}
+
 /* Returns how much larger a window with the passed style is than its client area. */
 static SIZE frame_size(DWORD style)
 {
@@ -479,6 +520,14 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
 
 		present(surface, NULL);
 		return result;
+	} else if (message == WM_SETCURSOR && (HWND)wparam == window && LOWORD(lparam) == HTCLIENT && game_cursor) {
+		/*
+		 * The game's window classes have no cursor, so the cursor of the window
+		 * frame or of a child would stay after the pointer returns to the
+		 * client area. This also applies a new scale to the cursor.
+		 */
+		show_game_cursor();
+		return TRUE;
 	} else if (surface == &main_surface) {
 		if (message == WM_SIZE && wparam != SIZE_MINIMIZED) {
 			set_view(LOWORD(lparam), HIWORD(lparam));
@@ -809,6 +858,33 @@ static BOOL WINAPI hooked_DeleteDC(HDC dc)
 	return DeleteDC(dc);
 }
 
+static HCURSOR WINAPI hooked_LoadCursorA(HINSTANCE instance, LPCSTR name)
+{
+	HCURSOR cursor = LoadCursorA(instance, name);
+	int i;
+
+	/* A cursor without an instance is a system cursor, which Windows already sizes for the display. */
+	if (!instance || !cursor)
+		return cursor;
+	for (i = 0; i < cursor_count && cursors[i].cursor != cursor; i++)
+		;
+	if (i == cursor_count && cursor_count < MAX_CURSORS) {
+		cursors[i].cursor = cursor;
+		cursors[i].name = name;
+		cursor_count++;
+	}
+	return cursor;
+}
+
+static HCURSOR WINAPI hooked_SetCursor(HCURSOR cursor)
+{
+	HCURSOR previous = game_cursor;
+
+	game_cursor = cursor;
+	show_game_cursor();
+	return previous;
+}
+
 /* Every imported function that the game draws with ends in flush, so the window shows each drawing step as the game makes it. */
 
 static BOOL WINAPI hooked_BitBlt(HDC dc, int x, int y, int width, int height,
@@ -925,6 +1001,8 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
 		hook("USER32.dll", "ValidateRect", hooked_ValidateRect);
 		hook("USER32.dll", "GetDC", hooked_GetDC);
 		hook("USER32.dll", "ReleaseDC", hooked_ReleaseDC);
+		hook("USER32.dll", "LoadCursorA", hooked_LoadCursorA);
+		hook("USER32.dll", "SetCursor", hooked_SetCursor);
 		hook("USER32.dll", "DrawTextA", hooked_DrawTextA);
 		hook("GDI32.dll", "DeleteDC", hooked_DeleteDC);
 		hook("GDI32.dll", "BitBlt", hooked_BitBlt);
