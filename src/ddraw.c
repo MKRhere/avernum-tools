@@ -138,7 +138,33 @@ static void present(const RECT *changed)
 	to_view(&x, &y, &width, &height);
 
 	dc = GetDC(main_window);
-	SetStretchBltMode(dc, COLORONCOLOR);
+	if (scale_denominator == 1) {
+		/* A whole-number scale repeats each pixel. */
+		SetStretchBltMode(dc, COLORONCOLOR);
+	} else {
+		/* Other scales are smoothed, because repeating some pixels more often than others distorts text. */
+		SetStretchBltMode(dc, HALFTONE);
+		SetBrushOrgEx(dc, 0, 0, NULL);
+		if (changed) {
+			int step = scale_denominator;
+
+			/*
+			 * Smoothing blends neighbouring pixels. The rectangle is stretched
+			 * with a margin, clipped to the part that changed, so that its edge
+			 * pixels blend with the same neighbours as in a full update.
+			 */
+			IntersectClipRect(dc, x, y, x + width, y + height);
+			source.left = max(source.left - step, 0);
+			source.top = max(source.top - step, 0);
+			source.right = min(source.right + step, GAME_WIDTH);
+			source.bottom = min(source.bottom + step, GAME_HEIGHT);
+			x = source.left;
+			y = source.top;
+			width = source.right - source.left;
+			height = source.bottom - source.top;
+			to_view(&x, &y, &width, &height);
+		}
+	}
 	StretchBlt(dc, x, y, width, height, buffer_dc, source.left, source.top,
 		source.right - source.left, source.bottom - source.top, SRCCOPY);
 	if (!changed) {
