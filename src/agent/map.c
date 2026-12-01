@@ -498,7 +498,7 @@ struct view {
 	/* Map coordinates of the top left tile, and the offset from map to window coordinates outdoors. */
 	int left, top;
 	int offset_x, offset_y;
-	int tiles;
+	int columns, rows;
 };
 
 static char tile(const struct view *view, int x, int y)
@@ -551,13 +551,13 @@ static void write_rows(struct json_writer *out, const struct view *view, unsigne
 	static const char vertical[] = {' ', '|', ':'}, horizontal[] = {' ', '-', '='};
 	char line[LINE_SIZE];
 	int row, column, length, place;
-	int widest = abs(view->left) > abs(view->left + view->tiles - 1) ? abs(view->left) : abs(view->left + view->tiles - 1);
+	int widest = view->left + view->columns - 1;
 
 	/* Ruler lines above each tile column: hundreds when needed, then tens and ones of x. */
 	for (place = widest >= 100 ? 100 : 10; place >= 1; place /= 10) {
 		length = snprintf(line, sizeof(line), "%5s", place == 1 ? "x" : "");
-		for (column = 0; column < view->tiles; column++) {
-			int x = abs(view->left + column);
+		for (column = 0; column < view->columns; column++) {
+			int x = view->left + column;
 
 			line[length++] = ' ';
 			line[length++] = (char)('0' + x / place % 10);
@@ -565,11 +565,11 @@ static void write_rows(struct json_writer *out, const struct view *view, unsigne
 		line[length] = '\0';
 		json_write_string(out, line);
 	}
-	for (row = 0; row < view->tiles; row++) {
+	for (row = 0; row < view->rows; row++) {
 		int y = view->top + row;
 
 		length = snprintf(line, sizeof(line), "%4d ", y);
-		for (column = 0; column < view->tiles; column++) {
+		for (column = 0; column < view->columns; column++) {
 			int x = view->left + column;
 			char symbol = tile(view, x, y);
 			char between = column ? vertical[edge(view, x - 1, y, SIDE_EAST)] : ' ';
@@ -581,11 +581,11 @@ static void write_rows(struct json_writer *out, const struct view *view, unsigne
 		}
 		line[length] = '\0';
 		json_write_string(out, line);
-		if (row == view->tiles - 1)
+		if (row == view->rows - 1)
 			break;
 		/* What lies between this row and the next, with a corner wherever walls meet. */
 		length = snprintf(line, sizeof(line), "%5s", "");
-		for (column = 0; column < view->tiles; column++) {
+		for (column = 0; column < view->columns; column++) {
 			int x = view->left + column;
 			char below = horizontal[edge(view, x, y, SIDE_SOUTH)];
 			int corner = column && (below == '-' || wall(view, x - 1, y, SIDE_SOUTH) ||
@@ -620,8 +620,8 @@ static void write_features(struct json_writer *out, const struct view *view)
 	int row, column;
 
 	json_array_begin(out);
-	for (row = 0; row < view->tiles; row++) {
-		for (column = 0; column < view->tiles; column++) {
+	for (row = 0; row < view->rows; row++) {
+		for (column = 0; column < view->columns; column++) {
 			int x = view->left + column, y = view->top + row;
 			int wx = x - view->offset_x, wy = y - view->offset_y;
 			int id, town = -1;
@@ -675,7 +675,7 @@ void write_map(struct json_writer *out, int radius)
 	struct view view;
 	unsigned char used[LEGEND_COUNT] = {0};
 	size_t i;
-	int x, y;
+	int x, y, size, right, bottom;
 
 	if (radius > MAX_RADIUS)
 		radius = MAX_RADIUS;
@@ -683,9 +683,14 @@ void write_map(struct json_writer *out, int radius)
 	view.outdoors = GAME_I16(MODE) == MODE_OUTDOORS;
 	view.offset_x = view.outdoors ? (int8_t)GAME_BYTE(OUTDOOR_CORNER) * 48 : 0;
 	view.offset_y = view.outdoors ? (int8_t)GAME_BYTE(OUTDOOR_CORNER + 1) * 48 : 0;
-	view.left = x - radius;
-	view.top = y - radius;
-	view.tiles = 2 * radius + 1;
+	/* The view stops at the edges of the town, or of the loaded part of the outdoors. */
+	size = view.outdoors ? OUTDOOR_SIZE : town_size();
+	view.left = x - radius < view.offset_x ? view.offset_x : x - radius;
+	view.top = y - radius < view.offset_y ? view.offset_y : y - radius;
+	right = x + radius > view.offset_x + size - 1 ? view.offset_x + size - 1 : x + radius;
+	bottom = y + radius > view.offset_y + size - 1 ? view.offset_y + size - 1 : y + radius;
+	view.columns = right - view.left + 1;
+	view.rows = bottom - view.top + 1;
 
 	json_object_begin(out);
 	json_key(out, "rows");
