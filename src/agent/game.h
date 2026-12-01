@@ -1,0 +1,428 @@
+/*
+ * Addresses and record layouts in Avernum 3.exe (Windows, 2002, GOG).
+ *
+ * The executable has no relocations applied: it always loads at 0x400000, so
+ * its globals have fixed addresses. check_game() in agent.c compares a few
+ * code bytes before the agent touches anything.
+ */
+#ifndef GAME_H
+#define GAME_H
+
+#include <stdint.h>
+#include <string.h>
+
+#define GAME_BYTE(address) (*(volatile uint8_t *)(address))
+#define GAME_I16(address) (*(volatile int16_t *)(address))
+#define GAME_U32(address) (*(volatile uint32_t *)(address))
+
+/* The import address table entry of GetMessageA. */
+#define IAT_GET_MESSAGE_A 0xBEE450u
+
+/* The call to GetMessageA in the main loop: call dword ptr [0xBEE450]. */
+#define MAIN_LOOP_CALL 0x4088B0u
+
+#define MAIN_WINDOW 0xC5C980u
+/* The window procedure of the main window and the dialogs, before any subclassing. */
+#define WINDOW_PROC 0x4089A0u
+
+/*
+ * The WM_KEYDOWN handler ignores a key while this is set, and sets it after
+ * each key. A timer clears it, so quick keys are dropped.
+ */
+#define KEY_HELD 0xC8B73Du
+/* Set once a game has started; the window procedure ignores input before that. */
+#define GAME_STARTED 0xC8B726u
+/* Set while a modal dialog loop runs (0x423FD8). */
+#define MODAL_LOOP 0xC8AEE9u
+
+/* void save_game(short ask_for_name): 0 saves to SAVE_PATH, 1 asks for a file name first (Save As). */
+#define SAVE_GAME 0x4257C0u
+/* void load_game(void): may ask to confirm, then asks for a file and loads it. */
+#define LOAD_GAME 0x424EC0u
+/* char[0x400]: the file the game last loaded or saved, which Save writes to. */
+#define SAVE_PATH 0x4B8F3Cu
+#define SAVE_PATH_SIZE 0x400
+
+/* i16: 10 outdoors, 20 town, 30 combat; below 10 the title screen and party creation. */
+#define MODE 0xC7B970u
+#define MODE_OUTDOORS 10
+#define MODE_TOWN 20
+#define MODE_COMBAT 30
+/* i16: how the main window takes keys and clicks: the map, a targeting step, or a screen over the map. */
+#define SCREEN 0xC6C3EE
+#define SCREEN_NORMAL 0
+#define SCREEN_LOOK 1
+#define SCREEN_TALK_TARGET 2
+#define SCREEN_TALK 3
+#define SCREEN_SPELL_TARGET 4
+#define SCREEN_SHOP 5
+#define SCREEN_MAGE_SPELLS 6
+#define SCREEN_POTIONS 7
+#define SCREEN_GET_ITEMS 8
+#define SCREEN_CHARACTER 13
+#define SCREEN_HELP 14
+#define SCREEN_ABILITIES 16
+#define SCREEN_CHOOSE_PC 17
+#define SCREEN_FIRE_TARGET 18
+#define SCREEN_FIRST_AID 19
+#define SCREEN_PRIEST_SPELLS 20
+#define SCREEN_FILE_MENU 21
+/* i32: the party's age in turns, which is the game's clock. Saved with the game. */
+#define PARTY_AGE 0xC5CA94u
+/* i16: the active party member, whose inventory is shown and who shops. */
+#define ACTIVE_PC 0xC6DD7Cu
+/* i16: the creature whose turn it is in combat, -1 otherwise. */
+#define COMBAT_ACTIVE 0xC89568u
+/* i16: the current town. */
+#define TOWN_NUMBER 0xC64A78u
+/* i16: 0..15000. */
+#define GOLD 0xC5CA98u
+/* i16: 0..100. */
+#define REPUTATION 0xC5CA9Cu
+/* i16: the inventory page: 0 normal, 2 identify, 3..5 sell. */
+#define INVENTORY_PAGE 0xC6C352u
+/* i16: the fee of the identification service. */
+#define IDENTIFY_FEE 0xC6C390u
+
+/* The return address of the main loop's call to GetMessageA. */
+#define MAIN_LOOP_RETURN 0x4088B6u
+
+/* The party's position in town: x, y bytes. */
+#define TOWN_POSITION 0xC6C476u
+
+/* Creature records: the party is 0 to 3 (4 and 5 unused), town creatures from 6. */
+#define CREATURES 0xC1BF70u
+#define CREATURE_SIZE 0x3D0u
+#define CREATURE_COUNT 120
+#define PARTY_SIZE 4
+#define FIRST_TOWN_CREATURE 6
+
+/* i16: 0 absent, 1 alive, 2 dead, 3 dust, 4 stone. */
+#define CREATURE_STATUS 0x000
+#define CREATURE_NAME 0x002
+#define CREATURE_NAME_SIZE 20
+/* i16[50]: skills with traits and items applied. */
+#define CREATURE_SKILLS 0x016
+/* i16[50]: trained skill levels. */
+#define CREATURE_BASE_SKILLS 0x07A
+#define CREATURE_HP_MAX 0x0DE
+#define CREATURE_HP 0x0E0
+#define CREATURE_SP_MAX 0x0E2
+#define CREATURE_SP 0x0E4
+/* i32 */
+#define CREATURE_EXPERIENCE 0x0E8
+#define CREATURE_SKILL_POINTS 0x0EC
+#define CREATURE_LEVEL 0x0F0
+/* i16: above 0, the creature is in a forcecage and can't use its inventory. */
+#define CREATURE_FORCECAGE 0x12C
+#define CREATURE_ITEMS 0x138
+#define CREATURE_ITEM_SIZE 10
+#define CREATURE_ITEM_COUNT 32
+/* Slots 0..12 are equipped, one per body position; 13..31 are the pack, kept sorted and without gaps. */
+#define FIRST_PACK_SLOT 13
+/* u8[20] each: spell levels, 0 = unknown. */
+#define CREATURE_MAGE_SPELLS 0x278
+#define CREATURE_PRIEST_SPELLS 0x28C
+/* i16: action points in combat. */
+#define CREATURE_ACTION_POINTS 0x2CE
+#define CREATURE_POSITION 0x2DA
+#define CREATURE_SPEECH_1 0x380
+#define CREATURE_SPEECH_2 0x3A8
+#define CREATURE_SPEECH_SIZE 40
+
+/* Town map: four 64 x 64 byte layers, indexed x * 64 + y. */
+#define TOWN_SIZE 64
+#define TOWN_TERRAIN 0xC029E0u
+#define TOWN_FLOOR 0xC039E0u
+#define TOWN_LIGHT 0xC059E0u
+
+/* i16: index into {64, 48, 32}, the size of the current town. */
+#define TOWN_SIZE_INDEX 0xC6C3DEu
+/* Movement mask: bit d set means side d of the tile blocks movement; 0xFF is impassable. */
+#define TOWN_MOVEMENT 0xC0B100u
+/* Bits 0x10 a creature, 0x20 items, 0x40 seen, 0x80 seen fully. */
+#define TOWN_FLAGS 0xBFBC68u
+#define TOWN_FLAG_ITEMS 0x20
+#define TOWN_FLAG_SEEN 0x40
+/* Objects: 0x01 monster barrier, 0x02 and 0x80 mirrors, 0x04 and 0x08 magic barriers, 0x10 web, 0x20 crate, 0x40 barrel. */
+#define TOWN_OBJECTS 0xC3DC30u
+/* Spell fields: 0x02 sleep cloud, 0x04 fire wall, 0x08 antimagic, 0x10 stinking cloud, 0x20 ice wall, 0x40 blade wall, 0x80 quickfire. */
+#define TOWN_FIELDS 0xC430F0u
+
+/* Terrain records: 80 bytes. Ids 240..255 in town and combat come from the town record. Floor records: 22 bytes. */
+#define TERRAIN_TYPES 0xC751AEu
+#define TOWN_TERRAIN_TYPES 0xC8A7FAu
+#define TERRAIN_TYPE_SIZE 80
+#define TERRAIN_BLOCKS 48
+#define TERRAIN_COVERS_FLOOR 58
+#define TERRAIN_OPEN_DOOR 61
+#define TERRAIN_SPECIAL 74
+#define FLOOR_TYPES 0xC7A1AEu
+#define FLOOR_TYPE_SIZE 22
+#define FLOOR_IMPASSABLE 2
+#define FLOOR_SPECIAL 8
+
+enum terrain_special {
+	SPECIAL_FIRE = 1,
+	SPECIAL_DISEASE = 5,
+	SPECIAL_CONTAINER = 11,
+	SPECIAL_SIGN = 12,
+	SPECIAL_DOOR = 13,
+	SPECIAL_LOCKED_DOOR = 15,
+	SPECIAL_STRONGLY_LOCKED_DOOR = 16,
+	SPECIAL_SWITCH = 17,
+	SPECIAL_FIRST_SLOPE = 19,
+	SPECIAL_LAST_SLOPE = 30,
+	SPECIAL_BRIDGE = 34,
+};
+
+/* Names in the scenario data block that ITEM_TYPES points to: creature types and terrains, 20 bytes each. */
+#define CREATURE_TYPE_NAMES 0xABE0
+#define TERRAIN_NAMES 0xBFE0
+#define TYPE_NAME_SIZE 20
+
+/* The area name and date shown under the map view. */
+#define AREA_NAME 0x4BA2ECu
+#define DATE_TEXT 0x4BA3ECu
+
+/*
+ * Outdoors: a 96 x 96 window of four 48 x 48 sections, indexed x * 96 + y.
+ * World position = corner * 48 + window position.
+ */
+#define OUTDOOR_CORNER 0xC60560u
+#define OUTDOOR_POSITION 0xC60564u
+#define OUTDOOR_SIZE 96
+#define OUTDOOR_TERRAIN 0xC070D0u
+#define OUTDOOR_FLOOR 0xC40988u
+#define OUTDOOR_EXPLORED 0xC19B70u
+/* Loaded sections, slot = quarter x * 2 + quarter y. */
+#define SECTIONS 0xBF3B78u
+#define SECTION_SIZE 0x203C
+#define SECTION_TOWN_RECTS 0x1C2C
+#define SECTION_TOWN_NUMBERS 0x1C6C
+/* Wandering groups: 30 records of 0x34 bytes; +0 exists, +4 4 monster types, +0xC 4 counts, +0x30 window position. */
+#define OUTDOOR_GROUPS 0xC638E4u
+#define OUTDOOR_GROUP_SIZE 0x34
+#define OUTDOOR_GROUP_COUNT 30
+
+/* Combat: creature numbers in turn order, -1 unused, and the next slot. */
+#define TURN_ORDER 0xC0C218u
+#define TURN_NEXT 0xC8AE6Au
+
+/* uint8_t can_see(loc): whether the party can see the tile; fills the game's visibility cache. */
+#define can_see_tile GAME_FUNCTION(0x44F940, uint8_t, uint32_t)
+
+/*
+ * The message log: a ring of 70 lines of 0x48 bytes, each 0x46 bytes of text
+ * and an i16 kind. LOG_NEXT is the line the game writes next (0x4A57D0).
+ */
+#define LOG_LINES 0xC3EC48u
+#define LOG_LINE_SIZE 0x48
+#define LOG_TEXT_SIZE 0x46
+#define LOG_LINE_COUNT 70
+#define LOG_NEXT 0x4CC638u
+
+/* Skills: 0..3 are Strength, Dexterity, Intelligence and Endurance. */
+#define SKILL_COUNT 30
+
+/* Items. */
+#define ITEM_TYPES 0xC69C88u
+#define ITEM_TYPE_SIZE 0x58
+#define ITEM_TYPE_COUNT 500
+#define ITEM_TYPE_VARIETY 0x00
+#define ITEM_TYPE_WEIGHT 0x1A
+#define ITEM_TYPE_ALWAYS_IDENTIFIED 0x1E
+#define ITEM_TYPE_NAME 0x26
+#define ITEM_TYPE_NAME_SIZE 30
+#define ITEM_TYPE_UNIDENTIFIED_NAME 0x44
+#define ITEM_TYPE_UNIDENTIFIED_NAME_SIZE 20
+/* Creature fields from the movement and combat code. */
+#define CREATURE_STATUS_EFFECTS 0x0F2
+#define STATUS_EFFECT_COUNT 35
+#define CREATURE_ATTITUDE 0x2C4
+/* i16: the creature's dialogue; 0 or more (and not summoned) means it can be talked to. */
+#define CREATURE_DIALOGUE 0x2CA
+#define CREATURE_SUMMONED 0x2E0
+/* Attitude: 10 and above hostile, 4 to 9 allied, below 4 friendly or neutral. */
+#define ATTITUDE_HOSTILE 10
+#define ATTITUDE_ALLY 4
+
+/* Byte per variety: whether it can be equipped. */
+#define EQUIPPABLE 0x4C4604u
+/* The item on the mouse cursor, and where it came from (0..3 a party member, 10 the ground). */
+#define CURSOR_ITEM 0x4B4424u
+#define CURSOR_ITEM_SOURCE 0xC8956Au
+/* Items on the ground of the current town or combat map. */
+#define GROUND_ITEMS 0xC01E28u
+#define GROUND_ITEM_COUNT 300
+
+enum item_flag {
+	ITEM_IDENTIFIED = 0x01,
+	ITEM_NOT_YOURS = 0x02,
+	ITEM_CONTAINED = 0x04,
+	ITEM_CURSED = 0x08,
+};
+
+/*
+ * An item in an inventory or on the ground. The game stores 10 bytes and
+ * passes an item by value as three dwords, which the padding makes up; use
+ * load_item and store_item to copy only the 10 bytes.
+ */
+struct game_item {
+	int16_t type;
+	uint8_t x, y;
+	uint8_t charges;
+	uint8_t flags;
+	int8_t offset_x, offset_y;
+	int16_t enchantment;
+	int16_t padding;
+};
+_Static_assert(sizeof(struct game_item) == 12, "an item is passed as three dwords");
+
+#define ITEM_SIZE 10
+
+/*
+ * Game dialogs: the dialog engine of Blades of Exile. 15 dialog slots and 500
+ * dialog items shared between them; an item belongs to the dialog whose
+ * template id it holds.
+ */
+#define DIALOG_SLOTS 15
+/* i16[15]: -1 for a free slot, otherwise the order the dialog was opened in. */
+#define DIALOG_ORDER 0xC6C32Au
+/* i16[15]: template id (900 for the custom choice dialog). */
+#define DIALOG_TEMPLATE 0xC6C3F6u
+#define DIALOG_WINDOW 0xC5C7F0u
+#define DIALOG_ITEMS 500
+#define DIALOG_ITEM_TEMPLATE 0xBF33A8u
+#define DIALOG_ITEM_NUMBER 0xBFDD08u
+#define DIALOG_ITEM_TYPE 0xC69C8Cu
+#define DIALOG_ITEM_FLAG 0xBF3790u
+#define DIALOG_ITEM_ACTIVE 0xC5C52Cu
+#define DIALOG_ITEM_KEY 0xC5C31Cu
+#define DIALOG_ITEM_RECT 0xBFE0F0u
+/* Text of items 0..9 (256 bytes each) and 10..139 (35 bytes each). */
+#define DIALOG_LONG_TEXT 0xC508C8u
+#define DIALOG_SHORT_TEXT 0xC67F80u
+/* char *[150]: labels of the template button types. */
+#define BUTTON_LABELS 0x4B83A8u
+/* The edit control of a dialog's text field. */
+#define DIALOG_TEXT_FIELD 0xC5C82Cu
+
+/* The conversation, while SCREEN is SCREEN_TALK. */
+#define TALK_HEADER 0xC8AE92u
+#define TALK_PERSONALITY 0xC8AE88u
+#define TALK_SPEAKER 0xC6C3F2u
+/* i16[8]: the dialogue node of each option, -1 to end the conversation; RECT[8]: shown when right > 0. */
+#define TALK_OPTION_NODES 0xC563A0u
+#define TALK_OPTION_RECTS 0xC56320u
+#define TALK_OPTION_COUNT 8
+/* Pointer to the town's dialogue block: node text at +n*512 and +n*512+256, option text at +0xC800+n*0x78. */
+#define TALK_BLOCK 0xC69C84u
+#define TALK_OPTION_TEXT 0xC800
+#define TALK_OPTION_TEXT_SIZE 0x78
+/* i16[20]: the first node of each personality of the town. */
+#define TALK_FIRST_NODES 0xC670CCu
+/* i16: string ids of the two texts shown. */
+#define TALK_TEXT_1 0xC6C464u
+#define TALK_TEXT_2 0xC6C460u
+/* u8: the conversation was ended by the other side. */
+#define TALK_ENDED 0xC8B729u
+/* Pointer to the town strings, 256 bytes each. */
+#define TOWN_STRINGS 0xC5CA88u
+
+/* Targets of look, talk, fire and spells: 50 (x, y) pairs, entry i for letter 'a' + i, x = 0xFF for none. */
+#define TARGETS 0xC67DE4u
+#define TARGET_COUNT 26
+
+/* The get items window: i16[300] floor item indices (310 = none), shown 20 at a time from 12 * scroll. */
+#define GET_ITEMS_LIST 0xC00460u
+#define GET_ITEMS_SCROLL 0xC6C38Cu
+#define GET_ITEMS_CELLS 20
+
+/* Shops. */
+#define SHOP_TYPE 0xC8AE90u
+#define SHOP_TITLE 0xC38B00u
+/* i16[30]: the entries on offer, -1 for none; and their prices. */
+#define SHOP_ENTRIES 0xC6C0C4u
+#define SHOP_PRICES 0xC6C100u
+#define SHOP_ENTRY_COUNT 30
+
+static inline uint8_t *creature(int index)
+{
+	return (uint8_t *)(uintptr_t)(CREATURES + (uint32_t)index * CREATURE_SIZE);
+}
+
+static inline uint8_t *item_slot(int index, int slot)
+{
+	return creature(index) + CREATURE_ITEMS + slot * CREATURE_ITEM_SIZE;
+}
+
+static inline struct game_item load_item(const void *stored)
+{
+	struct game_item item = {0};
+
+	memcpy(&item, stored, ITEM_SIZE);
+	return item;
+}
+
+static inline void store_item(void *stored, const struct game_item *item)
+{
+	memcpy(stored, item, ITEM_SIZE);
+}
+
+static inline const uint8_t *item_type(int type)
+{
+	if (type <= 0 || type >= ITEM_TYPE_COUNT)
+		type = 0;
+	return (const uint8_t *)(uintptr_t)(GAME_U32(ITEM_TYPES) + (uint32_t)type * ITEM_TYPE_SIZE);
+}
+
+/*
+ * Game functions. All are cdecl; short and char arguments are passed as
+ * ints, and char results come back in AL.
+ */
+#define GAME_FUNCTION(address, result, ...) ((result (__cdecl *)(__VA_ARGS__))(uintptr_t)(address))
+
+#define is_outdoors GAME_FUNCTION(0x424210, uint8_t, void)
+#define is_town GAME_FUNCTION(0x424230, uint8_t, void)
+#define is_combat GAME_FUNCTION(0x424250, uint8_t, void)
+#define creature_present GAME_FUNCTION(0x454C80, uint8_t, int)
+#define item_variety GAME_FUNCTION(0x441FE0, int16_t, int)
+#define free_pack_slot GAME_FUNCTION(0x443AE0, int16_t, int)
+#define item_is_cursed GAME_FUNCTION(0x442200, uint8_t, struct game_item)
+#define give_item_to_pc GAME_FUNCTION(0x442E80, uint8_t, int, struct game_item, int, int)
+#define take_item GAME_FUNCTION(0x443CD0, void, int, int, int)
+#define equip_item GAME_FUNCTION(0x443EC0, uint8_t, int, struct game_item, int)
+#define give_item GAME_FUNCTION(0x444AC0, uint8_t, int, int, struct game_item)
+#define drop_item GAME_FUNCTION(0x444490, void, int, struct game_item, uint32_t)
+#define pick_up_item GAME_FUNCTION(0x447210, void, int, int, int, int)
+#define release_cursor_item GAME_FUNCTION(0x447060, void, int)
+#define use_item GAME_FUNCTION(0x480E90, uint8_t, int, int)
+#define set_active_pc GAME_FUNCTION(0x4A2A10, void, int)
+#define draw_inventory GAME_FUNCTION(0x4A2AB0, void, int, int)
+#define draw_terrain GAME_FUNCTION(0x42E9B0, void, void)
+#define draw_party GAME_FUNCTION(0x4A1680, void, void)
+#define flush_messages GAME_FUNCTION(0x4A59B0, void, void)
+#define add_message GAME_FUNCTION(0x4A57D0, void, const char *)
+#define spend_ap GAME_FUNCTION(0x47D570, void, int, int)
+#define close_item_popup GAME_FUNCTION(0x436E30, void, void)
+#define play_sound GAME_FUNCTION(0x401260, void, int)
+
+#define shop_buy GAME_FUNCTION(0x417300, void, int, int, int)
+#define shop_build_list GAME_FUNCTION(0x418200, void, void)
+#define shop_draw GAME_FUNCTION(0x463870, void, int)
+#define end_shop GAME_FUNCTION(0x4170A0, void, void)
+#define sell_price GAME_FUNCTION(0x4A3D00, int16_t, struct game_item)
+#define shop_take_item GAME_FUNCTION(0x418060, void, int)
+#define pay_gold GAME_FUNCTION(0x443AB0, uint8_t, int, int)
+#define set_identified GAME_FUNCTION(0x4422C0, void, struct game_item *, int)
+#define talk_message GAME_FUNCTION(0x465310, void, const char *)
+#define open_character_screen GAME_FUNCTION(0x415F40, void, int, int)
+#define close_character_screen GAME_FUNCTION(0x416240, void, int)
+#define can_change_skill GAME_FUNCTION(0x460FB0, uint8_t, int, int)
+#define change_skill GAME_FUNCTION(0x416BC0, void, int, int)
+#define can_train_here GAME_FUNCTION(0x4A6910, uint8_t, void)
+#define switch_places GAME_FUNCTION(0x496690, void, int)
+#define leave_screen GAME_FUNCTION(0x499030, void, void)
+
+#endif

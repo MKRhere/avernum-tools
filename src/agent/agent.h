@@ -1,0 +1,175 @@
+/* Declarations shared by the parts of the agent. */
+#ifndef AGENT_H
+#define AGENT_H
+
+#include <windows.h>
+
+#include "json.h"
+
+/* Modifier keys held down while a key is given to the game. */
+enum {
+	INPUT_CONTROL = 1,
+	INPUT_SHIFT = 2,
+};
+
+/*
+ * Queues input for the game. The agent gives the game one message each time
+ * the game waits for input with nothing in its queue, so the game has finished
+ * with the previous message, and no message is lost to the game's input
+ * flushes or key-repeat limit.
+ */
+void input_key(UINT virtual_key, int modifiers);
+void input_char(unsigned char character);
+/* x and y are in the game's coordinates in the window's client area (800 x 600 for the main window). */
+void input_click(HWND window, int x, int y, int right);
+/*
+ * Queues a call of a game function, made when the game next waits for input.
+ * If the function opens a dialog, the game waits for input inside the call;
+ * the action's step runs there, so the action can finish while the dialog is
+ * open and later requests can answer the dialog. The call returns when the
+ * dialog closes.
+ */
+void input_call(void (*function)(void *), void *argument);
+int input_pending(void);
+
+/*
+ * The next file dialog the game opens is answered with this path instead of
+ * being shown. An empty path clears it.
+ */
+void answer_file_dialog(const char *path);
+/* Whether the path passed to answer_file_dialog is still waiting for a dialog. */
+int file_dialog_answer_pending(void);
+
+/* The window that gets keys: the top open game dialog, or the main window. */
+HWND key_window(void);
+HWND main_window(void);
+
+enum step_result {
+	STEP_WAIT,
+	STEP_DONE,
+};
+
+/*
+ * One request. The agent calls step on the game's thread when the request
+ * starts and then each time the game waits for input after the action's queued
+ * input has all been delivered. The step writes the response members to out.
+ */
+struct action {
+	enum step_result (*step)(struct action *action);
+	const struct json *request;
+	struct json_writer *out;
+	int stage;
+	int count;
+	int limit;
+	int values[16];
+	char text[256];
+	DWORD start_time;
+	/* The log line the game was going to write next when the action started. */
+	unsigned log_start;
+};
+
+/* Sets up the action for request->tokens[0]. Returns 0 after writing "error" for an unknown or invalid request. */
+int action_begin(struct action *action);
+void fail(struct action *action, const char *message);
+/* Reads an integer member of the request; returns fallback if it is absent. */
+int request_int(struct action *action, const char *key, int fallback);
+/* Whether the game thread is in the game's main loop rather than a dialog or a wait loop. */
+int at_main_loop(void);
+
+/*
+ * An action that calls game functions. begin_game_call checks that the game
+ * is in its main loop and sets the action up to make the call when the game
+ * next waits for input. run does the work on the game's thread and reports
+ * through call_failed; it may open a dialog, in which case the action
+ * finishes with the dialog open.
+ */
+int begin_game_call(struct action *action, void (*run)(void));
+void call_failed(const char *message);
+
+struct key {
+	UINT code;
+	int modifiers;
+	/* Sent as WM_CHAR only, the way the game reads letters, digits and punctuation. */
+	int character;
+};
+
+/* Parses a key such as "g", "1", "left", "numpad5", "f1", "ctrl+a". Returns 0 if unknown. */
+int parse_key(const char *text, struct key *key);
+void queue_key(const struct key *key);
+/* Queues a key given by name; returns 0 if the name is unknown. */
+int queue_key_name(const char *name);
+/* Writes what an action changed: mode, position, party, new log lines, and whatever the game now asks for. */
+void write_outcome(struct action *action);
+
+/* commands.c */
+int command_begin(struct action *action, const char *op);
+
+/* ui.c */
+int game_string(int id, char *text, int size);
+int top_dialog(void);
+HWND dialog_window(int slot);
+int dialog_template(int slot);
+/* The dialog item of a button by its number, or -1. */
+int dialog_button(int slot, int number);
+int dialog_item_key(int item);
+RECT dialog_item_rect(int item);
+const char *key_name(int key);
+void write_dialog_button_label(struct json_writer *out, int item);
+void write_dialog(struct json_writer *out);
+/* The text of conversation option i into text; returns 0 if the option isn't shown. */
+int talk_option(int i, char *text, int size);
+void write_conversation(struct json_writer *out);
+int targeting(void);
+/* The letter that targets a map position, or 0. */
+int target_letter(int x, int y);
+int creature_at(int x, int y);
+void write_targets(struct json_writer *out);
+int get_items_cell(int cell);
+void write_get_items(struct json_writer *out);
+void spell_name(int priest, int spell, char *name, int size);
+int spell_number(int priest, const char *name);
+int can_cast_now(int pc, int priest, int spell);
+void write_spells(struct json_writer *out, int pc, int priest, int castable_only);
+
+/* map.c */
+/* The party's position: the leader in town, the acting party member in combat, world coordinates outdoors. */
+void party_position(int *x, int *y);
+int creature_visible(int index);
+const char *attitude_name(int index);
+void write_map(struct json_writer *out, int radius);
+void write_outdoor_groups(struct json_writer *out, int radius);
+
+/* state.c */
+struct game_item;
+void write_conditions(struct json_writer *out, const unsigned char *record);
+int item_identified(const struct game_item *item);
+void write_item_name(struct json_writer *out, int type, int identified);
+/* Copies an item's name as the player sees it. */
+void item_name(const struct game_item *item, char *name, int size);
+
+/* inventory.c, shop.c, party.c */
+int inventory_begin(struct action *action, const char *op);
+int shop_begin(struct action *action, const char *op);
+int party_begin(struct action *action, const char *op);
+/* Lets time pass after an action, as the game's click handler does. */
+void after_action(void);
+/* Checks a party member number. Returns 0 after failing the action. */
+int check_pc(struct action *action, int pc);
+
+/* state.c */
+/* Writes a fixed-size text field of the game, without its padding. */
+void write_game_text(struct json_writer *out, const char *text, size_t size);
+const char *skill_name(int skill);
+/* Returns the skill with this name, or -1. */
+int skill_number(const char *name);
+void write_state(struct json_writer *out, const struct json *request);
+void write_summary(struct json_writer *out);
+const char *mode_name(int mode);
+/* The message log line the game writes next. */
+unsigned log_position(void);
+/* Writes the log lines written since log_position returned start (at most a full ring). */
+void write_log_since(struct json_writer *out, unsigned start);
+/* Whether lines other than routine ones were written since start. */
+int log_has_news(unsigned start);
+
+#endif

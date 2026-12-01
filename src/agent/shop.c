@@ -1,0 +1,156 @@
+/*
+ * Shop actions: buy, sell, identify and leaving the shop. The game has no
+ * routines of its own for selling and identifying; they repeat the inline code
+ * of its inventory click handler (0x49465B and 0x4945F8).
+ */
+#include "agent.h"
+#include "game.h"
+
+#define MAX_GOLD 15000
+/* u8: 3 means the party can't buy mage spells, which the game only finds out after taking the gold. */
+#define SPELL_BAN 0xC5CB16u
+#define SHOP_TYPE_MAGE_SPELLS 10
+
+static struct {
+	int entry;
+	int pc;
+	int slot;
+} request;
+
+static void show_shopper(int pc)
+{
+	if (pc >= 0 && pc != GAME_I16(ACTIVE_PC)) {
+		set_active_pc(pc);
+		shop_build_list();
+		shop_draw(0);
+	}
+}
+
+static void run_buy(void)
+{
+	int code, cost;
+
+	show_shopper(request.pc);
+	code = GAME_I16(SHOP_ENTRIES + 2 * request.entry);
+	cost = GAME_I16(SHOP_PRICES + 2 * request.entry);
+	if (code <= 0) {
+		call_failed("there is no such entry for this shopper");
+		return;
+	}
+	shop_buy(code, request.entry, cost);
+}
+
+static void run_sell(void)
+{
+	uint8_t *slot = item_slot(request.pc, request.slot);
+	struct game_item item = load_item(slot);
+	int gold;
+
+	show_shopper(request.pc);
+	play_sound(-0x27);
+	gold = GAME_I16(GOLD) + sell_price(item);
+	GAME_I16(GOLD) = (int16_t)(gold > MAX_GOLD ? MAX_GOLD : gold < 0 ? 0 : gold);
+	shop_take_item(item.type);
+	take_item(request.pc, request.slot, 0);
+	shop_draw(0);
+	draw_party();
+	draw_inventory(GAME_I16(INVENTORY_PAGE), 0);
+}
+
+static void run_identify(void)
+{
+	if (pay_gold(GAME_I16(IDENTIFY_FEE), 0)) {
+		play_sound(0x44);
+		set_identified((struct game_item *)item_slot(request.pc, request.slot), 1);
+		talk_message("You have an item identified.");
+	} else {
+		call_failed("not enough gold for the fee");
+	}
+	draw_party();
+	draw_inventory(GAME_I16(INVENTORY_PAGE), 0);
+}
+
+static void run_leave_shop(void)
+{
+	end_shop();
+}
+
+/* Checks an item slot for selling or identifying. */
+static int check_pack_item(struct action *action, struct game_item *item)
+{
+	request.pc = request_int(action, "pc", GAME_I16(ACTIVE_PC));
+	request.slot = request_int(action, "slot", -1);
+	if (!check_pc(action, request.pc))
+		return 0;
+	if (request.slot < FIRST_PACK_SLOT || request.slot >= CREATURE_ITEM_COUNT) {
+		fail(action, "slot must be a pack slot (13 to 31); unequip the item first");
+		return 0;
+	}
+	*item = load_item(item_slot(request.pc, request.slot));
+	if (item->type <= 0) {
+		fail(action, "that slot is empty");
+		return 0;
+	}
+	return 1;
+}
+
+int shop_begin(struct action *action, const char *op)
+{
+	int screen = GAME_I16(SCREEN);
+	struct game_item item;
+
+	if (strcmp(op, "identify") == 0) {
+		if (screen != SCREEN_TALK || GAME_I16(INVENTORY_PAGE) != 2) {
+			fail(action, "identifying needs a conversation in which the identification service was chosen");
+			return 0;
+		}
+		if (!check_pack_item(action, &item))
+			return 0;
+		if (request.pc != GAME_I16(ACTIVE_PC)) {
+			fail(action, "only the active party member's items can be identified; select that party member first");
+			return 0;
+		}
+		if (item.flags & ITEM_IDENTIFIED) {
+			fail(action, "the item is already identified");
+			return 0;
+		}
+		return begin_game_call(action, run_identify);
+	}
+	if (screen != SCREEN_SHOP) {
+		fail(action, "no shop is open");
+		return 0;
+	}
+	if (strcmp(op, "leave_shop") == 0)
+		return begin_game_call(action, run_leave_shop);
+	if (strcmp(op, "buy") == 0) {
+		request.entry = request_int(action, "entry", -1);
+		request.pc = request_int(action, "pc", -1);
+		if (request.entry < 0 || request.entry >= SHOP_ENTRY_COUNT) {
+			fail(action, "entry must be an entry number from the shop in the state");
+			return 0;
+		}
+		if (request.pc >= 0 && !check_pc(action, request.pc))
+			return 0;
+		if (GAME_I16(SHOP_TYPE) == SHOP_TYPE_MAGE_SPELLS && GAME_BYTE(SPELL_BAN) == 3) {
+			fail(action, "this party can't buy mage spells");
+			return 0;
+		}
+		return begin_game_call(action, run_buy);
+	}
+	/* sell */
+	if (GAME_I16(INVENTORY_PAGE) < 3 || GAME_I16(INVENTORY_PAGE) > 5) {
+		fail(action, "this shop doesn't buy items");
+		return 0;
+	}
+	if (!check_pack_item(action, &item))
+		return 0;
+	if (!(item.flags & ITEM_IDENTIFIED)) {
+		fail(action, "the item must be identified before it can be sold");
+		return 0;
+	}
+	if (item.flags & ITEM_CURSED) {
+		fail(action, "shops don't buy cursed items");
+		return 0;
+	}
+	return begin_game_call(action, run_sell);
+}

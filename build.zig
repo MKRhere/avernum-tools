@@ -1,0 +1,83 @@
+//! Builds the three parts into zig-out/bin:
+//!
+//! - ddraw.dll: the resizable window, which the game loads from its own folder.
+//! - avernum3-agent.dll: runs inside the game; avernum3-mcp.exe loads it into the game process.
+//! - avernum3-mcp.exe: the MCP server, which talks to the agent over a named pipe.
+//!
+//! The game is a 32-bit program, so everything is built for x86. The MCP server
+//! is 32-bit as well, so that it can pass the 32-bit LoadLibraryA to the game.
+const std = @import("std");
+
+const c_flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Wno-unused-parameter" };
+
+pub fn build(b: *std.Build) void {
+	const target = b.resolveTargetQuery(.{ .cpu_arch = .x86, .os_tag = .windows, .abi = .gnu });
+	const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: small)") orelse .small;
+
+	const windowing = b.addLibrary(.{
+		.name = "ddraw",
+		.linkage = .dynamic,
+		.root_module = module(b, target, optimize),
+		.win32_module_definition = b.path("src/windowing/ddraw.def"),
+	});
+	windowing.root_module.addCSourceFiles(.{ .files = &.{"src/windowing/ddraw.c"}, .flags = c_flags });
+	windowing.root_module.linkSystemLibrary("user32", .{});
+	windowing.root_module.linkSystemLibrary("gdi32", .{});
+	install(b, windowing);
+
+	const agent = b.addLibrary(.{
+		.name = "avernum3-agent",
+		.linkage = .dynamic,
+		.root_module = module(b, target, optimize),
+	});
+	agent.root_module.addIncludePath(b.path("src/common"));
+	agent.root_module.addCSourceFiles(.{
+		.files = &.{
+			"src/agent/agent.c",
+			"src/agent/actions.c",
+			"src/agent/state.c",
+			"src/agent/inventory.c",
+			"src/agent/shop.c",
+			"src/agent/party.c",
+			"src/agent/commands.c",
+			"src/agent/ui.c",
+			"src/agent/map.c",
+			"src/common/json.c",
+		},
+		.flags = c_flags,
+	});
+	agent.root_module.linkSystemLibrary("user32", .{});
+	agent.root_module.linkSystemLibrary("gdi32", .{});
+	install(b, agent);
+
+	const server = b.addExecutable(.{
+		.name = "avernum3-mcp",
+		.root_module = module(b, target, optimize),
+	});
+	server.root_module.addIncludePath(b.path("src/common"));
+	server.root_module.addCSourceFiles(.{
+		.files = &.{ "src/mcp/main.c", "src/mcp/tools.c", "src/mcp/game.c", "src/mcp/screenshot.c", "src/common/json.c" },
+		.flags = c_flags,
+	});
+	server.root_module.linkSystemLibrary("user32", .{});
+	server.root_module.linkSystemLibrary("gdi32", .{});
+	server.root_module.linkSystemLibrary("ole32", .{});
+	install(b, server);
+}
+
+fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Module {
+	return b.createModule(.{
+		.target = target,
+		.optimize = optimize,
+		.link_libc = true,
+		.strip = optimize != .debug,
+	});
+}
+
+/// Installs only the binary: no import library or debug database.
+fn install(b: *std.Build, artifact: *std.Build.Step.Compile) void {
+	b.getInstallStep().dependOn(&b.addInstallArtifact(artifact, .{
+		.implib_dir = .disabled,
+		.pdb_dir = .disabled,
+	}).step);
+}

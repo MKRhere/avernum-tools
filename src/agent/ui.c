@@ -1,0 +1,542 @@
+/*
+ * Reads what the game asks of the player: open dialogs, the conversation,
+ * targeting letters, the get items window and spell lists.
+ */
+#include <stdio.h>
+
+#include "agent.h"
+#include "game.h"
+
+/* Dialog item types. */
+enum {
+	ITEM_BUTTON = 0,
+	ITEM_DEFAULT_BUTTON = 1,
+	ITEM_CHECK_BOX = 2,
+	ITEM_PICTURE = 5,
+	ITEM_TEXT_FIELD = 6,
+	ITEM_CLICKABLE_TEXT = 8,
+	ITEM_LINK = 10,
+	ITEM_LINK_FRAMED = 11,
+};
+
+/* Special values of a dialog item's key. */
+enum {
+	KEY_LEFT = 20,
+	KEY_RIGHT = 21,
+	KEY_UP = 22,
+	KEY_DOWN = 23,
+	KEY_ESCAPE = 24,
+	KEY_ENTER = 31,
+};
+
+#define CUSTOM_DIALOG 900
+#define RECORD_BUTTON 1000
+
+int game_string(int id, char *text, int size)
+{
+	int length = LoadStringA(GetModuleHandleA(NULL), (UINT)id, text, size);
+
+	if (length <= 0)
+		text[0] = '\0';
+	return length;
+}
+
+int top_dialog(void)
+{
+	int best = -1, best_order = -1, slot;
+
+	for (slot = 0; slot < DIALOG_SLOTS; slot++) {
+		int order = GAME_I16(DIALOG_ORDER + 2 * slot);
+
+		if (order >= 0 && order > best_order) {
+			best = slot;
+			best_order = order;
+		}
+	}
+	return best;
+}
+
+HWND dialog_window(int slot)
+{
+	return (HWND)(uintptr_t)GAME_U32(DIALOG_WINDOW + 4 * slot);
+}
+
+int dialog_template(int slot)
+{
+	return GAME_I16(DIALOG_TEMPLATE + 2 * slot);
+}
+
+static int item_is_button(int item)
+{
+	int type = GAME_BYTE(DIALOG_ITEM_TYPE + item);
+
+	return type == ITEM_BUTTON || type == ITEM_DEFAULT_BUTTON || type == ITEM_CHECK_BOX ||
+		type == ITEM_CLICKABLE_TEXT || type == ITEM_LINK || type == ITEM_LINK_FRAMED;
+}
+
+/* The text an item shows, or "" for an item without text storage. */
+static const char *item_text(int item, size_t *size)
+{
+	if (item < 10) {
+		*size = 256;
+		return (const char *)(uintptr_t)(DIALOG_LONG_TEXT + item * 256);
+	}
+	if (item < 140) {
+		*size = 35;
+		return (const char *)(uintptr_t)(DIALOG_SHORT_TEXT + (item - 10) * 35);
+	}
+	*size = 0;
+	return "";
+}
+
+/* Writes a button's label: template button types have fixed labels, the custom dialog's come from string list 1. */
+void write_dialog_button_label(struct json_writer *out, int item)
+{
+	int flag = GAME_I16(DIALOG_ITEM_FLAG + 2 * item);
+	int type = GAME_BYTE(DIALOG_ITEM_TYPE + item);
+	char label[300];
+
+	if (type != ITEM_BUTTON && type != ITEM_DEFAULT_BUTTON) {
+		size_t size;
+		const char *text = item_text(item, &size);
+
+		write_game_text(out, text, size);
+		return;
+	}
+	if (flag == RECORD_BUTTON) {
+		json_write_string(out, "Record");
+		return;
+	}
+	if (flag > RECORD_BUTTON) {
+		char text[256];
+
+		game_string(300 + flag % 1000, text, sizeof(text));
+		snprintf(label, sizeof(label), "%d - %s", flag / 1000, text);
+		json_write_string(out, label);
+		return;
+	}
+	if (flag >= 0 && flag < 150) {
+		const char *text = (const char *)(uintptr_t)GAME_U32(BUTTON_LABELS + 4 * flag);
+
+		if (text) {
+			write_game_text(out, text, 64);
+			return;
+		}
+	}
+	json_write_null(out);
+}
+
+const char *key_name(int key)
+{
+	static char character[2];
+
+	switch (key) {
+	case KEY_LEFT:
+		return "left";
+	case KEY_RIGHT:
+		return "right";
+	case KEY_UP:
+		return "up";
+	case KEY_DOWN:
+		return "down";
+	case KEY_ESCAPE:
+		return "escape";
+	case KEY_ENTER:
+		return "enter";
+	default:
+		if (key > ' ' && key < 127) {
+			character[0] = (char)key;
+			return character;
+		}
+		return NULL;
+	}
+}
+
+/* The key that presses a dialog item, or 0. A default button is pressed by Enter whatever its own key. */
+int dialog_item_key(int item)
+{
+	if (GAME_BYTE(DIALOG_ITEM_TYPE + item) == ITEM_DEFAULT_BUTTON)
+		return KEY_ENTER;
+	return GAME_BYTE(DIALOG_ITEM_KEY + item) == 255 ? 0 : GAME_BYTE(DIALOG_ITEM_KEY + item);
+}
+
+/* Lists a dialog's items ordered by item number. Returns the count. */
+static int dialog_items(int template, int *items, int max)
+{
+	int count = 0, item, i;
+
+	for (item = 0; item < DIALOG_ITEMS && count < max; item++) {
+		if (GAME_I16(DIALOG_ITEM_TEMPLATE + 2 * item) != template)
+			continue;
+		for (i = count; i > 0 && GAME_I16(DIALOG_ITEM_NUMBER + 2 * items[i - 1]) > GAME_I16(DIALOG_ITEM_NUMBER + 2 * item); i--)
+			items[i] = items[i - 1];
+		items[i] = item;
+		count++;
+	}
+	return count;
+}
+
+int dialog_button(int slot, int number)
+{
+	int items[64], count = dialog_items(dialog_template(slot), items, 64), i;
+
+	for (i = 0; i < count; i++)
+		if (item_is_button(items[i]) && GAME_I16(DIALOG_ITEM_NUMBER + 2 * items[i]) == number)
+			return items[i];
+	return -1;
+}
+
+RECT dialog_item_rect(int item)
+{
+	RECT rect;
+
+	memcpy(&rect, (const void *)(uintptr_t)(DIALOG_ITEM_RECT + item * sizeof(RECT)), sizeof(rect));
+	return rect;
+}
+
+void write_dialog(struct json_writer *out)
+{
+	int slot = top_dialog();
+	int items[64], count, i;
+
+	if (slot < 0) {
+		json_write_null(out);
+		return;
+	}
+	count = dialog_items(dialog_template(slot), items, 64);
+	json_object_begin(out);
+	json_key(out, "template");
+	json_write_int(out, dialog_template(slot));
+	json_key(out, "text");
+	json_array_begin(out);
+	for (i = 0; i < count; i++) {
+		int type = GAME_BYTE(DIALOG_ITEM_TYPE + items[i]);
+		size_t size;
+		const char *text;
+
+		if (item_is_button(items[i]) || type == ITEM_PICTURE || type == ITEM_TEXT_FIELD)
+			continue;
+		text = item_text(items[i], &size);
+		if (size && text[0] && text[0] != ' ') {
+			char copy[260];
+			size_t length = 0;
+
+			/* The game stores a line break as a carriage return. */
+			while (length < size && length < sizeof(copy) - 1 && text[length]) {
+				copy[length] = text[length] == '\r' ? '\n' : text[length];
+				length++;
+			}
+			while (length > 0 && copy[length - 1] == ' ')
+				length--;
+			json_write_string_n(out, copy, length);
+		}
+	}
+	json_array_end(out);
+	json_key(out, "buttons");
+	json_array_begin(out);
+	for (i = 0; i < count; i++) {
+		const char *key;
+
+		if (!item_is_button(items[i]) || !GAME_BYTE(DIALOG_ITEM_ACTIVE + items[i]))
+			continue;
+		/* Type 143 is an invisible button. */
+		if (GAME_I16(DIALOG_ITEM_FLAG + 2 * items[i]) == 143 && GAME_BYTE(DIALOG_ITEM_TYPE + items[i]) <= ITEM_DEFAULT_BUTTON)
+			continue;
+		json_object_begin(out);
+		json_key(out, "number");
+		json_write_int(out, GAME_I16(DIALOG_ITEM_NUMBER + 2 * items[i]));
+		json_key(out, "label");
+		write_dialog_button_label(out, items[i]);
+		key = key_name(dialog_item_key(items[i]));
+		if (key) {
+			json_key(out, "key");
+			json_write_string(out, key);
+		}
+		json_object_end(out);
+	}
+	json_array_end(out);
+	for (i = 0; i < count; i++) {
+		if (GAME_BYTE(DIALOG_ITEM_TYPE + items[i]) == ITEM_TEXT_FIELD) {
+			char text[256];
+
+			GetWindowTextA((HWND)(uintptr_t)GAME_U32(DIALOG_TEXT_FIELD), text, sizeof(text));
+			json_key(out, "text_field");
+			json_write_string(out, text);
+		}
+	}
+	json_object_end(out);
+}
+
+/* Writes the text a conversation string id stands for, unless it is empty. */
+static void write_talk_text(struct json_writer *out, int id)
+{
+	char text[512];
+	int length;
+
+	text[0] = '\0';
+	if (id >= 2000 && id < 2200 && GAME_U32(TALK_BLOCK))
+		lstrcpynA(text, (const char *)(uintptr_t)(GAME_U32(TALK_BLOCK) + (id - 2000) * 256), 257);
+	else if (id >= 3000)
+		game_string(4500 + id - 3000, text, sizeof(text));
+	else if (id >= 1 && id < 1000 && GAME_U32(TOWN_STRINGS))
+		lstrcpynA(text, (const char *)(uintptr_t)(GAME_U32(TOWN_STRINGS) + id * 256), 257);
+	else if (id == -1)
+		lstrcpynA(text, "(a message the agent can't read; see the screenshot)", sizeof(text));
+	length = lstrlenA(text);
+	while (length > 0 && text[length - 1] == ' ')
+		text[--length] = '\0';
+	{
+		char *c;
+
+		/* The game's texts write quotation marks as '_' and line breaks as '|'. */
+		for (c = text; *c; c++) {
+			if (*c == '_')
+				*c = '"';
+			else if (*c == '|')
+				*c = '\n';
+		}
+	}
+	if (length)
+		json_write_string(out, text);
+}
+
+int talk_option(int i, char *text, int size)
+{
+	int personality = GAME_I16(TALK_PERSONALITY);
+	int first_node = GAME_I16(TALK_FIRST_NODES + 2 * (personality % 20));
+	int node = GAME_I16(TALK_OPTION_NODES + 2 * i);
+	RECT rect;
+
+	memcpy(&rect, (const void *)(uintptr_t)(TALK_OPTION_RECTS + i * sizeof(RECT)), sizeof(rect));
+	if (rect.right <= 0)
+		return 0;
+	text[0] = '\0';
+	if (node == -1 && GAME_BYTE(TALK_ENDED)) {
+		lstrcpynA(text, "The conversation ends.", size);
+	} else if (node == -1) {
+		/* Stock lines, used when no other question is left. */
+		game_string(1500 + 40 + personality % 7, text, size);
+	} else if (node == first_node) {
+		game_string(1500 + 30 + personality % 7, text, size);
+	} else if (GAME_U32(TALK_BLOCK)) {
+		const char *option = (const char *)(uintptr_t)(GAME_U32(TALK_BLOCK) + TALK_OPTION_TEXT + node * TALK_OPTION_TEXT_SIZE);
+		int length = 0;
+
+		while (length < TALK_OPTION_TEXT_SIZE && length < size - 1 && option[length]) {
+			text[length] = option[length];
+			length++;
+		}
+		while (length > 0 && text[length - 1] == ' ')
+			length--;
+		text[length] = '\0';
+	}
+	return 1;
+}
+
+void write_conversation(struct json_writer *out)
+{
+	int i;
+
+	json_object_begin(out);
+	json_key(out, "with");
+	write_game_text(out, (const char *)TALK_HEADER, 64);
+	json_key(out, "speaker");
+	json_write_int(out, GAME_I16(TALK_SPEAKER));
+	json_key(out, "text");
+	json_array_begin(out);
+	if (GAME_I16(TALK_TEXT_1))
+		write_talk_text(out, GAME_I16(TALK_TEXT_1));
+	if (GAME_I16(TALK_TEXT_2))
+		write_talk_text(out, GAME_I16(TALK_TEXT_2));
+	json_array_end(out);
+	json_key(out, "options");
+	json_array_begin(out);
+	for (i = 0; i < TALK_OPTION_COUNT; i++) {
+		char text[256];
+
+		if (!talk_option(i, text, sizeof(text)))
+			continue;
+		json_object_begin(out);
+		json_key(out, "option");
+		json_write_int(out, i + 1);
+		json_key(out, "text");
+		json_write_string(out, text);
+		if (GAME_I16(TALK_OPTION_NODES + 2 * i) == -1) {
+			json_key(out, "ends");
+			json_write_bool(out, 1);
+		}
+		json_object_end(out);
+	}
+	json_array_end(out);
+	json_object_end(out);
+}
+
+int targeting(void)
+{
+	int screen = GAME_I16(SCREEN);
+
+	return screen == SCREEN_LOOK || screen == SCREEN_TALK_TARGET || screen == SCREEN_SPELL_TARGET ||
+		screen == SCREEN_FIRE_TARGET || screen == 10;
+}
+
+int target_letter(int x, int y)
+{
+	int i;
+
+	for (i = 0; i < TARGET_COUNT; i++)
+		if (GAME_BYTE(TARGETS + 2 * i) == x && GAME_BYTE(TARGETS + 2 * i + 1) == y)
+			return 'a' + i;
+	return 0;
+}
+
+/* The town creature at a position, or -1. */
+int creature_at(int x, int y)
+{
+	int i;
+
+	for (i = FIRST_TOWN_CREATURE; i < CREATURE_COUNT; i++) {
+		const uint8_t *record = creature(i);
+
+		if (GAME_I16((uintptr_t)record + CREATURE_STATUS) == 1 && record[CREATURE_POSITION] == x &&
+			record[CREATURE_POSITION + 1] == y)
+			return i;
+	}
+	return -1;
+}
+
+void write_targets(struct json_writer *out)
+{
+	int i;
+
+	json_array_begin(out);
+	for (i = 0; i < TARGET_COUNT; i++) {
+		int x = GAME_BYTE(TARGETS + 2 * i), y = GAME_BYTE(TARGETS + 2 * i + 1);
+		char key[2] = {(char)('a' + i), '\0'};
+		int index;
+
+		if (x == 0xFF)
+			continue;
+		json_object_begin(out);
+		json_key(out, "key");
+		json_write_string(out, key);
+		json_key(out, "position");
+		json_array_begin(out);
+		json_write_int(out, x);
+		json_write_int(out, y);
+		json_array_end(out);
+		if (GAME_I16(MODE) != MODE_OUTDOORS && (index = creature_at(x, y)) >= 0) {
+			json_key(out, "creature");
+			json_write_int(out, index);
+			json_key(out, "name");
+			write_game_text(out, (const char *)creature(index) + CREATURE_NAME, CREATURE_NAME_SIZE);
+		}
+		json_object_end(out);
+	}
+	json_array_end(out);
+}
+
+/* The floor item shown in a cell of the get items window, or -1. */
+int get_items_cell(int cell)
+{
+	int entry = 12 * GAME_I16(GET_ITEMS_SCROLL) + cell;
+	int index;
+
+	if (cell < 0 || cell >= GET_ITEMS_CELLS || entry < 0 || entry >= GROUND_ITEM_COUNT)
+		return -1;
+	index = GAME_I16(GET_ITEMS_LIST + 2 * entry);
+	if (index < 0 || index >= GROUND_ITEM_COUNT || GAME_I16(GROUND_ITEMS + index * ITEM_SIZE) <= 0)
+		return -1;
+	return index;
+}
+
+void write_get_items(struct json_writer *out)
+{
+	int cell;
+
+	json_array_begin(out);
+	for (cell = 0; cell < GET_ITEMS_CELLS; cell++) {
+		int index = get_items_cell(cell);
+		struct game_item item;
+		char key[2] = {(char)('a' + cell), '\0'};
+
+		if (index < 0)
+			continue;
+		item = load_item((const void *)(uintptr_t)(GROUND_ITEMS + index * ITEM_SIZE));
+		json_object_begin(out);
+		json_key(out, "key");
+		json_write_string(out, key);
+		json_key(out, "name");
+		write_item_name(out, item.type, item_identified(&item));
+		if (item.charges > 1) {
+			json_key(out, "charges");
+			json_write_int(out, item.charges);
+		}
+		if (item.flags & ITEM_NOT_YOURS) {
+			json_key(out, "not_yours");
+			json_write_bool(out, 1);
+		}
+		json_object_end(out);
+	}
+	json_array_end(out);
+}
+
+void spell_name(int priest, int spell, char *name, int size)
+{
+	game_string((priest ? 2101 : 1801) + spell, name, size);
+}
+
+/* Whether a party member can cast a spell now: known, enough SP and skill, allowed here. Reads only. */
+#define can_cast GAME_FUNCTION(0x47B5E0, uint8_t, int, int, int)
+
+int can_cast_now(int pc, int priest, int spell)
+{
+	return creature(pc)[(priest ? CREATURE_PRIEST_SPELLS : CREATURE_MAGE_SPELLS) + spell] && can_cast(pc, priest, spell);
+}
+
+void write_spells(struct json_writer *out, int pc, int priest, int castable_only)
+{
+	const uint8_t *levels = creature(pc) + (priest ? CREATURE_PRIEST_SPELLS : CREATURE_MAGE_SPELLS);
+	int spell;
+
+	json_array_begin(out);
+	for (spell = 0; spell < 20; spell++) {
+		char name[128];
+		int castable;
+
+		if (!levels[spell])
+			continue;
+		castable = can_cast(pc, priest, spell);
+		if (castable_only && !castable)
+			continue;
+		spell_name(priest, spell, name, sizeof(name));
+		json_object_begin(out);
+		json_key(out, "spell");
+		json_write_string(out, name);
+		json_key(out, "level");
+		json_write_int(out, levels[spell]);
+		json_key(out, "key");
+		name[0] = (char)('a' + spell);
+		name[1] = '\0';
+		json_write_string(out, name);
+		if (!castable_only) {
+			json_key(out, "castable");
+			json_write_bool(out, castable);
+		}
+		json_object_end(out);
+	}
+	json_array_end(out);
+}
+
+int spell_number(int priest, const char *name)
+{
+	int spell;
+
+	for (spell = 0; spell < 20; spell++) {
+		char text[128];
+
+		spell_name(priest, spell, text, sizeof(text));
+		if (_stricmp(text, name) == 0)
+			return spell;
+	}
+	return -1;
+}

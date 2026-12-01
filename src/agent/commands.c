@@ -1,0 +1,495 @@
+/*
+ * Commands built from the game's keys: answering dialogs and conversations,
+ * looking, talking, firing, casting and getting items. Each step presses one
+ * key and reads what the game asks next, so targets are chosen by the
+ * letters the game puts on them rather than by screen positions.
+ */
+#include <stdio.h>
+
+#include "agent.h"
+#include "game.h"
+
+#define MAX_TARGETS 8
+
+/* The screen rectangle of a map position, relative to the view; the game clicks at (left + 0x17, top + 0x18). */
+#define tile_rect GAME_FUNCTION(0x431640, void, RECT *, uint32_t)
+/* Converts a point in the view to the main window, returning x in EAX and y in EDX. */
+#define view_to_window GAME_FUNCTION(0x4A64E0, uint64_t, int, int)
+/* RECT of the map view, in view coordinates. */
+#define TERRAIN_VIEW 0x4B4304u
+
+/* Clicks a map position the way the game does for a targeting letter. Returns 0 if it is outside the view. */
+static int click_tile(int x, int y)
+{
+	RECT rect, view;
+	uint64_t point;
+	int left, top;
+
+	tile_rect(&rect, (uint32_t)x | (uint32_t)y << 8);
+	memcpy(&view, (const void *)(uintptr_t)TERRAIN_VIEW, sizeof(view));
+	left = rect.left + 0x17;
+	top = rect.top + 0x18;
+	if (left < view.left || left >= view.right || top < view.top || top >= view.bottom)
+		return 0;
+	point = view_to_window(left, top);
+	input_click(main_window(), (int)(int32_t)point, (int)(int32_t)(point >> 32), 0);
+	return 1;
+}
+
+static struct {
+	/* Target position for look, talk and fire. */
+	int x, y;
+	/* cast */
+	int priest;
+	int spell;
+	int caster;
+	int targets[MAX_TARGETS];
+	int target_count;
+	int target_pc;
+	/* get_items: names to take, or all. */
+	int all;
+	char names[8][64];
+	int name_count;
+	/* choose */
+	int number;
+	char label[128];
+} request;
+
+static int contains(const char *text, const char *part)
+{
+	size_t length = strlen(part), i;
+
+	for (i = 0; text[i]; i++)
+		if (_strnicmp(text + i, part, length) == 0)
+			return 1;
+	return length == 0;
+}
+
+/* Reads "creature" (a creature id) or "position" ([x, y]) into request.x, request.y. */
+static int read_target(struct action *action)
+{
+	int position = json_get(action->request, 0, "position");
+	int index = request_int(action, "creature", -1);
+
+	if (index >= FIRST_TOWN_CREATURE && index < CREATURE_COUNT && GAME_I16((uintptr_t)creature(index) + CREATURE_STATUS) == 1) {
+		request.x = creature(index)[CREATURE_POSITION];
+		request.y = creature(index)[CREATURE_POSITION + 1];
+		return 1;
+	}
+	if (json_type_of(action->request, position) == JSON_ARRAY && action->request->tokens[position].size == 2) {
+		request.x = json_int(action->request, json_element(action->request, position, 0), -1);
+		request.y = json_int(action->request, json_element(action->request, position, 1), -1);
+		if (request.x >= 0 && request.y >= 0)
+			return 1;
+	}
+	fail(action, "give a creature id from the state, or a position [x, y]");
+	return 0;
+}
+
+static int ready_for_command(struct action *action)
+{
+	int mode = GAME_I16(MODE);
+
+	if (mode != MODE_OUTDOORS && mode != MODE_TOWN && mode != MODE_COMBAT) {
+		fail(action, "no game is in progress");
+		return 0;
+	}
+	if (top_dialog() >= 0) {
+		fail(action, "a dialog is open; answer it with choose first");
+		return 0;
+	}
+	if (GAME_I16(SCREEN) != SCREEN_NORMAL) {
+		fail(action, "another screen is open; close it with escape first");
+		return 0;
+	}
+	return 1;
+}
+
+/* look, talk and fire: press the command key, then the letter the game put on the target. */
+
+static enum step_result target_step(struct action *action)
+{
+	int expected = action->values[0];
+	int letter;
+	char key[2];
+
+	switch (action->stage++) {
+	case 0:
+		key[0] = (char)action->values[1];
+		key[1] = '\0';
+		queue_key_name(key);
+		return STEP_WAIT;
+	case 1:
+		if (GAME_I16(SCREEN) != expected) {
+			json_key(action->out, "note");
+			json_write_string(action->out, "the game didn't offer any targets");
+			break;
+		}
+		letter = target_letter(request.x, request.y);
+		/* Looking works on any space in view; the letters only mark the interesting ones. */
+		if (!letter && expected == SCREEN_LOOK && can_see_tile((uint32_t)request.x | (uint32_t)request.y << 8) &&
+			click_tile(request.x, request.y))
+			return STEP_WAIT;
+		if (!letter) {
+			action->values[2] = 1;
+			json_key(action->out, "offered");
+			write_targets(action->out);
+			queue_key_name("escape");
+			return STEP_WAIT;
+		}
+		key[0] = (char)letter;
+		key[1] = '\0';
+		queue_key_name(key);
+		return STEP_WAIT;
+	default:
+		if (action->values[2])
+			fail(action, "that isn't one of the targets the game offered: it may be out of range, out of sight or empty");
+		break;
+	}
+	write_outcome(action);
+	return STEP_DONE;
+}
+
+static int target_begin(struct action *action, int command, int screen)
+{
+	if (!ready_for_command(action) || !read_target(action))
+		return 0;
+	action->values[0] = screen;
+	action->values[1] = command;
+	action->step = target_step;
+	return 1;
+}
+
+/* choose: a dialog button or a conversation option. */
+
+static enum step_result choose_step(struct action *action)
+{
+	if (action->stage++ == 0)
+		return STEP_WAIT;
+	write_outcome(action);
+	return STEP_DONE;
+}
+
+static int choose_dialog(struct action *action, int slot)
+{
+	int item = -1, number;
+
+	if (request.number > 0) {
+		item = dialog_button(slot, request.number);
+	} else if (request.label[0]) {
+		/* Button numbers are small; the label is matched against each button's text. */
+		for (number = 1; number < 100 && item < 0; number++) {
+			int candidate = dialog_button(slot, number);
+			struct buffer label = {0};
+			struct json_writer writer;
+
+			if (candidate < 0)
+				continue;
+			json_writer_init(&writer, &label);
+			json_array_begin(&writer);
+			/* The label as the state shows it. */
+			write_dialog_button_label(&writer, candidate);
+			json_array_end(&writer);
+			if (contains(label.data, request.label))
+				item = candidate;
+			buffer_free(&label);
+		}
+	}
+	if (item < 0) {
+		fail(action, "the dialog has no such button");
+		return 0;
+	}
+	if (dialog_item_key(item) && key_name(dialog_item_key(item))) {
+		queue_key_name(key_name(dialog_item_key(item)));
+	} else {
+		RECT rect = dialog_item_rect(item);
+
+		input_click(dialog_window(slot), (rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2, 0);
+	}
+	action->step = choose_step;
+	return 1;
+}
+
+static int choose_option(struct action *action)
+{
+	int option = request.number;
+	char text[256], key[2];
+	int i;
+
+	if (option <= 0 && request.label[0]) {
+		for (i = 0; i < 8 && option <= 0; i++)
+			if (talk_option(i, text, sizeof(text)) && contains(text, request.label))
+				option = i + 1;
+	}
+	if (option < 1 || option > 8 || !talk_option(option - 1, text, sizeof(text))) {
+		fail(action, "the conversation has no such option");
+		return 0;
+	}
+	key[0] = (char)('0' + option);
+	key[1] = '\0';
+	queue_key_name(key);
+	action->step = choose_step;
+	return 1;
+}
+
+static int choose_begin(struct action *action)
+{
+	int slot = top_dialog();
+
+	request.number = request_int(action, "option", 0);
+	request.label[0] = '\0';
+	json_string(action->request, json_get(action->request, 0, "label"), request.label, sizeof(request.label));
+	if (request.number <= 0 && !request.label[0]) {
+		fail(action, "give option (the number) or label (part of the text)");
+		return 0;
+	}
+	if (slot >= 0)
+		return choose_dialog(action, slot);
+	if (GAME_I16(SCREEN) == SCREEN_TALK)
+		return choose_option(action);
+	fail(action, "no dialog or conversation is open");
+	return 0;
+}
+
+/* cast */
+
+static enum step_result cast_step(struct action *action)
+{
+	int screen = GAME_I16(SCREEN);
+	char key[2] = {0, 0};
+	int i;
+
+	switch (action->stage++) {
+	case 0:
+		if (request.caster >= 0 && GAME_I16(MODE) != MODE_COMBAT && request.caster != GAME_I16(ACTIVE_PC)) {
+			key[0] = (char)('1' + request.caster);
+			queue_key_name(key);
+			return STEP_WAIT;
+		}
+		/* Already the active party member. */
+		return cast_step(action);
+	case 1:
+		queue_key_name(request.priest ? "p" : "m");
+		return STEP_WAIT;
+	case 2:
+		if (screen != (request.priest ? SCREEN_PRIEST_SPELLS : SCREEN_MAGE_SPELLS)) {
+			fail(action, "the spell list didn't open (see the log)");
+			break;
+		}
+		if (!can_cast_now(GAME_I16(ACTIVE_PC), request.priest, request.spell)) {
+			queue_key_name("escape");
+			action->values[0] = 1;
+			action->stage = 10;
+			return STEP_WAIT;
+		}
+		key[0] = (char)('a' + request.spell);
+		queue_key_name(key);
+		return STEP_WAIT;
+	case 3:
+		if (screen == SCREEN_CHOOSE_PC) {
+			if (request.target_pc < 0) {
+				queue_key_name("escape");
+				action->values[0] = 2;
+				action->stage = 10;
+				return STEP_WAIT;
+			}
+			key[0] = (char)('1' + request.target_pc);
+			queue_key_name(key);
+			return STEP_WAIT;
+		}
+		if (screen == SCREEN_SPELL_TARGET) {
+			int queued = 0;
+
+			for (i = 0; i < request.target_count; i++) {
+				const uint8_t *record = creature(request.targets[i]);
+				int letter = target_letter(record[CREATURE_POSITION], record[CREATURE_POSITION + 1]);
+
+				if (letter) {
+					key[0] = (char)letter;
+					queue_key_name(key);
+					queued++;
+				}
+			}
+			if (!queued) {
+				queue_key_name("escape");
+				action->values[0] = 3;
+				action->stage = 10;
+				return STEP_WAIT;
+			}
+			return STEP_WAIT;
+		}
+		/* The spell went off without a target, or the game refused it. */
+		break;
+	case 4:
+		/* Casts with the targets chosen so far, if the spell allows more. */
+		if (screen == SCREEN_SPELL_TARGET) {
+			queue_key_name("space");
+			return STEP_WAIT;
+		}
+		break;
+	case 10:
+		if (action->values[0] == 1)
+			fail(action, "that party member can't cast this spell now: unknown, not enough spell points or skill, or not here");
+		else if (action->values[0] == 2)
+			fail(action, "the spell needs a party member as its target: give target_pc");
+		else
+			fail(action, "none of the targets can be targeted: out of range or out of sight");
+		break;
+	default:
+		break;
+	}
+	write_outcome(action);
+	return STEP_DONE;
+}
+
+static int cast_begin(struct action *action)
+{
+	char kind[16] = "", name[128] = "";
+	int token = json_get(action->request, 0, "spell"), list, i;
+
+	if (!ready_for_command(action))
+		return 0;
+	json_string(action->request, json_get(action->request, 0, "kind"), kind, sizeof(kind));
+	if (strcmp(kind, "mage") != 0 && strcmp(kind, "priest") != 0) {
+		fail(action, "kind must be mage or priest");
+		return 0;
+	}
+	request.priest = strcmp(kind, "priest") == 0;
+	if (json_string(action->request, token, name, sizeof(name)) >= 0)
+		request.spell = spell_number(request.priest, name);
+	else
+		request.spell = json_int(action->request, token, -1);
+	if (request.spell < 0 || request.spell >= 20) {
+		fail(action, "spell must be the name of a spell, as the state lists them");
+		return 0;
+	}
+	request.caster = request_int(action, "caster", -1);
+	if (request.caster >= 0 && !check_pc(action, request.caster))
+		return 0;
+	request.target_pc = request_int(action, "target_pc", -1);
+	request.target_count = 0;
+	list = json_get(action->request, 0, "targets");
+	if (json_type_of(action->request, list) == JSON_ARRAY) {
+		for (i = 0; i < action->request->tokens[list].size && request.target_count < MAX_TARGETS; i++) {
+			int index = json_int(action->request, json_element(action->request, list, i), -1);
+
+			if (index < FIRST_TOWN_CREATURE || index >= CREATURE_COUNT) {
+				fail(action, "targets must be creature ids from the state");
+				return 0;
+			}
+			request.targets[request.target_count++] = index;
+		}
+	}
+	action->step = cast_step;
+	return 1;
+}
+
+/* get_items */
+
+static int wanted(const struct game_item *item)
+{
+	char name[64];
+	int i;
+
+	if (request.all)
+		return 1;
+	item_name(item, name, sizeof(name));
+	for (i = 0; i < request.name_count; i++)
+		if (contains(name, request.names[i]))
+			return 1;
+	return 0;
+}
+
+/* Floor items tried once already, which the game didn't hand over (too heavy, no room). */
+static unsigned char tried[GROUND_ITEM_COUNT];
+
+static enum step_result get_items_step(struct action *action)
+{
+	int cell;
+
+	if (action->stage++ == 0) {
+		memset(tried, 0, sizeof(tried));
+		queue_key_name("g");
+		return STEP_WAIT;
+	}
+	if (GAME_I16(SCREEN) == SCREEN_GET_ITEMS && top_dialog() < 0 && action->stage < 60) {
+		for (cell = 0; cell < GET_ITEMS_CELLS; cell++) {
+			int index = get_items_cell(cell);
+			struct game_item item;
+			char key[2];
+
+			if (index < 0 || tried[index])
+				continue;
+			item = load_item((const void *)(uintptr_t)(GROUND_ITEMS + index * ITEM_SIZE));
+			/* Taking something that isn't yours asks first; the agent leaves that to an explicit request. */
+			if ((item.flags & ITEM_NOT_YOURS) && !action->values[0])
+				continue;
+			if (!wanted(&item))
+				continue;
+			key[0] = (char)('a' + cell);
+			key[1] = '\0';
+			queue_key_name(key);
+			tried[index] = 1;
+			return STEP_WAIT;
+		}
+		/* Nothing left that was asked for: close the window. */
+		if (!action->values[1]) {
+			action->values[1] = 1;
+			json_key(action->out, "left_behind");
+			write_get_items(action->out);
+			queue_key_name("escape");
+			return STEP_WAIT;
+		}
+	}
+	write_outcome(action);
+	return STEP_DONE;
+}
+
+static int get_items_begin(struct action *action)
+{
+	int list = json_get(action->request, 0, "names"), i;
+
+	/* An open get items window is used as it is. */
+	if (GAME_I16(SCREEN) == SCREEN_GET_ITEMS && top_dialog() < 0) {
+		memset(tried, 0, sizeof(tried));
+		action->stage = 1;
+	} else if (!ready_for_command(action)) {
+		return 0;
+	}
+	request.all = json_type_of(action->request, list) != JSON_ARRAY;
+	request.name_count = 0;
+	if (!request.all) {
+		for (i = 0; i < action->request->tokens[list].size && request.name_count < 8; i++)
+			if (json_string(action->request, json_element(action->request, list, i), request.names[request.name_count],
+				sizeof(request.names[0])) > 0)
+				request.name_count++;
+	}
+	action->values[0] = json_bool(action->request, json_get(action->request, 0, "steal"), 0);
+	action->step = get_items_step;
+	return 1;
+}
+
+int command_begin(struct action *action, const char *op)
+{
+	if (strcmp(op, "choose") == 0)
+		return choose_begin(action);
+	if (strcmp(op, "look") == 0)
+		return target_begin(action, 'l', SCREEN_LOOK);
+	if (strcmp(op, "talk") == 0) {
+		if (GAME_I16(MODE) != MODE_TOWN) {
+			fail(action, "talking is only possible in town mode");
+			return 0;
+		}
+		return target_begin(action, 't', SCREEN_TALK_TARGET);
+	}
+	if (strcmp(op, "fire") == 0) {
+		if (GAME_I16(MODE) != MODE_COMBAT) {
+			fail(action, "firing missiles is only possible in combat; start combat with press f");
+			return 0;
+		}
+		return target_begin(action, 'f', SCREEN_FIRE_TARGET);
+	}
+	if (strcmp(op, "cast") == 0)
+		return cast_begin(action);
+	return get_items_begin(action);
+}

@@ -1,0 +1,530 @@
+/* The requests the agent understands. Each runs on the game's thread. */
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "agent.h"
+#include "game.h"
+
+#define MAX_KEYS 64
+
+void fail(struct action *action, const char *message)
+{
+	json_key(action->out, "error");
+	json_write_string(action->out, message);
+}
+
+static int request_member(struct action *action, const char *key)
+{
+	return json_get(action->request, 0, key);
+}
+
+int request_int(struct action *action, const char *key, int fallback)
+{
+	return json_int(action->request, request_member(action, key), fallback);
+}
+
+void write_outcome(struct action *action)
+{
+	int screen = GAME_I16(SCREEN);
+
+	write_summary(action->out);
+	json_key(action->out, "log");
+	write_log_since(action->out, action->log_start);
+	if (top_dialog() >= 0) {
+		json_key(action->out, "dialog");
+		write_dialog(action->out);
+	} else if (screen == SCREEN_TALK) {
+		json_key(action->out, "conversation");
+		write_conversation(action->out);
+	} else if (targeting()) {
+		json_key(action->out, "targets");
+		write_targets(action->out);
+	} else if (screen == SCREEN_GET_ITEMS) {
+		json_key(action->out, "get_items");
+		write_get_items(action->out);
+	} else if (screen == SCREEN_MAGE_SPELLS || screen == SCREEN_PRIEST_SPELLS) {
+		json_key(action->out, "spells");
+		write_spells(action->out, GAME_I16(ACTIVE_PC), screen == SCREEN_PRIEST_SPELLS, 1);
+	}
+}
+
+/* state */
+
+static enum step_result state_step(struct action *action)
+{
+	write_state(action->out, action->request);
+	return STEP_DONE;
+}
+
+/* keys */
+
+static const struct {
+	const char *name;
+	UINT code;
+} key_names[] = {
+	{"left", VK_LEFT}, {"right", VK_RIGHT}, {"up", VK_UP}, {"down", VK_DOWN},
+	{"escape", VK_ESCAPE}, {"esc", VK_ESCAPE}, {"enter", VK_RETURN}, {"return", VK_RETURN},
+	{"tab", VK_TAB}, {"backspace", VK_BACK}, {"delete", VK_DELETE},
+	{"home", VK_HOME}, {"end", VK_END}, {"pageup", VK_PRIOR}, {"pagedown", VK_NEXT},
+};
+
+int parse_key(const char *text, struct key *key)
+{
+	size_t i;
+
+	memset(key, 0, sizeof(*key));
+	for (;;) {
+		if (_strnicmp(text, "ctrl+", 5) == 0) {
+			key->modifiers |= INPUT_CONTROL;
+			text += 5;
+		} else if (_strnicmp(text, "shift+", 6) == 0) {
+			key->modifiers |= INPUT_SHIFT;
+			text += 6;
+		} else {
+			break;
+		}
+	}
+	if (_stricmp(text, "space") == 0)
+		text = " ";
+	if (text[0] && !text[1]) {
+		SHORT scan;
+
+		/*
+		 * The game reads letters, digits and punctuation from WM_CHAR only.
+		 * With Ctrl held, the key goes in as WM_KEYDOWN so that the game's
+		 * accelerators and TranslateMessage see the modifier.
+		 */
+		if (!(key->modifiers & INPUT_CONTROL) && (unsigned char)text[0] >= ' ' && (unsigned char)text[0] < 127) {
+			key->code = (unsigned char)text[0];
+			key->character = 1;
+			return 1;
+		}
+		scan = VkKeyScanA(text[0]);
+		if (scan == -1)
+			return 0;
+		key->code = scan & 0xFF;
+		if (scan & 0x100)
+			key->modifiers |= INPUT_SHIFT;
+		return 1;
+	}
+	for (i = 0; i < sizeof(key_names) / sizeof(key_names[0]); i++) {
+		if (_stricmp(text, key_names[i].name) == 0) {
+			key->code = key_names[i].code;
+			return 1;
+		}
+	}
+	if (_strnicmp(text, "numpad", 6) == 0 && text[6] >= '0' && text[6] <= '9' && !text[7]) {
+		key->code = VK_NUMPAD0 + (text[6] - '0');
+		return 1;
+	}
+	if ((text[0] == 'f' || text[0] == 'F') && isdigit((unsigned char)text[1])) {
+		int number = atoi(text + 1);
+
+		if (number >= 1 && number <= 12) {
+			key->code = VK_F1 + number - 1;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+void queue_key(const struct key *key)
+{
+	if (key->character)
+		input_char((unsigned char)key->code);
+	else
+		input_key(key->code, key->modifiers);
+}
+
+int queue_key_name(const char *name)
+{
+	struct key key;
+
+	if (!parse_key(name, &key))
+		return 0;
+	queue_key(&key);
+	return 1;
+}
+
+static struct key parsed_keys[MAX_KEYS];
+
+static enum step_result keys_step(struct action *action)
+{
+	if (action->stage < action->count) {
+		queue_key(&parsed_keys[action->stage++]);
+		return STEP_WAIT;
+	}
+	json_key(action->out, "pressed");
+	json_write_int(action->out, action->count);
+	write_outcome(action);
+	return STEP_DONE;
+}
+
+static int keys_begin(struct action *action)
+{
+	int list = request_member(action, "keys");
+	int i;
+
+	if (json_type_of(action->request, list) != JSON_ARRAY) {
+		fail(action, "keys must be an array of key names");
+		return 0;
+	}
+	action->count = action->request->tokens[list].size;
+	if (action->count > MAX_KEYS) {
+		fail(action, "too many keys in one request");
+		return 0;
+	}
+	for (i = 0; i < action->count; i++) {
+		char name[32];
+
+		if (json_string(action->request, json_element(action->request, list, i), name, sizeof(name)) < 0 ||
+			!parse_key(name, &parsed_keys[i])) {
+			snprintf(action->text, sizeof(action->text), "unknown key: %s", name);
+			fail(action, action->text);
+			return 0;
+		}
+	}
+	action->step = keys_step;
+	return 1;
+}
+
+/* move */
+
+static const struct {
+	const char *name;
+	int dx, dy;
+	UINT key;
+} directions[] = {
+	{"n", 0, -1, VK_UP}, {"ne", 1, -1, VK_NUMPAD6}, {"e", 1, 0, VK_RIGHT}, {"se", 1, 1, VK_NUMPAD2},
+	{"s", 0, 1, VK_DOWN}, {"sw", -1, 1, VK_NUMPAD4}, {"w", -1, 0, VK_LEFT}, {"nw", -1, -1, VK_NUMPAD8},
+};
+
+/* The terrain of the town tile next to the party in a direction, or -1 outdoors and off the map. */
+static int terrain_ahead(int x, int y, int direction)
+{
+	x += directions[direction].dx;
+	y += directions[direction].dy;
+	if (GAME_I16(MODE) == MODE_OUTDOORS || x < 0 || y < 0 || x >= TOWN_SIZE || y >= TOWN_SIZE)
+		return -1;
+	return GAME_BYTE(TOWN_TERRAIN + x * TOWN_SIZE + y);
+}
+
+/*
+ * values: 0 direction index, 1 and 2 position before the step, 3 mode at the
+ * start, 4 creature acting in combat at the start, 5 log line before the
+ * step, 6 terrain ahead before the step.
+ */
+static enum step_result move_step(struct action *action)
+{
+	const char *stopped = NULL;
+	int x, y;
+
+	party_position(&x, &y);
+	if (action->stage > 0) {
+		if (x == action->values[1] && y == action->values[2])
+			/* A closed door turns into an open one and the party stays put. */
+			stopped = terrain_ahead(x, y, action->values[0]) != action->values[6] ? "door opened" : "blocked";
+		else
+			action->count++;
+		if (!stopped && GAME_I16(MODE) != action->values[3])
+			stopped = "mode changed";
+		if (!stopped && top_dialog() >= 0)
+			stopped = "dialog opened";
+		if (!stopped && GAME_I16(SCREEN) != SCREEN_NORMAL)
+			stopped = "screen opened";
+		if (!stopped && GAME_I16(MODE) == MODE_COMBAT && GAME_I16(COMBAT_ACTIVE) != action->values[4])
+			stopped = "turn ended";
+		/* Something happened worth a look before walking on: a message other than the step itself. */
+		if (!stopped && log_has_news((unsigned)action->values[5]) && action->stage < action->limit)
+			stopped = "message";
+	}
+	action->values[5] = (int)log_position();
+	action->values[6] = terrain_ahead(x, y, action->values[0]);
+	if (!stopped && action->stage < action->limit) {
+		action->values[1] = x;
+		action->values[2] = y;
+		action->stage++;
+		input_key(directions[action->values[0]].key, 0);
+		return STEP_WAIT;
+	}
+	json_key(action->out, "moved");
+	json_write_int(action->out, action->count);
+	if (stopped) {
+		json_key(action->out, "stopped");
+		json_write_string(action->out, stopped);
+	}
+	write_outcome(action);
+	return STEP_DONE;
+}
+
+static int move_begin(struct action *action)
+{
+	char name[8];
+	size_t i;
+
+	if (json_string(action->request, request_member(action, "direction"), name, sizeof(name)) < 0) {
+		fail(action, "direction is required: n, ne, e, se, s, sw, w or nw");
+		return 0;
+	}
+	for (i = 0; i < sizeof(directions) / sizeof(directions[0]); i++)
+		if (_stricmp(name, directions[i].name) == 0)
+			break;
+	if (i == sizeof(directions) / sizeof(directions[0])) {
+		fail(action, "direction must be n, ne, e, se, s, sw, w or nw");
+		return 0;
+	}
+	if (GAME_I16(SCREEN) != SCREEN_NORMAL || top_dialog() >= 0) {
+		fail(action, "a dialog or screen is open; answer or close it first");
+		return 0;
+	}
+	action->values[0] = (int)i;
+	action->values[3] = GAME_I16(MODE);
+	action->values[4] = GAME_I16(COMBAT_ACTIVE);
+	action->limit = json_int(action->request, request_member(action, "steps"), 1);
+	if (action->limit < 1 || action->limit > 64) {
+		fail(action, "steps must be between 1 and 64");
+		return 0;
+	}
+	action->step = move_step;
+	return 1;
+}
+
+/* click */
+
+static enum step_result click_step(struct action *action)
+{
+	if (action->stage++ == 0) {
+		input_click(action->values[2] ? key_window() : main_window(), action->values[0], action->values[1], action->values[3]);
+		return STEP_WAIT;
+	}
+	write_outcome(action);
+	return STEP_DONE;
+}
+
+static int click_begin(struct action *action)
+{
+	char target[16] = "main";
+	char button[16] = "left";
+
+	action->values[0] = json_int(action->request, request_member(action, "x"), -1);
+	action->values[1] = json_int(action->request, request_member(action, "y"), -1);
+	json_string(action->request, request_member(action, "window"), target, sizeof(target));
+	json_string(action->request, request_member(action, "button"), button, sizeof(button));
+	if (action->values[0] < 0 || action->values[1] < 0) {
+		fail(action, "x and y are required");
+		return 0;
+	}
+	action->values[2] = strcmp(target, "dialog") == 0;
+	action->values[3] = strcmp(button, "right") == 0;
+	action->step = click_step;
+	return 1;
+}
+
+/* save and load */
+
+/* The game's functions, called on the game's thread. A file dialog answer that the game didn't ask for is dropped afterwards. */
+static void call_save_game(void *ask_for_name)
+{
+	((void (__cdecl *)(int))SAVE_GAME)((int)(intptr_t)ask_for_name);
+	answer_file_dialog("");
+}
+
+static void call_load_game(void *unused)
+{
+	(void)unused;
+	((void (__cdecl *)(void))LOAD_GAME)();
+	answer_file_dialog("");
+}
+
+static int is_absolute_path(const char *path)
+{
+	return (isalpha((unsigned char)path[0]) && path[1] == ':' && (path[2] == '\\' || path[2] == '/')) ||
+		(path[0] == '\\' && path[1] == '\\');
+}
+
+/* Reads the path member into action->text with backslashes. Returns 0 if absent; fails the action if invalid. */
+static int read_path(struct action *action, int *ok)
+{
+	char *c;
+
+	*ok = 1;
+	if (json_string(action->request, request_member(action, "path"), action->text, sizeof(action->text)) <= 0)
+		return 0;
+	for (c = action->text; *c; c++)
+		if (*c == '/')
+			*c = '\\';
+	if (!is_absolute_path(action->text)) {
+		fail(action, "path must be an absolute path");
+		*ok = 0;
+	}
+	return 1;
+}
+
+static enum step_result file_step(struct action *action)
+{
+	if (action->stage++ == 0) {
+		if (action->text[0])
+			answer_file_dialog(action->text);
+		input_call(action->values[0] ? call_load_game : call_save_game, (void *)(intptr_t)action->values[1]);
+		return STEP_WAIT;
+	}
+	json_key(action->out, "file");
+	write_game_text(action->out, (const char *)SAVE_PATH, SAVE_PATH_SIZE);
+	write_outcome(action);
+	return STEP_DONE;
+}
+
+static int save_begin(struct action *action)
+{
+	int ok;
+
+	action->values[1] = read_path(action, &ok);
+	if (!ok)
+		return 0;
+	action->step = file_step;
+	return 1;
+}
+
+static int load_begin(struct action *action)
+{
+	int ok;
+
+	if (!read_path(action, &ok)) {
+		if (ok)
+			fail(action, "path is required");
+		return 0;
+	}
+	if (!ok)
+		return 0;
+	if (GetFileAttributesA(action->text) == INVALID_FILE_ATTRIBUTES) {
+		fail(action, "the file doesn't exist");
+		return 0;
+	}
+	action->values[0] = 1;
+	action->step = file_step;
+	return 1;
+}
+
+/* Actions that call game functions. */
+
+static struct {
+	void (*run)(void);
+	int running;
+	int returned;
+	int failed;
+	char error[160];
+} game_call;
+
+void call_failed(const char *message)
+{
+	game_call.failed = 1;
+	lstrcpynA(game_call.error, message, sizeof(game_call.error));
+}
+
+static void make_game_call(void *unused)
+{
+	(void)unused;
+	if (!at_main_loop()) {
+		call_failed("the game isn't in its main loop; close the open dialog first");
+	} else {
+		game_call.running = 1;
+		game_call.run();
+		flush_messages();
+		game_call.running = 0;
+	}
+	game_call.returned = 1;
+}
+
+static enum step_result game_call_step(struct action *action)
+{
+	if (action->stage++ == 0) {
+		input_call(make_game_call, NULL);
+		return STEP_WAIT;
+	}
+	if (!game_call.returned) {
+		/* The game waits for input inside the call: a dialog is open. */
+		json_key(action->out, "waiting_for_dialog");
+		json_write_bool(action->out, 1);
+	} else if (game_call.failed) {
+		fail(action, game_call.error);
+	}
+	write_outcome(action);
+	return STEP_DONE;
+}
+
+int begin_game_call(struct action *action, void (*run)(void))
+{
+	if (game_call.running) {
+		fail(action, "an earlier action is still waiting for its dialog to close");
+		return 0;
+	}
+	if (!at_main_loop()) {
+		fail(action, "the game is in a dialog or a wait loop; answer or close it first");
+		return 0;
+	}
+	memset(&game_call, 0, sizeof(game_call));
+	game_call.run = run;
+	action->step = game_call_step;
+	return 1;
+}
+
+int check_pc(struct action *action, int pc)
+{
+	if (pc < 0 || pc >= PARTY_SIZE || !creature_present(pc)) {
+		fail(action, "pc must be the number (0 to 3) of a living party member");
+		return 0;
+	}
+	return 1;
+}
+
+/* wait: returns once the game waits for input. */
+
+static enum step_result wait_step(struct action *action)
+{
+	write_outcome(action);
+	return STEP_DONE;
+}
+
+int action_begin(struct action *action)
+{
+	char op[32];
+
+	if (json_string(action->request, request_member(action, "op"), op, sizeof(op)) < 0) {
+		fail(action, "the request has no op");
+		return 0;
+	}
+	if (strcmp(op, "state") == 0) {
+		action->step = state_step;
+		return 1;
+	}
+	if (strcmp(op, "wait") == 0) {
+		action->step = wait_step;
+		return 1;
+	}
+	if (strcmp(op, "keys") == 0)
+		return keys_begin(action);
+	if (strcmp(op, "move") == 0)
+		return move_begin(action);
+	if (strcmp(op, "click") == 0)
+		return click_begin(action);
+	if (strcmp(op, "save") == 0)
+		return save_begin(action);
+	if (strcmp(op, "load") == 0)
+		return load_begin(action);
+	if (strcmp(op, "equip") == 0 || strcmp(op, "unequip") == 0 || strcmp(op, "give") == 0 ||
+		strcmp(op, "drop") == 0 || strcmp(op, "use") == 0)
+		return inventory_begin(action, op);
+	if (strcmp(op, "buy") == 0 || strcmp(op, "sell") == 0 || strcmp(op, "identify") == 0 ||
+		strcmp(op, "leave_shop") == 0)
+		return shop_begin(action, op);
+	if (strcmp(op, "select") == 0 || strcmp(op, "switch_places") == 0 || strcmp(op, "train") == 0)
+		return party_begin(action, op);
+	if (strcmp(op, "choose") == 0 || strcmp(op, "look") == 0 || strcmp(op, "talk") == 0 ||
+		strcmp(op, "fire") == 0 || strcmp(op, "cast") == 0 || strcmp(op, "get_items") == 0)
+		return command_begin(action, op);
+	snprintf(action->text, sizeof(action->text), "unknown op: %s", op);
+	fail(action, action->text);
+	return 0;
+}

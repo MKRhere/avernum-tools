@@ -1,0 +1,651 @@
+/* Reads the game's state and writes it as JSON. Runs on the game's thread. */
+#include <stdio.h>
+#include <string.h>
+
+#include "agent.h"
+#include "game.h"
+
+static const char *const skill_names[] = {
+	"Strength", "Dexterity", "Intelligence", "Endurance", "Melee Weapons", "Pole Weapons", "Bows",
+	"Thrown Missiles", "Hardiness", "Defense", "Assassination", "Mage Spells", "Priest Spells", "Arcane Lore",
+	"Potion Making", "Tool Use", "Nature Lore", "First Aid", "Luck", "Barter", "Find Herbs", "Blademaster",
+	"Anatomy", "Gymnastics", "Pathfinder", "Magery", "Resistance", "Dread Curse", "Vahnatai Lore", "Parry",
+};
+
+static const char *const healer_services[] = {
+	"Heal Damage", "Cure Dumbfounding", "Cure Disease", "Cure Paralysis", "Uncurse Items",
+	"Cure Stoned Character", "Raise Dead", "Resurrection",
+};
+
+const char *skill_name(int skill)
+{
+	return skill >= 0 && skill < SKILL_COUNT ? skill_names[skill] : NULL;
+}
+
+int skill_number(const char *name)
+{
+	int i;
+
+	for (i = 0; i < SKILL_COUNT; i++)
+		if (_stricmp(name, skill_names[i]) == 0)
+			return i;
+	return -1;
+}
+
+const char *mode_name(int mode)
+{
+	switch (mode) {
+	case MODE_OUTDOORS:
+		return "outdoors";
+	case MODE_TOWN:
+		return "town";
+	case MODE_COMBAT:
+		return "combat";
+	default:
+		return NULL;
+	}
+}
+
+static const char *screen_name(int screen)
+{
+	switch (screen) {
+	case SCREEN_NORMAL:
+		return "map";
+	case SCREEN_LOOK:
+		return "look: choose a target";
+	case SCREEN_TALK_TARGET:
+		return "talk: choose who";
+	case SCREEN_TALK:
+		return "talking";
+	case SCREEN_SPELL_TARGET:
+		return "spell: choose targets";
+	case SCREEN_SHOP:
+		return "shopping";
+	case SCREEN_MAGE_SPELLS:
+		return "mage spells";
+	case SCREEN_POTIONS:
+		return "potion recipes";
+	case SCREEN_GET_ITEMS:
+		return "getting items";
+	case SCREEN_CHARACTER:
+		return "character info";
+	case SCREEN_HELP:
+		return "help";
+	case SCREEN_ABILITIES:
+		return "abilities";
+	case SCREEN_CHOOSE_PC:
+		return "spell: choose a party member";
+	case SCREEN_FIRE_TARGET:
+		return "fire: choose a target";
+	case SCREEN_FIRST_AID:
+		return "first aid: choose a party member";
+	case SCREEN_PRIEST_SPELLS:
+		return "priest spells";
+	case SCREEN_FILE_MENU:
+		return "file menu";
+	default:
+		return NULL;
+	}
+}
+
+static const char *status_name(int status)
+{
+	static const char *const names[] = {"absent", "alive", "dead", "dust", "stone"};
+
+	return status >= 0 && status <= 4 ? names[status] : "unknown";
+}
+
+void write_game_text(struct json_writer *out, const char *text, size_t size)
+{
+	size_t length = 0;
+
+	while (length < size && text[length])
+		length++;
+	while (length > 0 && text[length - 1] == ' ')
+		length--;
+	json_write_string_n(out, text, length);
+}
+
+static void write_position(struct json_writer *out, int x, int y)
+{
+	json_array_begin(out);
+	json_write_int(out, x);
+	json_write_int(out, y);
+	json_array_end(out);
+}
+
+static int16_t field16(const uint8_t *record, int offset)
+{
+	int16_t value;
+
+	memcpy(&value, record + offset, sizeof(value));
+	return value;
+}
+
+static int32_t field32(const uint8_t *record, int offset)
+{
+	int32_t value;
+
+	memcpy(&value, record + offset, sizeof(value));
+	return value;
+}
+
+int item_identified(const struct game_item *item)
+{
+	return (item->flags & ITEM_IDENTIFIED) || item_type(item->type)[ITEM_TYPE_ALWAYS_IDENTIFIED];
+}
+
+void item_name(const struct game_item *item, char *name, int size)
+{
+	const uint8_t *record = item_type(item->type);
+	int identified = item_identified(item);
+	const char *text = (const char *)record + (identified ? ITEM_TYPE_NAME : ITEM_TYPE_UNIDENTIFIED_NAME);
+	int limit = identified ? ITEM_TYPE_NAME_SIZE : ITEM_TYPE_UNIDENTIFIED_NAME_SIZE;
+	int length = 0;
+
+	while (length < limit && length < size - 1 && text[length]) {
+		name[length] = text[length];
+		length++;
+	}
+	name[length] = '\0';
+}
+
+void write_item_name(struct json_writer *out, int type, int identified)
+{
+	const uint8_t *record = item_type(type);
+
+	if (identified)
+		write_game_text(out, (const char *)record + ITEM_TYPE_NAME, ITEM_TYPE_NAME_SIZE);
+	else
+		write_game_text(out, (const char *)record + ITEM_TYPE_UNIDENTIFIED_NAME, ITEM_TYPE_UNIDENTIFIED_NAME_SIZE);
+}
+
+/* Writes the members describing an item. */
+static void write_item_members(struct json_writer *out, const struct game_item *item)
+{
+	int identified = item_identified(item);
+
+	json_key(out, "name");
+	write_item_name(out, item->type, identified);
+	if (item->charges > 1 || (item->charges && item_variety(item->type) == 9)) {
+		json_key(out, "charges");
+		json_write_int(out, item->charges);
+	}
+	if (!identified) {
+		json_key(out, "identified");
+		json_write_bool(out, 0);
+	}
+	if (identified && (item->flags & ITEM_CURSED)) {
+		json_key(out, "cursed");
+		json_write_bool(out, 1);
+	}
+	if (item->flags & ITEM_NOT_YOURS) {
+		json_key(out, "not_yours");
+		json_write_bool(out, 1);
+	}
+}
+
+static void write_items(struct json_writer *out, int pc, int first, int last)
+{
+	int slot;
+
+	json_array_begin(out);
+	for (slot = first; slot <= last; slot++) {
+		struct game_item item = load_item(item_slot(pc, slot));
+
+		if (item.type <= 0)
+			continue;
+		json_object_begin(out);
+		json_key(out, "slot");
+		json_write_int(out, slot);
+		write_item_members(out, &item);
+		json_object_end(out);
+	}
+	json_array_end(out);
+}
+
+/* Status effects, with the manual's names; a negative value is the opposite effect. */
+static const struct {
+	const char *name;
+	const char *negative;
+} conditions[STATUS_EFFECT_COUNT] = {
+	{"poisoned", NULL}, {"shielded", "weakened"}, {"blessed", "cursed"}, {"hasted", "slowed"},
+	{"invulnerable", NULL}, {"magic resistant", NULL}, {"webbed", NULL}, {"diseased", NULL},
+	{"charmed", NULL}, {"effect 9", NULL}, {"asleep", "alert"}, {"paralyzed", NULL}, {"acid", NULL},
+	{"dumbfounded", NULL}, {"sanctuary", NULL}, {"martyr's shield", NULL}, {"divinely touched", NULL},
+	{"resistant", NULL}, {"confused", NULL}, {"enlightened", NULL}, {"scared", NULL}, {"enfeebled", NULL},
+	{"regenerating", NULL}, {"nimble fingers", NULL}, {"featherfall", NULL}, {"flying", NULL},
+	{"safe travel", NULL}, {"hovering feet", NULL}, {"drunk", NULL}, {"forcecaged", NULL}, {"terrified", NULL},
+	{"effect 31", NULL}, {"effect 32", NULL}, {"effect 33", NULL}, {"effect 34", NULL},
+};
+
+/* Writes "conditions" with the status effects that are on, if any. */
+void write_conditions(struct json_writer *out, const uint8_t *record)
+{
+	int i, any = 0;
+
+	for (i = 0; i < STATUS_EFFECT_COUNT; i++) {
+		int value = field16(record, CREATURE_STATUS_EFFECTS + 2 * i);
+
+		if (!value)
+			continue;
+		if (!any) {
+			json_key(out, "conditions");
+			json_object_begin(out);
+			any = 1;
+		}
+		json_key(out, value < 0 && conditions[i].negative ? conditions[i].negative : conditions[i].name);
+		json_write_int(out, value < 0 ? -value : value);
+	}
+	if (any)
+		json_object_end(out);
+}
+
+static void write_skills(struct json_writer *out, const uint8_t *record)
+{
+	int i;
+
+	json_object_begin(out);
+	for (i = 0; i < SKILL_COUNT; i++) {
+		int level = field16(record, CREATURE_SKILLS + 2 * i);
+
+		if (level) {
+			json_key(out, skill_names[i]);
+			json_write_int(out, level);
+		}
+	}
+	json_object_end(out);
+}
+
+static void write_party_member(struct json_writer *out, int pc, int detail)
+{
+	const uint8_t *record = creature(pc);
+	int mode = GAME_I16(MODE);
+
+	json_object_begin(out);
+	json_key(out, "pc");
+	json_write_int(out, pc);
+	json_key(out, "name");
+	write_game_text(out, (const char *)record + CREATURE_NAME, CREATURE_NAME_SIZE);
+	if (field16(record, CREATURE_STATUS) != 1) {
+		json_key(out, "status");
+		json_write_string(out, status_name(field16(record, CREATURE_STATUS)));
+	}
+	if (pc == GAME_I16(ACTIVE_PC)) {
+		json_key(out, "active");
+		json_write_bool(out, 1);
+	}
+	json_key(out, "hp");
+	json_write_int(out, field16(record, CREATURE_HP));
+	json_key(out, "hp_max");
+	json_write_int(out, field16(record, CREATURE_HP_MAX));
+	json_key(out, "sp");
+	json_write_int(out, field16(record, CREATURE_SP));
+	json_key(out, "sp_max");
+	json_write_int(out, field16(record, CREATURE_SP_MAX));
+	if (mode == MODE_COMBAT) {
+		json_key(out, "action_points");
+		json_write_int(out, field16(record, CREATURE_ACTION_POINTS));
+	}
+	if (mode != MODE_OUTDOORS) {
+		json_key(out, "position");
+		write_position(out, record[CREATURE_POSITION], record[CREATURE_POSITION + 1]);
+	}
+	write_conditions(out, record);
+	if (detail) {
+		json_key(out, "level");
+		json_write_int(out, field16(record, CREATURE_LEVEL));
+		json_key(out, "experience");
+		json_write_int(out, field32(record, CREATURE_EXPERIENCE));
+		json_key(out, "skill_points");
+		json_write_int(out, field16(record, CREATURE_SKILL_POINTS));
+		json_key(out, "equipped");
+		write_items(out, pc, 0, FIRST_PACK_SLOT - 1);
+		json_key(out, "pack");
+		write_items(out, pc, FIRST_PACK_SLOT, CREATURE_ITEM_COUNT - 1);
+	}
+	if (detail > 1) {
+		json_key(out, "skills");
+		write_skills(out, record);
+		json_key(out, "mage_spells");
+		write_spells(out, pc, 0, 0);
+		json_key(out, "priest_spells");
+		write_spells(out, pc, 1, 0);
+	}
+	json_object_end(out);
+}
+
+static void write_creature(struct json_writer *out, int index)
+{
+	const uint8_t *record = creature(index);
+
+	json_object_begin(out);
+	json_key(out, "id");
+	json_write_int(out, index);
+	json_key(out, "name");
+	write_game_text(out, (const char *)record + CREATURE_NAME, CREATURE_NAME_SIZE);
+	json_key(out, "attitude");
+	json_write_string(out, attitude_name(index));
+	json_key(out, "position");
+	write_position(out, record[CREATURE_POSITION], record[CREATURE_POSITION + 1]);
+	json_key(out, "hp");
+	json_write_int(out, field16(record, CREATURE_HP));
+	json_key(out, "hp_max");
+	json_write_int(out, field16(record, CREATURE_HP_MAX));
+	if (GAME_I16(MODE) == MODE_COMBAT) {
+		json_key(out, "action_points");
+		json_write_int(out, field16(record, CREATURE_ACTION_POINTS));
+	}
+	if (record[CREATURE_SUMMONED]) {
+		json_key(out, "summoned");
+		json_write_bool(out, 1);
+	} else if (field16(record, CREATURE_DIALOGUE) >= 0 && GAME_I16(MODE) == MODE_TOWN) {
+		json_key(out, "can_talk");
+		json_write_bool(out, 1);
+	}
+	write_conditions(out, record);
+	json_object_end(out);
+}
+
+static void write_ground_items(struct json_writer *out, int center_x, int center_y, int radius)
+{
+	int i;
+
+	json_array_begin(out);
+	for (i = 0; i < GROUND_ITEM_COUNT; i++) {
+		struct game_item item = load_item((const void *)(uintptr_t)(GROUND_ITEMS + i * ITEM_SIZE));
+
+		if (item.type <= 0 || item.x < center_x - radius || item.x > center_x + radius ||
+			item.y < center_y - radius || item.y > center_y + radius)
+			continue;
+		/* What lies in a container shows up when it is searched; unexplored tiles are unknown. */
+		if ((item.flags & ITEM_CONTAINED) || item.x >= TOWN_SIZE || item.y >= TOWN_SIZE ||
+			!(GAME_BYTE(TOWN_FLAGS + item.x * TOWN_SIZE + item.y) & TOWN_FLAG_SEEN))
+			continue;
+		json_object_begin(out);
+		json_key(out, "position");
+		write_position(out, item.x, item.y);
+		write_item_members(out, &item);
+		json_object_end(out);
+	}
+	json_array_end(out);
+}
+
+static void write_shop_entry_name(struct json_writer *out, int code)
+{
+	char name[64];
+
+	if (code > 0 && code < 500) {
+		write_item_name(out, code, 1);
+		return;
+	}
+	if (code >= 500 && code < 600)
+		snprintf(name, sizeof(name), "potion recipe %d", code - 500);
+	else if (code >= 600 && code < 700)
+		snprintf(name, sizeof(name), "training: %s", skill_name(code - 600) ? skill_name(code - 600) : "?");
+	else if (code >= 700 && code < 708)
+		snprintf(name, sizeof(name), "%s", healer_services[code - 700]);
+	else if (code >= 800 && code < 900)
+		snprintf(name, sizeof(name), "mage spell %d", code - 800);
+	else if (code >= 900 && code < 1000)
+		snprintf(name, sizeof(name), "priest spell %d", code - 900);
+	else
+		snprintf(name, sizeof(name), "entry %d", code);
+	json_write_string(out, name);
+}
+
+static void write_shop(struct json_writer *out)
+{
+	int i;
+
+	json_object_begin(out);
+	json_key(out, "title");
+	write_game_text(out, (const char *)SHOP_TITLE, 64);
+	json_key(out, "shopper");
+	json_write_int(out, GAME_I16(ACTIVE_PC));
+	json_key(out, "entries");
+	json_array_begin(out);
+	for (i = 0; i < SHOP_ENTRY_COUNT; i++) {
+		int code = GAME_I16(SHOP_ENTRIES + 2 * i);
+
+		if (code <= 0)
+			continue;
+		json_object_begin(out);
+		json_key(out, "entry");
+		json_write_int(out, i);
+		json_key(out, "name");
+		write_shop_entry_name(out, code);
+		json_key(out, "price");
+		json_write_int(out, GAME_I16(SHOP_PRICES + 2 * i));
+		json_object_end(out);
+	}
+	json_array_end(out);
+	json_object_end(out);
+}
+
+unsigned log_position(void)
+{
+	int next = GAME_I16(LOG_NEXT);
+
+	return next >= 0 && next < LOG_LINE_COUNT ? (unsigned)next : 0;
+}
+
+/* Writes the log lines from line start up to the line the game writes next. */
+static void write_log_lines(struct json_writer *out, unsigned start, unsigned count)
+{
+	unsigned i;
+
+	json_array_begin(out);
+	for (i = 0; i < count; i++) {
+		const char *line = (const char *)(uintptr_t)(LOG_LINES + ((start + i) % LOG_LINE_COUNT) * LOG_LINE_SIZE);
+		size_t length = 0;
+
+		while (length < LOG_TEXT_SIZE && line[length])
+			length++;
+		while (length > 0 && line[length - 1] == ' ')
+			length--;
+		if (length)
+			json_write_string_n(out, line, length);
+	}
+	json_array_end(out);
+}
+
+int log_has_news(unsigned start)
+{
+	unsigned count = (log_position() + LOG_LINE_COUNT - start) % LOG_LINE_COUNT, i;
+
+	for (i = 0; i < count; i++) {
+		const char *line = (const char *)(uintptr_t)(LOG_LINES + ((start + i) % LOG_LINE_COUNT) * LOG_LINE_SIZE);
+
+		/* Walking through another party member swaps the two. */
+		if (strncmp(line, "You switch places.", 18) != 0)
+			return 1;
+	}
+	return 0;
+}
+
+void write_log_since(struct json_writer *out, unsigned start)
+{
+	write_log_lines(out, start, (log_position() + LOG_LINE_COUNT - start) % LOG_LINE_COUNT);
+}
+
+static void write_log_tail(struct json_writer *out, unsigned count)
+{
+	write_log_lines(out, (log_position() + LOG_LINE_COUNT - count) % LOG_LINE_COUNT, count);
+}
+
+void write_summary(struct json_writer *out)
+{
+	int mode = GAME_I16(MODE), screen = GAME_I16(SCREEN);
+	const char *name = mode_name(mode);
+	int x, y, pc;
+
+	json_key(out, "mode");
+	if (name)
+		json_write_string(out, name);
+	else
+		json_write_int(out, mode);
+	if (screen != SCREEN_NORMAL) {
+		json_key(out, "screen");
+		if (screen_name(screen))
+			json_write_string(out, screen_name(screen));
+		else
+			json_write_int(out, screen);
+	}
+	json_key(out, "turn");
+	json_write_int(out, (int32_t)GAME_U32(PARTY_AGE));
+	if (mode == MODE_OUTDOORS || mode == MODE_TOWN || mode == MODE_COMBAT) {
+		json_key(out, "area");
+		write_game_text(out, (const char *)AREA_NAME, 256);
+	}
+	party_position(&x, &y);
+	json_key(out, "position");
+	write_position(out, x, y);
+	if (mode == MODE_COMBAT) {
+		json_key(out, "acting");
+		json_write_int(out, GAME_I16(COMBAT_ACTIVE));
+	}
+	json_key(out, "party");
+	json_array_begin(out);
+	for (pc = 0; pc < PARTY_SIZE; pc++) {
+		const uint8_t *record = creature(pc);
+		char text[64];
+
+		if (!field16(record, CREATURE_STATUS))
+			continue;
+		snprintf(text, sizeof(text), "%.20s %d/%d HP %d/%d SP%s%s", (const char *)record + CREATURE_NAME,
+			field16(record, CREATURE_HP), field16(record, CREATURE_HP_MAX),
+			field16(record, CREATURE_SP), field16(record, CREATURE_SP_MAX),
+			field16(record, CREATURE_STATUS) != 1 ? " " : "",
+			field16(record, CREATURE_STATUS) != 1 ? status_name(field16(record, CREATURE_STATUS)) : "");
+		json_write_string(out, text);
+	}
+	json_array_end(out);
+}
+
+void write_state(struct json_writer *out, const struct json *request)
+{
+	int radius = json_int(request, json_get(request, 0, "radius"), 7);
+	int skills = json_bool(request, json_get(request, 0, "skills"), 0);
+	int mode = GAME_I16(MODE), screen = GAME_I16(SCREEN);
+	int playing = mode == MODE_OUTDOORS || mode == MODE_TOWN || mode == MODE_COMBAT;
+	int x, y, i;
+
+	if (radius < 1)
+		radius = 1;
+	if (radius > 20)
+		radius = 20;
+	party_position(&x, &y);
+
+	json_key(out, "mode");
+	if (mode_name(mode))
+		json_write_string(out, mode_name(mode));
+	else
+		json_write_int(out, mode);
+	json_key(out, "screen");
+	if (screen_name(screen))
+		json_write_string(out, screen_name(screen));
+	else
+		json_write_int(out, screen);
+	json_key(out, "turn");
+	json_write_int(out, (int32_t)GAME_U32(PARTY_AGE));
+	if (playing) {
+		json_key(out, "date");
+		write_game_text(out, (const char *)DATE_TEXT, 256);
+		json_key(out, "area");
+		write_game_text(out, (const char *)AREA_NAME, 256);
+	}
+	if (mode == MODE_TOWN || mode == MODE_COMBAT) {
+		json_key(out, "town");
+		json_write_int(out, GAME_I16(TOWN_NUMBER));
+		if (GAME_U32(TOWN_STRINGS)) {
+			json_key(out, "town_name");
+			write_game_text(out, (const char *)(uintptr_t)GAME_U32(TOWN_STRINGS), 256);
+		}
+	}
+	json_key(out, "position");
+	write_position(out, x, y);
+	json_key(out, "gold");
+	json_write_int(out, GAME_I16(GOLD));
+	json_key(out, "reputation");
+	json_write_int(out, GAME_I16(REPUTATION));
+	if (mode == MODE_COMBAT) {
+		int slot;
+
+		json_key(out, "acting");
+		json_write_int(out, GAME_I16(COMBAT_ACTIVE));
+		/* Who acts after the current creature this round. */
+		json_key(out, "turn_order");
+		json_array_begin(out);
+		for (slot = GAME_I16(TURN_NEXT); slot >= 0 && slot < CREATURE_COUNT; slot++) {
+			int index = GAME_I16(TURN_ORDER + 2 * slot);
+
+			if (index < 0)
+				break;
+			if (field16(creature(index), CREATURE_STATUS) == 1 && (index < PARTY_SIZE || creature_visible(index)))
+				json_write_int(out, index);
+		}
+		json_array_end(out);
+	}
+	json_key(out, "save_file");
+	write_game_text(out, (const char *)SAVE_PATH, SAVE_PATH_SIZE);
+
+	json_key(out, "party");
+	json_array_begin(out);
+	for (i = 0; i < PARTY_SIZE; i++)
+		if (field16(creature(i), CREATURE_STATUS))
+			write_party_member(out, i, skills ? 2 : 1);
+	json_array_end(out);
+
+	if (mode == MODE_TOWN || mode == MODE_COMBAT) {
+		json_key(out, "creatures");
+		json_array_begin(out);
+		for (i = FIRST_TOWN_CREATURE; i < CREATURE_COUNT; i++) {
+			const uint8_t *record = creature(i);
+			int dx, dy;
+
+			if (field16(record, CREATURE_STATUS) != 1)
+				continue;
+			dx = record[CREATURE_POSITION] - x;
+			dy = record[CREATURE_POSITION + 1] - y;
+			if (dx < -radius || dx > radius || dy < -radius || dy > radius || !creature_visible(i))
+				continue;
+			write_creature(out, i);
+		}
+		json_array_end(out);
+		json_key(out, "items");
+		write_ground_items(out, x, y, radius);
+	}
+	if (mode == MODE_OUTDOORS) {
+		json_key(out, "groups");
+		write_outdoor_groups(out, radius);
+	}
+	if (playing) {
+		json_key(out, "map");
+		write_map(out, radius);
+	}
+	if (screen == SCREEN_SHOP) {
+		json_key(out, "shop");
+		write_shop(out);
+	}
+	if (screen == SCREEN_TALK) {
+		json_key(out, "conversation");
+		write_conversation(out);
+	}
+	if (targeting()) {
+		json_key(out, "targets");
+		write_targets(out);
+	}
+	if (screen == SCREEN_GET_ITEMS) {
+		json_key(out, "get_items");
+		write_get_items(out);
+	}
+	json_key(out, "dialog");
+	write_dialog(out);
+	{
+		int lines = json_int(request, json_get(request, 0, "log_lines"), 12);
+
+		json_key(out, "log");
+		write_log_tail(out, lines < 0 ? 0 : lines > LOG_LINE_COUNT - 1 ? LOG_LINE_COUNT - 1 : (unsigned)lines);
+	}
+}

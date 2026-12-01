@@ -1,0 +1,388 @@
+/*
+ * The MCP tools. Most tools pass their arguments to the agent as a request
+ * with the tool's op; the agent does the work inside the game.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "game.h"
+#include "screenshot.h"
+#include "tools.h"
+
+#define DEFAULT_EXECUTABLE "C:\\GOG Games\\Avernum 3\\Avernum 3.exe"
+
+struct tool {
+	const char *name;
+	/* The agent op, or NULL for a tool the server handles itself. */
+	const char *op;
+	const char *description;
+	/* The JSON schema of the arguments. */
+	const char *schema;
+};
+
+#define NO_ARGUMENTS "{\"type\":\"object\",\"properties\":{}}"
+#define PC_PROPERTY "\"pc\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3,\"description\":\"Party member number from the state.\"}"
+#define SLOT_PROPERTY "\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":31," \
+	"\"description\":\"Item slot from the state: 0 to 12 equipped, 13 to 31 in the pack. Pack slots shift after every change.\"}"
+#define ITEM_ARGUMENTS "{\"type\":\"object\",\"properties\":{" PC_PROPERTY "," SLOT_PROPERTY "},\"required\":[\"pc\",\"slot\"]}"
+
+static const struct tool tools[] = {
+	{
+		"state", "state",
+		"Returns the game state as JSON: mode (outdoors, town, combat), screen, area, date, gold, the party "
+		"(HP, SP, conditions, equipped items and pack), the creatures the party can see with their attitude, "
+		"items on the ground, a map, the open dialog, conversation, shop or targets, and the latest log lines. "
+		"Positions are [x, y]: x grows to the east and y to the south, so north is y - 1; outdoors they are "
+		"world coordinates. The map's rows run north to south and are labelled with y; the two ruler lines "
+		"above give the tens and ones of x for each tile column. Each tile is one character; between two "
+		"tiles, '|' or '-' marks a wall, fence or closed side that blocks movement between them, and '+' "
+		"marks where walls meet. The legend names the characters used. Blank tiles are unexplored.",
+		"{\"type\":\"object\",\"properties\":{\"radius\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":20,"
+		"\"description\":\"How many tiles around the party the map and lists cover. Default 7.\"},"
+		"\"skills\":{\"type\":\"boolean\",\"description\":\"Also list each party member's skills and spells.\"},"
+		"\"log_lines\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":69,\"description\":\"Default 12.\"}}}",
+	},
+	{
+		"move", "move",
+		"Moves the party one or more steps in a compass direction: n (y - 1), s (y + 1), e (x + 1), w (x - 1), "
+		"or a diagonal. Each step waits until the game has finished with it. Stops early when the party is "
+		"blocked, when the mode changes (for example when combat starts) or when a dialog opens. Returns the "
+		"number of steps taken, why it stopped, the new position and the new message log lines.",
+		"{\"type\":\"object\",\"properties\":{"
+		"\"direction\":{\"type\":\"string\",\"enum\":[\"n\",\"ne\",\"e\",\"se\",\"s\",\"sw\",\"w\",\"nw\"]},"
+		"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":64,\"description\":\"Default 1.\"}},"
+		"\"required\":[\"direction\"]}",
+	},
+	{
+		"press", "keys",
+		"Presses keys in the game one at a time, waiting after each until the game is ready for input again, "
+		"so no key is dropped. Keys go to the open game dialog if there is one. Key names: one character "
+		"(\"g\", \"1\", \"?\"), left, right, up, down, escape, enter, space, tab, backspace, numpad0 to "
+		"numpad9, f1 to f12, each with optional ctrl+ or shift+ prefixes (ctrl+s saves the game).",
+		"{\"type\":\"object\",\"properties\":{\"keys\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},"
+		"\"minItems\":1,\"maxItems\":64}},\"required\":[\"keys\"]}",
+	},
+	{
+		"choose", "choose",
+		"Answers the open dialog (a button by its number or part of its label) or the conversation (an option "
+		"by its number or part of its text). The result shows what the game shows next.",
+		"{\"type\":\"object\",\"properties\":{\"option\":{\"type\":\"integer\",\"minimum\":1},"
+		"\"label\":{\"type\":\"string\"}}}",
+	},
+	{
+		"look", "look",
+		"Looks at a creature or a tile, as the game's Look command. Next to a container this searches it; "
+		"next to a sign it reads it; next to an open door it closes it. The description goes to the log.",
+		"{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\",\"description\":\"Creature id "
+		"from the state.\"},\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},\"minItems\":2,"
+		"\"maxItems\":2}}}",
+	},
+	{
+		"talk", "talk",
+		"Starts a conversation with a creature in town. The result has the conversation: what is said and the "
+		"numbered options for choose. Escape (press) ends it.",
+		"{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\"}},\"required\":[\"creature\"]}",
+	},
+	{
+		"fire", "fire",
+		"In combat, the acting party member shoots or throws the equipped missile weapon at a creature.",
+		"{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\"}},\"required\":[\"creature\"]}",
+	},
+	{
+		"cast", "cast",
+		"Casts a spell. Outside combat the caster becomes the active party member; in combat the acting party "
+		"member casts. Give targets for spells on creatures, or target_pc for spells on a party member. With "
+		"skills true, the state lists each party member's spells.",
+		"{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\",\"enum\":[\"mage\",\"priest\"]},"
+		"\"spell\":{\"type\":\"string\",\"description\":\"Spell name, such as Bolt of Fire or Healing.\"},"
+		"\"caster\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3},\"targets\":{\"type\":\"array\","
+		"\"items\":{\"type\":\"integer\"},\"description\":\"Creature ids.\"},\"target_pc\":{\"type\":\"integer\","
+		"\"minimum\":0,\"maximum\":3}},\"required\":[\"kind\",\"spell\"]}",
+	},
+	{
+		"get_items", "get_items",
+		"Picks up items within reach, like the game's Get command, into the active party member's pack. "
+		"Without names it takes everything that is yours to take; items marked not_yours are left unless "
+		"steal is true (taking them in sight of their owner turns the town hostile).",
+		"{\"type\":\"object\",\"properties\":{\"names\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},"
+		"\"description\":\"Parts of item names to take.\"},\"steal\":{\"type\":\"boolean\"}}}",
+	},
+	{
+		"click", "click",
+		"Clicks a point in the game. x and y are in the game's own coordinates: 0 to 799 and 0 to 599 in the "
+		"main window, or the dialog's client area when window is \"dialog\". Use the other tools where they "
+		"cover what you need.",
+		"{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\",\"minimum\":0},"
+		"\"y\":{\"type\":\"integer\",\"minimum\":0},\"window\":{\"type\":\"string\",\"enum\":[\"main\",\"dialog\"]},"
+		"\"button\":{\"type\":\"string\",\"enum\":[\"left\",\"right\"]}},\"required\":[\"x\",\"y\"]}",
+	},
+	{
+		"wait", "wait",
+		"Waits until the game is ready for input, then returns the mode, the position and the message log "
+		"lines written since the call started.",
+		NO_ARGUMENTS,
+	},
+	{
+		"equip", "equip",
+		"Equips an item from a party member's pack. An item already in that body position goes back to the pack. "
+		"In town and combat this takes a turn, as in the game.",
+		ITEM_ARGUMENTS,
+	},
+	{
+		"unequip", "unequip",
+		"Takes off an equipped item and puts it in the pack.",
+		ITEM_ARGUMENTS,
+	},
+	{
+		"give", "give",
+		"Gives an item to another party member. In combat the two must stand next to each other, and it costs "
+		"an action point.",
+		"{\"type\":\"object\",\"properties\":{" PC_PROPERTY "," SLOT_PROPERTY ",\"to\":{\"type\":\"integer\","
+		"\"minimum\":0,\"maximum\":3,\"description\":\"The party member who receives the item.\"}},"
+		"\"required\":[\"pc\",\"slot\",\"to\"]}",
+	},
+	{
+		"drop", "drop",
+		"Drops an item on the party member's tile, in town or combat. Refused outdoors, where the game destroys "
+		"dropped items.",
+		ITEM_ARGUMENTS,
+	},
+	{
+		"use_item", "use",
+		"Uses an item from the pack, like its use button: potions, food, candles, scrolls and wands. A scroll or "
+		"wand that needs a target leaves the game waiting for one; answer with press (party member numbers, "
+		"target letters, space or escape).",
+		ITEM_ARGUMENTS,
+	},
+	{
+		"select", "select",
+		"Makes a party member the active one: the first to try spells and getting items, and the shopper.",
+		"{\"type\":\"object\",\"properties\":{" PC_PROPERTY "},\"required\":[\"pc\"]}",
+	},
+	{
+		"switch_places", "switch_places",
+		"Swaps two party members' places in the marching order. Not in combat.",
+		"{\"type\":\"object\",\"properties\":{" PC_PROPERTY ",\"with\":{\"type\":\"integer\",\"minimum\":0,"
+		"\"maximum\":3}},\"required\":[\"pc\",\"with\"]}",
+	},
+	{
+		"train", "train",
+		"Buys levels of a skill with skill points and gold. Only works in a training hall.",
+		"{\"type\":\"object\",\"properties\":{" PC_PROPERTY ",\"skill\":{\"type\":\"string\","
+		"\"description\":\"Skill name, such as Melee Weapons or Mage Spells.\"},\"levels\":{\"type\":\"integer\","
+		"\"minimum\":1,\"maximum\":20,\"description\":\"Default 1.\"}},\"required\":[\"pc\",\"skill\"]}",
+	},
+	{
+		"buy", "buy",
+		"Buys an entry from the open shop (items, spells, recipes, training or healing). The state lists the "
+		"entries with their prices when a shop is open.",
+		"{\"type\":\"object\",\"properties\":{\"entry\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":29},"
+		"\"pc\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3,\"description\":\"Who buys. Default: the "
+		"active party member. Changing the shopper can change the entries.\"}},\"required\":[\"entry\"]}",
+	},
+	{
+		"sell", "sell",
+		"Sells an identified, uncursed item from a pack to the open shop, if the shop buys items.",
+		ITEM_ARGUMENTS,
+	},
+	{
+		"identify", "identify",
+		"Pays the fee to identify an item, after choosing the identification service in a conversation. "
+		"Works on the active party member's pack.",
+		ITEM_ARGUMENTS,
+	},
+	{
+		"leave_shop", "leave_shop",
+		"Leaves the open shop, like its Done button.",
+		NO_ARGUMENTS,
+	},
+	{
+		"save", "save",
+		"Saves the game. Without a path it overwrites the file the game last loaded or saved, like Ctrl+S; "
+		"with a path it saves to that file instead, like Save As, and later saves go there. Returns the file.",
+		"{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\","
+		"\"description\":\"Absolute path of a .sav file to save to.\"}}}",
+	},
+	{
+		"load", "load",
+		"Loads a saved game from a file. If the game asks to confirm first, the result has dialog_open true; "
+		"answer the dialog with press.",
+		"{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\","
+		"\"description\":\"Absolute path of a .sav file.\"}},\"required\":[\"path\"]}",
+	},
+	{
+		"screenshot", NULL,
+		"Returns a picture of the game window and its open dialogs. The game doesn't need to be in front. "
+		"The state tool is the reliable source for positions and walls; use the picture for context.",
+		"{\"type\":\"object\",\"properties\":{\"max_width\":{\"type\":\"integer\",\"minimum\":200,"
+		"\"maximum\":3000,\"description\":\"Scales the picture down to this width. Default 800.\"}}}",
+	},
+	{
+		"launch", NULL,
+		"Starts Avernum 3 if it isn't running.",
+		"{\"type\":\"object\",\"properties\":{\"executable\":{\"type\":\"string\","
+		"\"description\":\"Path of Avernum 3.exe. Default: " "C:\\\\GOG Games\\\\Avernum 3\\\\Avernum 3.exe" ".\"}}}",
+	},
+	{
+		"reload_agent", NULL,
+		"Unloads the agent from the running game and loads the current build of it. For development.",
+		NO_ARGUMENTS,
+	},
+};
+
+#define TOOL_COUNT (sizeof(tools) / sizeof(tools[0]))
+
+void write_tools(struct json_writer *out)
+{
+	size_t i;
+
+	json_key(out, "tools");
+	json_array_begin(out);
+	for (i = 0; i < TOOL_COUNT; i++) {
+		json_object_begin(out);
+		json_key(out, "name");
+		json_write_string(out, tools[i].name);
+		json_key(out, "description");
+		json_write_string(out, tools[i].description);
+		json_key(out, "inputSchema");
+		json_write_raw(out, tools[i].schema);
+		json_object_end(out);
+	}
+	json_array_end(out);
+}
+
+static void write_result(struct json_writer *out, const char *text, int is_error)
+{
+	json_key(out, "content");
+	json_array_begin(out);
+	json_object_begin(out);
+	json_key(out, "type");
+	json_write_string(out, "text");
+	json_key(out, "text");
+	json_write_string(out, text);
+	json_object_end(out);
+	json_array_end(out);
+	json_key(out, "isError");
+	json_write_bool(out, is_error);
+}
+
+/* Builds the agent request: the tool's arguments with the op added. */
+static void build_request(struct buffer *request, const char *op, const struct json *json, int arguments)
+{
+	buffer_puts(request, "{\"op\":");
+	buffer_json_string(request, op, strlen(op));
+	if (json_type_of(json, arguments) == JSON_OBJECT && json->tokens[arguments].size > 0) {
+		const struct json_token *token = &json->tokens[arguments];
+
+		buffer_puts(request, ",");
+		/* The members, without the object's braces. */
+		buffer_append(request, json->text + token->start + 1, token->end - token->start - 2);
+	}
+	buffer_puts(request, "}");
+}
+
+static void call_agent(const struct tool *tool, const struct json *json, int arguments, struct json_writer *out)
+{
+	struct buffer request = {0}, response = {0};
+	char error[512];
+
+	build_request(&request, tool->op, json, arguments);
+	if (game_request(request.data, &response, error, sizeof(error)))
+		write_result(out, response.data, strstr(response.data, "\"error\":") != NULL);
+	else
+		write_result(out, error, 1);
+	buffer_free(&request);
+	buffer_free(&response);
+}
+
+static void launch(const struct json *json, int arguments, struct json_writer *out)
+{
+	char executable[512];
+	char error[512];
+	const char *configured = getenv("AVERNUM3_EXE");
+
+	snprintf(executable, sizeof(executable), "%s", configured ? configured : DEFAULT_EXECUTABLE);
+	json_string(json, json_get(json, arguments, "executable"), executable, sizeof(executable));
+	if (game_launch(executable, error, sizeof(error)))
+		write_result(out, "{\"running\":true}", 0);
+	else
+		write_result(out, error, 1);
+}
+
+static void append_base64(struct buffer *out, const unsigned char *data, size_t length)
+{
+	static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+	size_t i;
+
+	for (i = 0; i < length; i += 3) {
+		unsigned value = (unsigned)data[i] << 16;
+		char quad[4];
+
+		if (i + 1 < length)
+			value |= (unsigned)data[i + 1] << 8;
+		if (i + 2 < length)
+			value |= data[i + 2];
+		quad[0] = digits[value >> 18 & 63];
+		quad[1] = digits[value >> 12 & 63];
+		quad[2] = i + 1 < length ? digits[value >> 6 & 63] : '=';
+		quad[3] = i + 2 < length ? digits[value & 63] : '=';
+		buffer_append(out, quad, 4);
+	}
+}
+
+static void screenshot(const struct json *json, int arguments, struct json_writer *out)
+{
+	struct buffer png = {0}, encoded = {0};
+	char error[256];
+	int max_width = json_int(json, json_get(json, arguments, "max_width"), 800);
+
+	if (!capture_png(max_width, &png, error, sizeof(error))) {
+		write_result(out, error, 1);
+		return;
+	}
+	append_base64(&encoded, (const unsigned char *)png.data, png.length);
+	json_key(out, "content");
+	json_array_begin(out);
+	json_object_begin(out);
+	json_key(out, "type");
+	json_write_string(out, "image");
+	json_key(out, "data");
+	json_write_string_n(out, encoded.data, encoded.length);
+	json_key(out, "mimeType");
+	json_write_string(out, "image/png");
+	json_object_end(out);
+	json_array_end(out);
+	buffer_free(&png);
+	buffer_free(&encoded);
+}
+
+static void reload_agent(struct json_writer *out)
+{
+	char error[512];
+
+	if (game_reload_agent(error, sizeof(error)))
+		write_result(out, "{\"reloaded\":true}", 0);
+	else
+		write_result(out, error, 1);
+}
+
+void call_tool(const struct json *json, int name, int arguments, struct json_writer *out)
+{
+	size_t i;
+
+	for (i = 0; i < TOOL_COUNT; i++) {
+		if (!json_equals(json, name, tools[i].name))
+			continue;
+		if (tools[i].op)
+			call_agent(&tools[i], json, arguments, out);
+		else if (strcmp(tools[i].name, "launch") == 0)
+			launch(json, arguments, out);
+		else if (strcmp(tools[i].name, "screenshot") == 0)
+			screenshot(json, arguments, out);
+		else
+			reload_agent(out);
+		return;
+	}
+	write_result(out, "unknown tool", 1);
+}
