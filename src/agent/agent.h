@@ -131,6 +131,9 @@ void write_get_items(struct json_writer *out);
 void spell_name(int priest, int spell, char *name, int size);
 int spell_number(int priest, const char *name);
 int can_cast_now(int pc, int priest, int spell);
+/* The abilities list and the potion recipes a party member is offered, with the keys that choose them. */
+void write_abilities(struct json_writer *out, int pc);
+void write_recipes(struct json_writer *out, int pc);
 void write_spells(struct json_writer *out, int pc, int priest, int castable_only);
 
 /* map.c */

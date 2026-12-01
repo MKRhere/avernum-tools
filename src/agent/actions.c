@@ -47,6 +47,12 @@ void write_outcome(struct action *action)
 	} else if (screen == SCREEN_MAGE_SPELLS || screen == SCREEN_PRIEST_SPELLS) {
 		json_key(action->out, "spells");
 		write_spells(action->out, GAME_I16(ACTIVE_PC), screen == SCREEN_PRIEST_SPELLS, 1);
+	} else if (screen == SCREEN_ABILITIES) {
+		json_key(action->out, "abilities");
+		write_abilities(action->out, GAME_I16(ACTIVE_PC));
+	} else if (screen == SCREEN_POTIONS) {
+		json_key(action->out, "recipes");
+		write_recipes(action->out, GAME_I16(ACTIVE_PC));
 	}
 }
 

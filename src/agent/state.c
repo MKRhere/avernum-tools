@@ -311,6 +311,8 @@ static void write_party_member(struct json_writer *out, int pc, int detail)
 		write_spells(out, pc, 0, 0);
 		json_key(out, "priest_spells");
 		write_spells(out, pc, 1, 0);
+		json_key(out, "abilities");
+		write_abilities(out, pc);
 	}
 	json_object_end(out);
 }
@@ -639,6 +641,18 @@ void write_state(struct json_writer *out, const struct json *request)
 	if (screen == SCREEN_GET_ITEMS) {
 		json_key(out, "get_items");
 		write_get_items(out);
+	}
+	if (screen == SCREEN_MAGE_SPELLS || screen == SCREEN_PRIEST_SPELLS) {
+		json_key(out, "spells");
+		write_spells(out, GAME_I16(ACTIVE_PC), screen == SCREEN_PRIEST_SPELLS, 1);
+	}
+	if (screen == SCREEN_ABILITIES) {
+		json_key(out, "abilities");
+		write_abilities(out, GAME_I16(ACTIVE_PC));
+	}
+	if (screen == SCREEN_POTIONS) {
+		json_key(out, "recipes");
+		write_recipes(out, GAME_I16(ACTIVE_PC));
 	}
 	json_key(out, "dialog");
 	write_dialog(out);

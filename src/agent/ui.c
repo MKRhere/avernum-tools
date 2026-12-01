@@ -540,6 +540,72 @@ void write_spells(struct json_writer *out, int pc, int priest, int castable_only
 	json_array_end(out);
 }
 
+/*
+ * The abilities list (u): 18 entries, entry i under the letter 'a' + i, named
+ * by string 5101 + i. 0 makes a potion, 1 uses first aid, 3 deletes the
+ * character, 4 to 15 are special abilities, 16 and 17 change the name and the
+ * graphic.
+ */
+#define ABILITY_COUNT 18
+#define ABILITY_NAMES 5101
+/* Whether an entry is offered to a party member; it also records abilities that traits give, as the game's list does. */
+#define ability_available GAME_FUNCTION(0x47DA60, uint8_t, int, int)
+
+/* The potion recipes (Make a Potion): 17, named by string 7501 + r with the effect at 7518 + r. */
+#define RECIPE_COUNT 17
+#define RECIPE_NAMES 7501
+#define RECIPE_EFFECTS 7518
+/* u8 per recipe: the party knows it. i16 per recipe: the Potion Making level it needs. */
+#define KNOWN_RECIPES 0xC64836u
+#define RECIPE_SKILL 0x4C86C4u
+#define SKILL_POTION_MAKING 14
+/* The level of a skill with everything that modifies it. Reads only. */
+#define skill_level GAME_FUNCTION(0x45EBD0, int16_t, int, int)
+
+void write_abilities(struct json_writer *out, int pc)
+{
+	int i;
+
+	json_array_begin(out);
+	for (i = 0; i < ABILITY_COUNT; i++) {
+		char name[128], key[2] = {(char)('a' + i), '\0'};
+
+		if (!ability_available(pc, i) || !game_string(ABILITY_NAMES + i, name, sizeof(name)))
+			continue;
+		json_object_begin(out);
+		json_key(out, "key");
+		json_write_string(out, key);
+		json_key(out, "name");
+		json_write_string(out, name);
+		json_object_end(out);
+	}
+	json_array_end(out);
+}
+
+void write_recipes(struct json_writer *out, int pc)
+{
+	int skill = skill_level(pc, SKILL_POTION_MAKING), r;
+
+	json_array_begin(out);
+	for (r = 0; r < RECIPE_COUNT; r++) {
+		char text[128], key[2] = {(char)('a' + r), '\0'};
+
+		if (GAME_BYTE(KNOWN_RECIPES + r) != 1 || skill < GAME_I16(RECIPE_SKILL + 2 * r))
+			continue;
+		json_object_begin(out);
+		json_key(out, "key");
+		json_write_string(out, key);
+		json_key(out, "name");
+		game_string(RECIPE_NAMES + r, text, sizeof(text));
+		json_write_string(out, text);
+		json_key(out, "effect");
+		game_string(RECIPE_EFFECTS + r, text, sizeof(text));
+		json_write_string(out, text);
+		json_object_end(out);
+	}
+	json_array_end(out);
+}
+
 int spell_number(int priest, const char *name)
 {
 	int spell;

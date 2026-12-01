@@ -62,7 +62,7 @@ Every action waits until the game is ready for input again and returns the mode,
 
 | Tool | What it does |
 |---|---|
-| `state` | Mode, screen, area, date, gold, the party (HP, SP, conditions, equipment, pack), visible creatures with their attitude, items on the ground, the map, and whatever the game is asking: a dialog, conversation, shop or targets. |
+| `state` | Mode, screen, area, date, gold, the party (HP, SP, conditions, equipment, pack; with `skills`, also skills, spells and abilities), visible creatures with their attitude, items on the ground, the map, and whatever the game is asking: a dialog, conversation, shop, targets, or the spell, ability or potion list with the keys that choose from it. |
 | `move` | Walks one or more steps in a compass direction. Stops when blocked, when a door opens, when the mode or the combat turn changes, when a dialog or screen opens, or when a message appears. |
 | `talk`, `choose` | Starts a conversation with a creature; answers conversation options and dialog buttons by number or by part of their text, and fills in a dialog's text box. |
 | `look` | Looks at a creature or a tile, which also searches containers and reads signs next to the party. |
