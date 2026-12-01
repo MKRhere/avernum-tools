@@ -442,11 +442,18 @@ static void write_shop_entry_name(struct json_writer *out, int code)
 		snprintf(name, sizeof(name), "training: %s", skill_name(code - 600) ? skill_name(code - 600) : "?");
 	else if (code >= 700 && code < 708)
 		snprintf(name, sizeof(name), "%s", healer_services[code - 700]);
-	else if (code >= 800 && code < 900)
-		snprintf(name, sizeof(name), "mage spell %d", code - 800);
-	else if (code >= 900 && code < 1000)
-		snprintf(name, sizeof(name), "priest spell %d", code - 900);
-	else
+	else if (code >= 800 && code < 1000) {
+		/* As the shop shows it (0x463870): the level buying gives the shopper, until the spell reaches level 2. */
+		int priest = code >= 900, spell = code % 100;
+		int level = creature(GAME_I16(ACTIVE_PC))[(priest ? CREATURE_PRIEST_SPELLS : CREATURE_MAGE_SPELLS) + spell];
+		char spell_text[64];
+
+		spell_name(priest, spell, spell_text, sizeof(spell_text));
+		if (level >= 2)
+			snprintf(name, sizeof(name), "%s", spell_text);
+		else
+			snprintf(name, sizeof(name), "%s (Level %d)", spell_text, level + 1);
+	} else
 		snprintf(name, sizeof(name), "entry %d", code);
 	json_write_string(out, name);
 }
