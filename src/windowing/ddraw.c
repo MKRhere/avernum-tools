@@ -17,6 +17,7 @@
  * part of the real main window that shows the game's desktop.
  */
 #include <windows.h>
+#include <string.h>
 
 #define GAME_WIDTH 800
 #define GAME_HEIGHT 600
@@ -172,6 +173,8 @@ static void to_game(const struct surface *surface, POINT *point)
 	point->y = to_game_axis(point->y, surface->area.top);
 }
 
+static void present_automap(HDC dc, const RECT *changed);
+
 /*
  * Shows a rectangle of a window's bitmap, passed in game coordinates.
  * NULL shows all of it and fills the rest of the window.
@@ -180,7 +183,7 @@ static void present(struct surface *surface, const RECT *changed)
 {
 	int step = scale_denominator;
 	const RECT *area = &surface->area;
-	RECT whole, source;
+	RECT whole, source, real;
 	int x, y, width, height;
 	HDC dc;
 
@@ -205,6 +208,7 @@ static void present(struct surface *surface, const RECT *changed)
 	width = source.right - source.left;
 	height = source.bottom - source.top;
 	to_real(surface, &x, &y, &width, &height);
+	SetRect(&real, x, y, x + width, y + height);
 
 	dc = GetDC(surface->window);
 	if (!changed) {
@@ -246,6 +250,8 @@ static void present(struct surface *surface, const RECT *changed)
 	}
 	StretchBlt(dc, x, y, width, height, surface->dc, source.left, source.top,
 		source.right - source.left, source.bottom - source.top, SRCCOPY);
+	if (surface == &main_surface)
+		present_automap(dc, changed ? &real : NULL);
 	ReleaseDC(surface->window, dc);
 }
 
@@ -570,6 +576,335 @@ static BOOL scroll_wheel(struct surface *surface, WPARAM wparam, LPARAM lparam)
 	return TRUE;
 }
 
+/*
+ * The big AutoMap. Tab shows the game's AutoMap enlarged over the game, and
+ * Tab, Escape or a click hides it. The game draws its AutoMap with
+ * draw_automap into the inventory panel's surface and copies that to its window,
+ * but only while the panel shows the AutoMap. For one full redraw the DLL
+ * points the panel surface and the game's window DC at bitmaps of its own and
+ * marks the AutoMap as shown, then puts all of it back, so the game's panel,
+ * its window and its record of drawn tiles stay as they were (game-state.md,
+ * "The AutoMap").
+ */
+#define GAME_MODE 0xC7B970
+#define MODE_OUTDOORS 10
+#define MODE_TOWN 20
+#define MODE_COMBAT 30
+/* The party's age in turns, which every move advances. */
+#define PARTY_AGE 0xC5CA94
+#define PANEL_SURFACE 0xC6C230
+#define WINDOW_DC 0xC5C97C
+#define AUTOMAP_SHOWN 0xC6C310
+#define AUTOMAP_DRAWN 0xC388F0
+#define AUTOMAP_DRAWN_SIZE 512
+#define AUTOMAP_REDRAW 0x4CA088
+#define AUTOMAP_FLAGS 0x4CA0CC
+#define AUTOMAP_FULL_REDRAW 10
+/* The game's surfaces: at least this many bytes, with the HBITMAP at +8. */
+#define GAME_SURFACE_SIZE 0x7C
+#define GAME_SURFACE_BITMAP 8
+/* Pixels of the screen bitmap that the AutoMap doesn't reach keep this colour. */
+#define UNDRAWN 0x00FE01FD
+/* The share of the view the big AutoMap may fill, in tenths. */
+#define AUTOMAP_SHARE 9
+/*
+ * The frame of the game's dialogs (0x43D8E0), 14 pixels thick: the strip in
+ * Data\842.bmp along the top and bottom and the one in Data\840.bmp down the
+ * sides, repeated along their length.
+ */
+#define FRAME_THICKNESS 14
+#define FRAME_HORIZONTAL "Data\\842.bmp"
+#define FRAME_VERTICAL "Data\\840.bmp"
+
+typedef void (__cdecl *draw_automap_function)(int mode);
+/* source, its rectangle, destination, its rectangle, raster (0 copies), destination kind (0 a surface). */
+typedef void (__cdecl *game_blit_function)(void *, int, int, int, int, void *, int, int, int, int, int, int);
+#define draw_automap ((draw_automap_function)0x49C370)
+#define game_blit ((game_blit_function)0x437130)
+
+/* The first bytes of the two routines, which the DLL checks before it calls them. */
+static const struct {
+	DWORD address;
+	BYTE code[12];
+} automap_routines[] = {
+	{0x49C370, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x81, 0xEC, 0x20, 0x02, 0x00, 0x00}},
+	{0x437130, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x50, 0x8B, 0x4D, 0x08}},
+};
+
+static struct {
+	BOOL available;
+	BOOL shown;
+	/* A click that hid the map; its button-up doesn't reach the game either. */
+	BOOL swallow_button_up;
+	LONG age;
+	/* The AutoMap as last drawn, cropped, and the bitmap its DC started with. */
+	HDC dc;
+	HBITMAP bitmap;
+	HGDIOBJ dc_bitmap;
+	DWORD *bits;
+	int width, height;
+	/* What the game draws into: a copy of its panel surface, and a screen in place of its window. */
+	BYTE surface[4 * GAME_SURFACE_SIZE];
+	HBITMAP panel, screen;
+	DWORD *panel_bits, *screen_bits;
+	int panel_width, panel_height;
+} automap;
+
+/* A strip of the dialog frame, loaded from the game's Data folder. */
+struct frame_strip {
+	const char *file;
+	BOOL tried;
+	HDC dc;
+	SIZE size;
+};
+
+static struct frame_strip frame_horizontal = {FRAME_HORIZONTAL, FALSE, NULL, {0, 0}};
+static struct frame_strip frame_vertical = {FRAME_VERTICAL, FALSE, NULL, {0, 0}};
+
+static BOOL load_frame_strip(struct frame_strip *strip)
+{
+	char path[MAX_PATH];
+	char *slash;
+	HBITMAP bitmap;
+	BITMAP info;
+
+	if (strip->tried)
+		return strip->dc != NULL;
+	strip->tried = TRUE;
+	/* The game's folder, from the path of its executable. */
+	if (!GetModuleFileNameA(NULL, path, sizeof(path)) || !(slash = strrchr(path, '\\')) ||
+		(size_t)(slash + 1 - path) + strlen(strip->file) >= sizeof(path))
+		return FALSE;
+	strcpy(slash + 1, strip->file);
+	bitmap = LoadImageA(NULL, path, IMAGE_BITMAP, 0, 0, LR_LOADFROMFILE | LR_CREATEDIBSECTION);
+	if (!bitmap || !GetObjectA(bitmap, sizeof(info), &info))
+		return FALSE;
+	strip->dc = CreateCompatibleDC(NULL);
+	SelectObject(strip->dc, bitmap);
+	strip->size.cx = info.bmWidth;
+	strip->size.cy = info.bmHeight;
+	return TRUE;
+}
+
+/*
+ * Draws a strip along a rectangle of the real client area, repeated along its
+ * length every scaled(length of the strip) pixels, as the game repeats it.
+ */
+static void draw_frame_strip(HDC dc, const struct frame_strip *strip, const RECT *rect, BOOL horizontal)
+{
+	int length = horizontal ? rect->right - rect->left : rect->bottom - rect->top;
+	int source_length = horizontal ? strip->size.cx : strip->size.cy;
+	int segment = max(scaled(source_length), 1), position;
+
+	for (position = 0; position < length; position += segment) {
+		int piece = min(segment, length - position);
+		int source_piece = max(piece * source_length / segment, 1);
+
+		if (horizontal)
+			StretchBlt(dc, rect->left + position, rect->top, piece, rect->bottom - rect->top,
+				strip->dc, 0, 0, source_piece, strip->size.cy, SRCCOPY);
+		else
+			StretchBlt(dc, rect->left, rect->top + position, rect->right - rect->left, piece,
+				strip->dc, 0, 0, strip->size.cx, source_piece, SRCCOPY);
+	}
+}
+
+static BOOL check_automap_routines(void)
+{
+	BYTE *base = (BYTE *)GetModuleHandleA(NULL);
+	IMAGE_NT_HEADERS *headers = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+	size_t i;
+
+	for (i = 0; i < sizeof(automap_routines) / sizeof(automap_routines[0]); i++) {
+		BYTE *code = (BYTE *)(DWORD_PTR)automap_routines[i].address;
+
+		if (code < base || code + sizeof(automap_routines[i].code) > base + headers->OptionalHeader.SizeOfImage ||
+			memcmp(code, automap_routines[i].code, sizeof(automap_routines[i].code)) != 0)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+static HBITMAP create_dib(int width, int height, DWORD **bits)
+{
+	BITMAPINFO info = {0};
+
+	info.bmiHeader.biSize = sizeof(info.bmiHeader);
+	info.bmiHeader.biWidth = width;
+	info.bmiHeader.biHeight = -height;
+	info.bmiHeader.biPlanes = 1;
+	info.bmiHeader.biBitCount = 32;
+	return CreateDIBSection(NULL, &info, DIB_RGB_COLORS, (void **)bits, NULL, 0);
+}
+
+static BOOL playing(void)
+{
+	short mode = *(volatile short *)GAME_MODE;
+
+	return mode == MODE_OUTDOORS || mode == MODE_TOWN || mode == MODE_COMBAT;
+}
+
+/* Has the game draw its AutoMap into automap.bitmap. */
+static BOOL render_automap(void)
+{
+	BYTE *game_surface = *(BYTE **)PANEL_SURFACE;
+	BYTE drawn[AUTOMAP_DRAWN_SIZE], flags[2], redraw;
+	DWORD window_dc;
+	short shown;
+	BITMAP info;
+	HDC screen_dc;
+	HGDIOBJ previous;
+	int left = GAME_WIDTH, top = GAME_HEIGHT, right = -1, bottom = -1, x, y;
+
+	if (!automap.available || !playing() || !game_surface || IsBadReadPtr(game_surface, GAME_SURFACE_SIZE) ||
+		!GetObjectA(*(HBITMAP *)(game_surface + GAME_SURFACE_BITMAP), sizeof(info), &info))
+		return FALSE;
+	/* The game's blit leaves bitmaps selected in its own device contexts, so these are kept, not deleted. */
+	if (!automap.panel || automap.panel_width != info.bmWidth || automap.panel_height != info.bmHeight) {
+		automap.panel = create_dib(info.bmWidth, info.bmHeight, &automap.panel_bits);
+		automap.panel_width = info.bmWidth;
+		automap.panel_height = info.bmHeight;
+	}
+	if (!automap.screen)
+		automap.screen = create_dib(GAME_WIDTH, GAME_HEIGHT, &automap.screen_bits);
+	if (!automap.panel || !automap.screen)
+		return FALSE;
+
+	/* A surface like the game's, drawing into the DLL's bitmap; the AutoMap goes over the panel's own graphics. */
+	memcpy(automap.surface, game_surface, GAME_SURFACE_SIZE);
+	memcpy(automap.surface + GAME_SURFACE_BITMAP, &automap.panel, sizeof(automap.panel));
+	game_blit(game_surface, 0, 0, info.bmWidth, info.bmHeight, automap.surface, 0, 0, info.bmWidth, info.bmHeight, 0, 0);
+	for (x = 0; x < GAME_WIDTH * GAME_HEIGHT; x++)
+		automap.screen_bits[x] = UNDRAWN;
+	GdiFlush();
+	screen_dc = CreateCompatibleDC(NULL);
+	previous = SelectObject(screen_dc, automap.screen);
+
+	memcpy(drawn, (const void *)AUTOMAP_DRAWN, sizeof(drawn));
+	memcpy(flags, (const void *)AUTOMAP_FLAGS, sizeof(flags));
+	redraw = *(volatile BYTE *)AUTOMAP_REDRAW;
+	shown = *(volatile short *)AUTOMAP_SHOWN;
+	window_dc = *(volatile DWORD *)WINDOW_DC;
+
+	*(volatile DWORD *)PANEL_SURFACE = (DWORD)(DWORD_PTR)automap.surface;
+	*(volatile DWORD *)WINDOW_DC = (DWORD)(DWORD_PTR)screen_dc;
+	*(volatile short *)AUTOMAP_SHOWN = 1;
+	draw_automap(AUTOMAP_FULL_REDRAW);
+
+	*(volatile DWORD *)PANEL_SURFACE = (DWORD)(DWORD_PTR)game_surface;
+	*(volatile DWORD *)WINDOW_DC = window_dc;
+	*(volatile short *)AUTOMAP_SHOWN = shown;
+	*(volatile BYTE *)AUTOMAP_REDRAW = redraw;
+	memcpy((void *)AUTOMAP_FLAGS, flags, sizeof(flags));
+	memcpy((void *)AUTOMAP_DRAWN, drawn, sizeof(drawn));
+
+	GdiFlush();
+	SelectObject(screen_dc, previous);
+	DeleteDC(screen_dc);
+
+	/* The AutoMap is the part of the screen that the game's copy to its window reached. */
+	for (y = 0; y < GAME_HEIGHT; y++) {
+		for (x = 0; x < GAME_WIDTH; x++) {
+			if ((automap.screen_bits[y * GAME_WIDTH + x] & 0xFFFFFF) == UNDRAWN)
+				continue;
+			left = min(left, x);
+			right = max(right, x);
+			top = min(top, y);
+			bottom = max(bottom, y);
+		}
+	}
+	if (right < 0)
+		return FALSE;
+	if (!automap.dc) {
+		automap.dc = CreateCompatibleDC(NULL);
+		automap.dc_bitmap = GetCurrentObject(automap.dc, OBJ_BITMAP);
+	}
+	/* Outdoors and in town the AutoMap has different sizes. */
+	if (automap.bitmap && (automap.width != right - left + 1 || automap.height != bottom - top + 1)) {
+		SelectObject(automap.dc, automap.dc_bitmap);
+		DeleteObject(automap.bitmap);
+		automap.bitmap = NULL;
+	}
+	if (!automap.bitmap) {
+		automap.width = right - left + 1;
+		automap.height = bottom - top + 1;
+		automap.bitmap = create_dib(automap.width, automap.height, &automap.bits);
+		if (!automap.bitmap)
+			return FALSE;
+		SelectObject(automap.dc, automap.bitmap);
+	}
+	for (y = 0; y < automap.height; y++)
+		memcpy(automap.bits + y * automap.width, automap.screen_bits + (top + y) * GAME_WIDTH + left,
+			automap.width * sizeof(DWORD));
+	automap.age = *(volatile LONG *)PARTY_AGE;
+	return TRUE;
+}
+
+/* Draws the big AutoMap over the view; changed limits it to a rectangle of the real client area. */
+static void present_automap(HDC dc, const RECT *changed)
+{
+	const RECT *area = &main_surface.area;
+	int area_width = area->right - area->left, area_height = area->bottom - area->top;
+	int border = max(scaled(FRAME_THICKNESS), 1);
+	int factor, width, height, x, y;
+	RECT frame, side;
+
+	if (!automap.shown || !automap.bitmap)
+		return;
+	/* A whole number of real pixels for each AutoMap pixel keeps its tiles sharp. */
+	factor = min((area_width * AUTOMAP_SHARE / 10 - 2 * border) / automap.width,
+		(area_height * AUTOMAP_SHARE / 10 - 2 * border) / automap.height);
+	factor = max(factor, 1);
+	width = automap.width * factor;
+	height = automap.height * factor;
+	x = area->left + (area_width - width) / 2;
+	y = area->top + (area_height - height) / 2;
+	if (changed)
+		IntersectClipRect(dc, changed->left, changed->top, changed->right, changed->bottom);
+
+	SetRect(&frame, x - border, y - border, x + width + border, y + height + border);
+	if (load_frame_strip(&frame_horizontal) && load_frame_strip(&frame_vertical)) {
+		/* The wood is smoothed like the rest of the screen; the AutoMap below isn't. */
+		SetStretchBltMode(dc, HALFTONE);
+		SetBrushOrgEx(dc, 0, 0, NULL);
+		SetRect(&side, frame.left, frame.top, frame.right, y);
+		draw_frame_strip(dc, &frame_horizontal, &side, TRUE);
+		SetRect(&side, frame.left, y + height, frame.right, frame.bottom);
+		draw_frame_strip(dc, &frame_horizontal, &side, TRUE);
+		SetRect(&side, frame.left, y, x, y + height);
+		draw_frame_strip(dc, &frame_vertical, &side, FALSE);
+		SetRect(&side, x + width, y, frame.right, y + height);
+		draw_frame_strip(dc, &frame_vertical, &side, FALSE);
+	} else {
+		FillRect(dc, &frame, GetStockObject(BLACK_BRUSH));
+	}
+	SetStretchBltMode(dc, COLORONCOLOR);
+	StretchBlt(dc, x, y, width, height, automap.dc, 0, 0, automap.width, automap.height, SRCCOPY);
+}
+
+static void show_automap(BOOL show)
+{
+	if (show && !render_automap())
+		return;
+	automap.shown = show;
+	present(&main_surface, NULL);
+}
+
+/* After the game has handled a key or a timer while the map is shown: redraws the map if the game moved on. */
+static void refresh_automap(BOOL always)
+{
+	if (!automap.shown)
+		return;
+	if (!playing()) {
+		show_automap(FALSE);
+		return;
+	}
+	if (!always && *(volatile LONG *)PARTY_AGE == automap.age)
+		return;
+	if (render_automap())
+		present(&main_surface, NULL);
+}
+
 static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
 	struct surface *surface = surface_of_window(window);
@@ -589,6 +924,37 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
 	}
 	if (message == WM_MOUSEWHEEL && scroll_wheel(surface, wparam, lparam))
 		return 0;
+	if (surface == &main_surface && automap.available) {
+		/* TranslateMessage also makes a '\t' character of Tab, which the game has no use for either. */
+		if (message == WM_KEYDOWN && wparam == VK_TAB) {
+			if (!(lparam & (1 << 30)))
+				show_automap(!automap.shown);
+			return 0;
+		}
+		if (message == WM_CHAR && wparam == '\t')
+			return 0;
+		if (automap.shown && message == WM_KEYDOWN && wparam == VK_ESCAPE) {
+			show_automap(FALSE);
+			return 0;
+		}
+		/* A click hides the map rather than acting on the game under it. */
+		if (automap.shown && (message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN)) {
+			automap.swallow_button_up = TRUE;
+			show_automap(FALSE);
+			return 0;
+		}
+		if (automap.swallow_button_up && (message == WM_LBUTTONUP || message == WM_RBUTTONUP)) {
+			automap.swallow_button_up = FALSE;
+			return 0;
+		}
+		/* Other keys still reach the game, so the party can walk with the map shown. */
+		if (automap.shown && (message == WM_KEYDOWN || message == WM_CHAR || message == WM_TIMER)) {
+			LRESULT result = CallWindowProcA(game_proc, window, message, wparam, lparam);
+
+			refresh_automap(message != WM_TIMER);
+			return result;
+		}
+	}
 	if (message >= WM_MOUSEFIRST && message <= WM_MBUTTONDBLCLK) {
 		POINT point = {(short)LOWORD(lparam), (short)HIWORD(lparam)};
 
@@ -1136,6 +1502,7 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
 		hook("GDI32.dll", "Rectangle", hooked_Rectangle);
 		hook("GDI32.dll", "LineTo", hooked_LineTo);
 		patch_background_play();
+		automap.available = check_automap_routines();
 	}
 	return TRUE;
 }

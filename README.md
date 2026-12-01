@@ -41,6 +41,7 @@ Copy `zig-out\bin\ddraw.dll` into the game folder, next to `Avernum 3.exe`.
 The game's "Avernum takes up full screen" setting then chooses between a borderless window that covers the monitor and a normal resizable one.
 F11 switches between the two while playing, until the game next applies its setting.
 The mouse wheel scrolls the list under the pointer: the message log, the inventory, a shop, or a list on the character info screen.
+Tab shows the game's AutoMap enlarged over the game, drawn by the game itself; Tab, Escape or a click hides it, and other keys still reach the game.
 
 The DLL also keeps the game going while its window isn't focused: sounds and music keep playing, and creatures' speech and AutoCombat carry on.
 It changes one byte of the game's code for each, and only where that code is what the DLL expects.
