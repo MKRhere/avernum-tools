@@ -1,6 +1,9 @@
-# Avernum 3 patch
+# Avernum Tools
 
-Tools for the Windows release of Avernum 3 (Spiderweb Software, 2002, GOG install): a resizable window, and an MCP server that lets a Claude session play the game.
+Tools for Spiderweb Software's Avernum games: a resizable window, and an MCP server that lets a Claude session play the game.
+
+So far only Avernum 3 has been worked on: the Windows release from 2002, as GOG sells it.
+The agent relies on addresses in that executable, and checks that it is running in that exact build before it changes anything.
 
 ## Contents
 
@@ -40,11 +43,14 @@ The game's "Avernum takes up full screen" setting then chooses between a borderl
 
 ### Connecting
 
-Add the server to Claude Code:
+Add the server to Claude Code, from the folder of this repository:
 
 ```powershell
-claude mcp add avernum3 -- "C:\Users\mkr\Documents\Code\mkr\avernum3-patch\zig-out\bin\avernum3-mcp.exe"
+claude mcp add --scope user avernum3 -- "$PWD\zig-out\bin\avernum3-mcp.exe"
 ```
+
+With `--scope user` the server is available in every project.
+To add it to one project only, leave out `--scope user`, run the command in that project's folder, and give the full path of `avernum3-mcp.exe`.
 
 The server finds the running game by its window, or starts it with the `launch` tool.
 On its first tool call it loads the agent into the game.
