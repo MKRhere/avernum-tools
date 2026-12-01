@@ -292,6 +292,11 @@ static void write_talk_text(struct json_writer *out, int id, int second)
 	int length;
 
 	text[0] = '\0';
+	/* A text built in code is only in what the game drew; the agent has that unless it was loaded since. */
+	if (id == -1 && talk_drawn_text(second)[0]) {
+		lstrcpynA(text, talk_drawn_text(second), sizeof(text));
+		id = 0;
+	}
 	/* An identify node only hides its own text from Record; that text is what the game shows. */
 	if (id == -1 && talk_node_type() == TALK_NODE_IDENTIFY && GAME_U32(TALK_BLOCK))
 		id = 2000 + 2 * GAME_I16(TALK_NODE) + second;
@@ -302,7 +307,7 @@ static void write_talk_text(struct json_writer *out, int id, int second)
 	else if (id >= 1 && id < 1000 && GAME_U32(TOWN_STRINGS))
 		lstrcpynA(text, (const char *)(uintptr_t)(GAME_U32(TOWN_STRINGS) + id * 256), 257);
 	else if (id == -1)
-		lstrcpynA(text, "(a message the agent can't read; see the screenshot)", sizeof(text));
+		lstrcpynA(text, "(the agent was loaded after this text was shown; see the screenshot)", sizeof(text));
 	length = lstrlenA(text);
 	while (length > 0 && text[length - 1] == ' ')
 		text[--length] = '\0';

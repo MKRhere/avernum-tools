@@ -125,6 +125,7 @@ int talk_option(int i, char *text, int size);
 void write_conversation(struct json_writer *out);
 int targeting(void);
 /* The letter that targets a map position, or 0. */
+const char *talk_drawn_text(int second);
 int target_index(int x, int y);
 int target_letter(int x, int y);
 int creature_at(int x, int y);

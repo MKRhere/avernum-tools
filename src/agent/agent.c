@@ -131,6 +131,67 @@ static void *replace_import(const char *library, const char *function, void *rep
 	return previous;
 }
 
+/*
+ * The conversation's two texts as the game last drew them. The game builds some
+ * answers in code (gold handed out, refusals) in stack buffers that it draws and
+ * then discards, so the agent copies them on their way to the drawing function.
+ * TALK_DRAW_WRAPPER only forwards its arguments to talk_draw, and its one caller
+ * is the dialogue node handler, so the agent replaces it with a jump.
+ */
+#define TALK_DRAW_WRAPPER 0x464E30u
+#define talk_draw GAME_FUNCTION(0x464E60, void, char *, char *, char *, int, int)
+#define TALK_TEXT_SIZE 256
+
+static const BYTE talk_draw_wrapper_start[5] = {0x55, 0x89, 0xE5, 0x8B, 0x45};
+static char talk_drawn[2][TALK_TEXT_SIZE];
+/* 0 not tried yet, 1 patched, 2 the code wasn't as expected. */
+static int talk_patch;
+
+static void __cdecl hooked_talk_draw(char *first, char *second, char *options, int a, int b)
+{
+	lstrcpynA(talk_drawn[0], first, TALK_TEXT_SIZE);
+	lstrcpynA(talk_drawn[1], second, TALK_TEXT_SIZE);
+	talk_draw(first, second, options, a, b);
+}
+
+const char *talk_drawn_text(int second)
+{
+	return talk_drawn[second ? 1 : 0];
+}
+
+static void write_code(void *address, const void *bytes, size_t size)
+{
+	DWORD protection;
+
+	VirtualProtect(address, size, PAGE_EXECUTE_READWRITE, &protection);
+	memcpy(address, bytes, size);
+	VirtualProtect(address, size, protection, &protection);
+	FlushInstructionCache(GetCurrentProcess(), address, size);
+}
+
+/* Runs on the game thread, which therefore isn't inside the wrapper. */
+static void patch_talk_draw(void)
+{
+	BYTE *code = (BYTE *)(uintptr_t)TALK_DRAW_WRAPPER;
+	BYTE jump[5] = {0xE9};
+	int32_t offset = (int32_t)((uintptr_t)hooked_talk_draw - ((uintptr_t)code + sizeof(jump)));
+
+	if (memcmp(code, talk_draw_wrapper_start, sizeof(talk_draw_wrapper_start)) != 0) {
+		talk_patch = 2;
+		return;
+	}
+	memcpy(jump + 1, &offset, sizeof(offset));
+	write_code(code, jump, sizeof(jump));
+	talk_patch = 1;
+}
+
+static void unpatch_talk_draw(void)
+{
+	if (talk_patch == 1)
+		write_code((void *)(uintptr_t)TALK_DRAW_WRAPPER, talk_draw_wrapper_start, sizeof(talk_draw_wrapper_start));
+	talk_patch = 0;
+}
+
 /* Checks that this is the executable the addresses in game.h belong to. */
 static const char *check_game(void)
 {
@@ -420,6 +481,8 @@ static BOOL WINAPI hooked_GetMessageA(MSG *message, HWND window, UINT first, UIN
 	BOOL result;
 
 	InterlockedIncrement(&hook_depth);
+	if (!talk_patch && !unload_requested)
+		patch_talk_draw();
 	if (keyboard_changed) {
 		SetKeyboardState(saved_keyboard);
 		keyboard_changed = 0;
@@ -427,6 +490,7 @@ static BOOL WINAPI hooked_GetMessageA(MSG *message, HWND window, UINT first, UIN
 	for (;;) {
 		if (unload_requested) {
 			restore_hooks();
+			unpatch_talk_draw();
 			/* WM_NULL does nothing; the game's next call goes straight to GetMessageA. */
 			memset(message, 0, sizeof(*message));
 			message->message = WM_NULL;
