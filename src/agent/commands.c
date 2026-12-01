@@ -1,8 +1,8 @@
 /*
  * Commands built from the game's keys: answering dialogs and conversations,
- * looking, talking, firing, casting and getting items. Each step presses one
- * key and reads what the game asks next, so targets are chosen by the
- * letters the game puts on them rather than by screen positions.
+ * looking, talking, attacking, firing, casting and getting items. Each step
+ * presses one key and reads what the game asks next, so targets are chosen
+ * by the letters the game puts on them rather than by screen positions.
  */
 #include <stdio.h>
 
@@ -141,9 +141,19 @@ static enum step_result target_step(struct action *action)
 		key[1] = '\0';
 		queue_key_name(key);
 		return STEP_WAIT;
+	case 2:
+		/* Still asking for a target: the game refused this one, for example for want of ammunition. */
+		if (!action->values[2] && GAME_I16(SCREEN) == expected && top_dialog() < 0) {
+			action->values[2] = 2;
+			queue_key_name("escape");
+			return STEP_WAIT;
+		}
+		/* fall through */
 	default:
-		if (action->values[2])
+		if (action->values[2] == 1)
 			fail(action, "that isn't one of the targets the game offered: it may be out of range, out of sight or empty");
+		else if (action->values[2] == 2)
+			fail(action, "the game didn't take the target; the log says why");
 		break;
 	}
 	write_outcome(action);
@@ -282,6 +292,11 @@ static enum step_result cast_step(struct action *action)
 			action->stage = 10;
 			return STEP_WAIT;
 		}
+		/* The caster's spell points tell afterwards whether the spell went off. */
+		action->values[1] = GAME_I16(ACTIVE_PC);
+		memcpy(&action->values[2], creature(action->values[1]) + CREATURE_SP, sizeof(int16_t));
+		action->values[2] = (int16_t)action->values[2];
+		action->values[3] = 1;
 		key[0] = (char)('a' + request.spell);
 		queue_key_name(key);
 		return STEP_WAIT;
@@ -337,6 +352,13 @@ static enum step_result cast_step(struct action *action)
 		break;
 	default:
 		break;
+	}
+	if (action->values[3] && GAME_I16(SCREEN) == SCREEN_NORMAL && top_dialog() < 0) {
+		int16_t points;
+
+		memcpy(&points, creature(action->values[1]) + CREATURE_SP, sizeof(points));
+		if (points == action->values[2])
+			fail(action, "the spell wasn't cast; the log says why");
 	}
 	write_outcome(action);
 	return STEP_DONE;
@@ -469,8 +491,82 @@ static int get_items_begin(struct action *action)
 	return 1;
 }
 
+/* attack: in Avernum 3 a character attacks by moving into the creature. */
+
+static UINT direction_key(int dx, int dy)
+{
+	static const UINT keys[3][3] = {
+		/* dy = -1, 0, +1 for dx = -1 */
+		{VK_NUMPAD8, VK_LEFT, VK_NUMPAD4},
+		/* dx = 0 */
+		{VK_UP, 0, VK_DOWN},
+		/* dx = +1 */
+		{VK_NUMPAD6, VK_RIGHT, VK_NUMPAD2},
+	};
+
+	return keys[dx + 1][dy + 1];
+}
+
+static enum step_result attack_step(struct action *action)
+{
+	if (action->stage++ == 0) {
+		input_key(direction_key(action->values[0], action->values[1]), 0);
+		return STEP_WAIT;
+	}
+	write_outcome(action);
+	return STEP_DONE;
+}
+
+static int attack_begin(struct action *action)
+{
+	int index = request_int(action, "creature", -1);
+	int mode = GAME_I16(MODE);
+	const uint8_t *record;
+	int x, y, dx, dy;
+	int16_t attitude;
+
+	if (mode != MODE_COMBAT && mode != MODE_TOWN) {
+		fail(action, "attacking needs combat, or town mode where the leader attacks");
+		return 0;
+	}
+	if (top_dialog() >= 0 || GAME_I16(SCREEN) != SCREEN_NORMAL) {
+		fail(action, "a dialog or screen is open; answer or close it first");
+		return 0;
+	}
+	if (mode == MODE_COMBAT && (GAME_I16(COMBAT_ACTIVE) < 0 || GAME_I16(COMBAT_ACTIVE) >= PARTY_SIZE)) {
+		fail(action, "it isn't a party member's turn");
+		return 0;
+	}
+	if (index < FIRST_TOWN_CREATURE || index >= CREATURE_COUNT || !creature_visible(index)) {
+		fail(action, "creature must be the id of a creature the party can see");
+		return 0;
+	}
+	record = creature(index);
+	memcpy(&attitude, record + CREATURE_ATTITUDE, sizeof(attitude));
+	if (attitude < ATTITUDE_HOSTILE && !json_bool(action->request, json_get(action->request, 0, "force"), 0)) {
+		fail(action, "that creature isn't hostile; attacking it may turn others against the party (pass force to do it anyway)");
+		return 0;
+	}
+	party_position(&x, &y);
+	dx = record[CREATURE_POSITION] - x;
+	dy = record[CREATURE_POSITION + 1] - y;
+	if (dx < -1 || dx > 1 || dy < -1 || dy > 1 || (!dx && !dy)) {
+		snprintf(action->text, sizeof(action->text),
+			"the creature is at [%d, %d], not next to the attacker at [%d, %d]; move closer, or use fire or cast",
+			record[CREATURE_POSITION], record[CREATURE_POSITION + 1], x, y);
+		fail(action, action->text);
+		return 0;
+	}
+	action->values[0] = dx;
+	action->values[1] = dy;
+	action->step = attack_step;
+	return 1;
+}
+
 int command_begin(struct action *action, const char *op)
 {
+	if (strcmp(op, "attack") == 0)
+		return attack_begin(action);
 	if (strcmp(op, "choose") == 0)
 		return choose_begin(action);
 	if (strcmp(op, "look") == 0)

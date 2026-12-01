@@ -85,6 +85,15 @@ static const struct tool tools[] = {
 		"{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\"}},\"required\":[\"creature\"]}",
 	},
 	{
+		"attack", "attack",
+		"Attacks a creature next to the attacker with the equipped melee weapon, the way the game does: by "
+		"moving into it. In combat the attacker is the party member whose turn it is; in town it is the "
+		"leader. Returns the log with the hits and, in combat, whose turn it is now (the monsters may have "
+		"acted in between). Refuses creatures that aren't hostile unless force is true.",
+		"{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\",\"description\":\"Creature id "
+		"from the state.\"},\"force\":{\"type\":\"boolean\"}},\"required\":[\"creature\"]}",
+	},
+	{
 		"fire", "fire",
 		"In combat, the acting party member shoots or throws the equipped missile weapon at a creature.",
 		"{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\"}},\"required\":[\"creature\"]}",
