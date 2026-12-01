@@ -91,8 +91,8 @@ Tiles the party hasn't explored are blank, and creatures appear only while the p
 
 ### Not yet tested in the game
 
-`buy`, `sell`, `identify`, `leave_shop` and `train` call the game's shop and training routines the way its own buttons do, but haven't been run against the game yet.
-Save before using them the first time.
+`train` calls the game's training routines the way the Character Info screen's buttons do, but hasn't been run against the game yet.
+Save before using it the first time.
 
 ### How it works
 
