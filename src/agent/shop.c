@@ -46,12 +46,17 @@ static void run_sell(void)
 {
 	uint8_t *slot = item_slot(request.pc, request.slot);
 	struct game_item item = load_item(slot);
-	int gold;
+	int gold, before = GAME_I16(GOLD);
+	char name[64], note[128];
 
 	show_shopper(request.pc);
 	play_sound(-0x27);
-	gold = GAME_I16(GOLD) + sell_price(item);
+	gold = before + sell_price(item);
 	GAME_I16(GOLD) = (int16_t)(gold > MAX_GOLD ? MAX_GOLD : gold < 0 ? 0 : gold);
+	/* The game shows the sale only in the shop window, so the result carries it. */
+	item_name(&item, name, sizeof(name));
+	snprintf(note, sizeof(note), "sold %s for %d gold", name, GAME_I16(GOLD) - before);
+	call_note(note);
 	shop_take_item(item.type);
 	take_item(request.pc, request.slot, 0);
 	shop_draw(0);
