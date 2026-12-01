@@ -89,10 +89,12 @@ Every action waits until the game is ready for input again and returns the mode,
 Party members are numbered 0 to 3 in every tool, and on the map.
 Creatures are identified by the `id` the state gives them.
 A creature or party member at 0 HP is at death's door, as the game puts it: still standing, and the next hit kills it.
+An item on the ground has `in_reach: false` when `get_items` won't offer it from where the party stands.
 
 ### The map
 
 The state's map has north at the top, one character per tile, and a row label with y on each line; the ruler lines above give the digits of x for each column.
+The map stops at the edges of the town.
 Avernum 3 puts walls, doors and fences on the sides of tiles, and draws the near ones cut away; between two tiles the map shows `|` or `-` where movement between them is blocked.
 A change of height that can't be walked, such as a ledge or the edge of a raised floor, shows as `:` or `=` between the tiles.
 A `legend` lists the characters used, and `features` names the doors, signs, containers, boats and horses in view.
@@ -109,6 +111,10 @@ The agent replaces the game's import of `GetMessageA`.
 The game calls it in its main loop and in its dialog loop, so the agent runs on the game's thread whenever the game waits for input.
 When the game's message queue is empty there, the game has finished with everything it was given.
 The agent runs requests at that point and hands the game queued keys one message at a time, so none is lost to the game's key-repeat limit or its input flushes.
+
+The agent also replaces one function in the game's code, the wrapper that passes a conversation's text to the drawing code.
+The game builds some answers in code and keeps them nowhere else, so the agent copies them on the way.
+Unloading the agent puts the original code back.
 
 ## 5. Findings
 

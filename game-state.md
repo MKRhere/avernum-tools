@@ -86,6 +86,8 @@ Item types are 500 records of `0x58` bytes at `[0xC69C88]`: +0 variety, +0x1A we
 Each variety has one equipment slot.
 The pack is kept sorted without gaps, so pack slot numbers change after every change.
 Items on the ground of the current town are 300 records at `0xC01E28`.
+Get items (`0x444FE0`) offers an item when a living party member is next to it, or within 5 tiles while no hostile creature is in view (`0x454650`), and the path to it is clear (`0x44FCC0(from, to, 1, 1)`).
+While it tests a table, counter, bed or altar (terrain special 32), it clears that tile's movement mask, since items lie on them.
 
 ## 5. Maps
 
@@ -137,6 +139,8 @@ Template buttons take their labels from `0x4B83A8`; the custom choice dialog (90
 The conversation is drawn in the main window while the screen is 3.
 The option nodes are at `0xC563A0` and the dialogue block at `[0xC69C84]`; `0xC6C464` and `0xC6C460` say which texts are shown.
 The keys `1` to `8` choose an option and Escape ends the conversation.
+The node handler `0x419070` draws the two texts and the options through `0x464E30`, which only passes them on to `0x464E60(text 1, text 2, options, 0, 0)`.
+A text built in code, such as gold handed out or a refusal, has the id −1 and lives only in the handler's stack, so the agent replaces `0x464E30` with a jump to a copy of its own.
 
 Look, talk, missiles and spells list their targets as 50 x, y pairs at `0xC67DE4`, and put the letter `a` + i on entry i of the first 26.
 A letter key clicks the target's tile through the click handler `0x491680(x, y, 0, -1, 0, 0)`: `0x431640` gives the tile's rectangle in the view, and the click lands at its left + 0x17, top + 0x18.
