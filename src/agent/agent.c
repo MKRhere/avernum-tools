@@ -144,6 +144,7 @@ static void *replace_import(const char *library, const char *function, void *rep
 
 static const BYTE talk_draw_wrapper_start[5] = {0x55, 0x89, 0xE5, 0x8B, 0x45};
 static char talk_drawn[2][TALK_TEXT_SIZE];
+static int talk_drawn_any;
 /* 0 not tried yet, 1 patched, 2 the code wasn't as expected. */
 static int talk_patch;
 
@@ -151,12 +152,14 @@ static void __cdecl hooked_talk_draw(char *first, char *second, char *options, i
 {
 	lstrcpynA(talk_drawn[0], first, TALK_TEXT_SIZE);
 	lstrcpynA(talk_drawn[1], second, TALK_TEXT_SIZE);
+	talk_drawn_any = 1;
 	talk_draw(first, second, options, a, b);
 }
 
+/* What the game drew as text 1 or 2 of the conversation, which may be empty; NULL if it hasn't drawn one since the agent was loaded. */
 const char *talk_drawn_text(int second)
 {
-	return talk_drawn[second ? 1 : 0];
+	return talk_drawn_any ? talk_drawn[second ? 1 : 0] : NULL;
 }
 
 static void write_code(void *address, const void *bytes, size_t size)

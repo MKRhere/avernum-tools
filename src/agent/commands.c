@@ -90,8 +90,12 @@ static int read_target(struct action *action)
 		return 1;
 	}
 	if (json_type_of(action->request, position) == JSON_ARRAY && action->request->tokens[position].size == 2) {
-		request.x = json_int(action->request, json_element(action->request, position, 0), -1);
-		request.y = json_int(action->request, json_element(action->request, position, 1), -1);
+		int offset_x, offset_y;
+
+		/* Outdoors the game targets window positions, and the state reports world positions. */
+		map_offset(&offset_x, &offset_y);
+		request.x = json_int(action->request, json_element(action->request, position, 0), -1) - offset_x;
+		request.y = json_int(action->request, json_element(action->request, position, 1), -1) - offset_y;
 		if (request.x >= 0 && request.y >= 0)
 			return 1;
 	}

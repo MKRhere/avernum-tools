@@ -154,6 +154,8 @@
 #define TOWN_TERRAIN_TYPES 0xC8A7FAu
 #define TERRAIN_TYPE_SIZE 80
 #define TERRAIN_BLOCKS 48
+/* 4 bytes like TERRAIN_BLOCKS for sight; an open door in a wall marks its side with 2. */
+#define TERRAIN_BLOCKS_SIGHT 52
 #define TERRAIN_COVERS_FLOOR 58
 #define TERRAIN_OPEN_DOOR 61
 #define TERRAIN_SPECIAL 74

@@ -39,9 +39,9 @@ static const struct {
 	{'T', "town or dungeon entrance"},
 	{'b', "boat: walk onto it to board it"},
 	{'h', "horses: walk onto them to ride"},
-	{'D', "closed door: walk into its wall side to open it"},
-	{'L', "locked door"},
-	{'d', "open door"},
+	{'D', "closed door, drawn on the edge between two tiles when it is in a wall: walk through it to open it"},
+	{'L', "locked door, drawn on the edge between two tiles when it is in a wall"},
+	{'d', "open door, drawn on the edge between two tiles when it is in a wall"},
 	{'!', "switch or lever"},
 	{'C', "container: look at it to search"},
 	{'S', "sign: look at it to read"},
@@ -127,6 +127,15 @@ static void terrain_name(int id, char *name, int size)
 		length++;
 	}
 	name[length] = '\0';
+}
+
+/* What to add to the game's own coordinates to get the ones the state reports: the window's corner outdoors, 0 elsewhere. */
+void map_offset(int *x, int *y)
+{
+	int outdoors = GAME_I16(MODE) == MODE_OUTDOORS;
+
+	*x = outdoors ? (int8_t)GAME_BYTE(OUTDOOR_CORNER) * 48 : 0;
+	*y = outdoors ? (int8_t)GAME_BYTE(OUTDOOR_CORNER + 1) * 48 : 0;
 }
 
 void party_position(int *x, int *y)
@@ -301,10 +310,63 @@ static int town_wall(int x, int y, int side)
 	int nx = x + (side == SIDE_EAST) - (side == SIDE_WEST);
 	int ny = y + (side == SIDE_SOUTH) - (side == SIDE_NORTH);
 
-	if (!town_seen(x, y) || !town_seen(nx, ny) || town_impassable(x, y) || town_impassable(nx, ny))
+	int here = town_seen(x, y) && !town_impassable(x, y);
+	int there = town_seen(nx, ny) && !town_impassable(nx, ny);
+
+	/* A wall on the side of an explored tile shows even when the tile beyond it is unexplored. */
+	return (here && (GAME_BYTE(TOWN_MOVEMENT + town_index(x, y)) & 1 << side)) ||
+		(there && (GAME_BYTE(TOWN_MOVEMENT + town_index(nx, ny)) & 1 << (side + 4) % 8));
+}
+
+/* Whether an unexplored solid tile borders explored open ground; the game draws such walls, but its sight test never reaches them. */
+static int town_wall_in_view(int x, int y)
+{
+	int dx, dy;
+
+	if (!town_inside(x, y) || !town_impassable(x, y))
 		return 0;
-	return (GAME_BYTE(TOWN_MOVEMENT + town_index(x, y)) & 1 << side) ||
-		(GAME_BYTE(TOWN_MOVEMENT + town_index(nx, ny)) & 1 << (side + 4) % 8);
+	for (dx = -1; dx <= 1; dx++)
+		for (dy = -1; dy <= 1; dy++)
+			if ((dx || dy) && town_seen(x + dx, y + dy) && !town_impassable(x + dx, y + dy))
+				return 1;
+	return 0;
+}
+
+static char door_symbol(const uint8_t *terrain)
+{
+	switch (read16(terrain, TERRAIN_SPECIAL)) {
+	case SPECIAL_DOOR:
+		return 'D';
+	case SPECIAL_LOCKED_DOOR:
+	case SPECIAL_STRONGLY_LOCKED_DOOR:
+		return 'L';
+	case SPECIAL_SWITCH:
+		return terrain[TERRAIN_OPEN_DOOR] ? 'd' : 0;
+	default:
+		return 0;
+	}
+}
+
+/*
+ * The side of its tile that a door in a wall sits on, or -1 for other terrain
+ * and for doors that fill their tile. A closed or locked door blocks that one
+ * side; an open door marks it in its sight bytes.
+ */
+static int door_side(const uint8_t *terrain)
+{
+	char symbol = door_symbol(terrain);
+	int k, side = -1;
+
+	if (!symbol)
+		return -1;
+	for (k = 0; k < 4; k++) {
+		if (symbol == 'd' ? terrain[TERRAIN_BLOCKS_SIGHT + k] == 2 : terrain[TERRAIN_BLOCKS + k] != 0) {
+			if (side >= 0)
+				return -1;
+			side = 2 * k;
+		}
+	}
+	return side;
 }
 
 static char terrain_symbol(const uint8_t *terrain, const uint8_t *floor)
@@ -312,14 +374,11 @@ static char terrain_symbol(const uint8_t *terrain, const uint8_t *floor)
 	int special = read16(terrain, TERRAIN_SPECIAL);
 	int floor_special = read16(floor, FLOOR_SPECIAL);
 
+	if (door_symbol(terrain))
+		return door_symbol(terrain);
 	switch (special) {
-	case SPECIAL_DOOR:
-		return 'D';
-	case SPECIAL_LOCKED_DOOR:
-	case SPECIAL_STRONGLY_LOCKED_DOOR:
-		return 'L';
 	case SPECIAL_SWITCH:
-		return terrain[TERRAIN_OPEN_DOOR] ? 'd' : '!';
+		return '!';
 	case SPECIAL_CONTAINER:
 	case 36:
 		return 'C';
@@ -344,7 +403,7 @@ static char town_tile(int x, int y)
 	char symbol;
 
 	if (!town_seen(x, y))
-		return ' ';
+		return town_wall_in_view(x, y) ? '#' : ' ';
 	for (i = 0; i < PARTY_SIZE; i++) {
 		const uint8_t *record = creature(i);
 
@@ -362,7 +421,8 @@ static char town_tile(int x, int y)
 		return symbol;
 	terrain = terrain_record(GAME_BYTE(TOWN_TERRAIN + index));
 	floor = floor_record(GAME_BYTE(TOWN_FLOOR + index));
-	symbol = terrain_symbol(terrain, floor);
+	/* A door in a wall is drawn on its edge instead. */
+	symbol = door_side(terrain) >= 0 ? 0 : terrain_symbol(terrain, floor);
 	if (symbol && symbol != 'x')
 		return symbol;
 	objects = GAME_BYTE(TOWN_OBJECTS + index);
@@ -480,7 +540,7 @@ static char outdoor_tile(int x, int y)
 		return 'T';
 	terrain = outdoor_terrain(x, y);
 	floor = floor_record(GAME_BYTE(OUTDOOR_FLOOR + x * OUTDOOR_SIZE + y));
-	symbol = terrain_symbol(terrain, floor);
+	symbol = door_side(terrain) >= 0 ? 0 : terrain_symbol(terrain, floor);
 	if (symbol)
 		return symbol;
 	if (outdoor_impassable(x, y)) {
@@ -535,6 +595,39 @@ static enum edge edge(const struct view *view, int x, int y, int side)
 	return height_step(from, to) != 1 || height_step(to, from) != 1 ? EDGE_LEDGE : EDGE_NONE;
 }
 
+/* The terrain record of a tile the party has explored, or NULL. */
+static const uint8_t *seen_terrain(const struct view *view, int x, int y)
+{
+	if (view->outdoors) {
+		x -= view->offset_x;
+		y -= view->offset_y;
+		return outdoor_seen(x, y) ? outdoor_terrain(x, y) : NULL;
+	}
+	return town_seen(x, y) ? terrain_record(GAME_BYTE(TOWN_TERRAIN + town_index(x, y))) : NULL;
+}
+
+/* What the map draws between a tile and its neighbour on one side: a door in a wall, a wall, a ledge or nothing. */
+static char edge_symbol(const struct view *view, int x, int y, int side)
+{
+	int nx = x + (side == SIDE_EAST) - (side == SIDE_WEST);
+	int ny = y + (side == SIDE_SOUTH) - (side == SIDE_NORTH);
+	int vertical = side == SIDE_EAST || side == SIDE_WEST;
+	const uint8_t *here = seen_terrain(view, x, y), *there = seen_terrain(view, nx, ny);
+
+	if (here && door_side(here) == side)
+		return door_symbol(here);
+	if (there && door_side(there) == (side + 4) % 8)
+		return door_symbol(there);
+	switch (edge(view, x, y, side)) {
+	case EDGE_WALL:
+		return vertical ? '|' : '-';
+	case EDGE_LEDGE:
+		return vertical ? ':' : '=';
+	default:
+		return ' ';
+	}
+}
+
 static void mark_used(unsigned char *used, char symbol)
 {
 	size_t i;
@@ -548,7 +641,6 @@ static void mark_used(unsigned char *used, char symbol)
 
 static void write_rows(struct json_writer *out, const struct view *view, unsigned char *used)
 {
-	static const char vertical[] = {' ', '|', ':'}, horizontal[] = {' ', '-', '='};
 	char line[LINE_SIZE];
 	int row, column, length, place;
 	int widest = view->left + view->columns - 1;
@@ -572,7 +664,7 @@ static void write_rows(struct json_writer *out, const struct view *view, unsigne
 		for (column = 0; column < view->columns; column++) {
 			int x = view->left + column;
 			char symbol = tile(view, x, y);
-			char between = column ? vertical[edge(view, x - 1, y, SIDE_EAST)] : ' ';
+			char between = column ? edge_symbol(view, x - 1, y, SIDE_EAST) : ' ';
 
 			line[length++] = between;
 			line[length++] = symbol;
@@ -587,8 +679,8 @@ static void write_rows(struct json_writer *out, const struct view *view, unsigne
 		length = snprintf(line, sizeof(line), "%5s", "");
 		for (column = 0; column < view->columns; column++) {
 			int x = view->left + column;
-			char below = horizontal[edge(view, x, y, SIDE_SOUTH)];
-			int corner = column && (below == '-' || wall(view, x - 1, y, SIDE_SOUTH) ||
+			char below = edge_symbol(view, x, y, SIDE_SOUTH);
+			int corner = column && (wall(view, x, y, SIDE_SOUTH) || wall(view, x - 1, y, SIDE_SOUTH) ||
 				wall(view, x - 1, y, SIDE_EAST) || wall(view, x - 1, y + 1, SIDE_EAST));
 
 			line[length++] = corner ? '+' : ' ';
@@ -652,6 +744,12 @@ static void write_features(struct json_writer *out, const struct view *view)
 			if (!symbol || symbol == '^' || symbol == 'x')
 				continue;
 			write_feature_start(out, x, y, symbol);
+			if (door_side(terrain_record(id)) >= 0) {
+				static const char *const sides[] = {"north", "west", "south", "east"};
+
+				json_key(out, "side");
+				json_write_string(out, sides[door_side(terrain_record(id)) / 2]);
+			}
 			terrain_name(id, name, sizeof(name));
 			/* An entrance rectangle can take in tiles around the entrance itself, such as one with a wall on a side. */
 			if (town >= 0) {

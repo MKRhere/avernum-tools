@@ -142,6 +142,7 @@ void write_spells(struct json_writer *out, int pc, int priest, int castable_only
 
 /* map.c */
 /* The party's position: the leader in town, the acting party member in combat, world coordinates outdoors. */
+void map_offset(int *x, int *y);
 void party_position(int *x, int *y);
 /* The name of the area the party is in, as the game shows it under the map. */
 void area_name(char *name, int size);

@@ -293,7 +293,7 @@ static void write_talk_text(struct json_writer *out, int id, int second)
 
 	text[0] = '\0';
 	/* A text built in code is only in what the game drew; the agent has that unless it was loaded since. */
-	if (id == -1 && talk_drawn_text(second)[0]) {
+	if (id == -1 && talk_drawn_text(second)) {
 		lstrcpynA(text, talk_drawn_text(second), sizeof(text));
 		id = 0;
 	}
@@ -445,8 +445,9 @@ int creature_at(int x, int y)
 
 void write_targets(struct json_writer *out)
 {
-	int i;
+	int i, offset_x, offset_y;
 
+	map_offset(&offset_x, &offset_y);
 	json_array_begin(out);
 	for (i = 0; i < TARGET_COUNT; i++) {
 		int x = GAME_BYTE(TARGETS + 2 * i), y = GAME_BYTE(TARGETS + 2 * i + 1);
@@ -462,8 +463,8 @@ void write_targets(struct json_writer *out)
 		}
 		json_key(out, "position");
 		json_array_begin(out);
-		json_write_int(out, x);
-		json_write_int(out, y);
+		json_write_int(out, x + offset_x);
+		json_write_int(out, y + offset_y);
 		json_array_end(out);
 		if (GAME_I16(MODE) != MODE_OUTDOORS && (index = creature_at(x, y)) >= 0) {
 			json_key(out, "creature");
