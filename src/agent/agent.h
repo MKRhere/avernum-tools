@@ -109,6 +109,8 @@ int game_string(int id, char *text, int size);
 int top_dialog(void);
 HWND dialog_window(int slot);
 int dialog_template(int slot);
+/* The text box of an open dialog, or NULL if it has none. */
+HWND dialog_text_field(int slot);
 /* The dialog item of a button by its number, or -1. */
 int dialog_button(int slot, int number);
 int dialog_item_key(int item);

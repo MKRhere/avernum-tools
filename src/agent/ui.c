@@ -66,6 +66,16 @@ int dialog_template(int slot)
 	return GAME_I16(DIALOG_TEMPLATE + 2 * slot);
 }
 
+HWND dialog_text_field(int slot)
+{
+	HWND edit = (HWND)(uintptr_t)GAME_U32(DIALOG_TEXT_FIELD);
+
+	/* The handle stays behind after its dialog closes, so it must still belong to this dialog. */
+	if (!edit || !IsWindow(edit) || GetParent(edit) != dialog_window(slot) || !IsWindowVisible(edit))
+		return NULL;
+	return edit;
+}
+
 static int item_is_button(int item)
 {
 	int type = GAME_BYTE(DIALOG_ITEM_TYPE + item);
@@ -255,14 +265,12 @@ void write_dialog(struct json_writer *out)
 		json_object_end(out);
 	}
 	json_array_end(out);
-	for (i = 0; i < count; i++) {
-		if (GAME_BYTE(DIALOG_ITEM_TYPE + items[i]) == ITEM_TEXT_FIELD) {
-			char text[256];
+	if (dialog_text_field(slot)) {
+		char text[256];
 
-			GetWindowTextA((HWND)(uintptr_t)GAME_U32(DIALOG_TEXT_FIELD), text, sizeof(text));
-			json_key(out, "text_field");
-			json_write_string(out, text);
-		}
+		GetWindowTextA(dialog_text_field(slot), text, sizeof(text));
+		json_key(out, "text_field");
+		json_write_string(out, text);
 	}
 	json_object_end(out);
 }

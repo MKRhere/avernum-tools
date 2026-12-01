@@ -158,7 +158,10 @@ HWND key_window(void)
 	HWND dialog = slot >= 0 ? dialog_window(slot) : NULL;
 
 	/* The game disables the window under an open dialog; keys go to the dialog on top. */
-	return dialog && IsWindow(dialog) ? dialog : main_window();
+	if (!dialog || !IsWindow(dialog))
+		return main_window();
+	/* A dialog with a text box has the keyboard focus in it; the box turns Enter and Escape into OK and Cancel. */
+	return dialog_text_field(slot) ? dialog_text_field(slot) : dialog;
 }
 
 static void push_input(HWND window, UINT message, WPARAM wparam, int x, int y, int modifiers)

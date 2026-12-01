@@ -64,7 +64,7 @@ Every action waits until the game is ready for input again and returns the mode,
 |---|---|
 | `state` | Mode, screen, area, date, gold, the party (HP, SP, conditions, equipment, pack), visible creatures with their attitude, items on the ground, the map, and whatever the game is asking: a dialog, conversation, shop or targets. |
 | `move` | Walks one or more steps in a compass direction. Stops when blocked, when a door opens, when the mode or the combat turn changes, when a dialog or screen opens, or when a message appears. |
-| `talk`, `choose` | Starts a conversation with a creature; answers conversation options and dialog buttons by number or by part of their text. |
+| `talk`, `choose` | Starts a conversation with a creature; answers conversation options and dialog buttons by number or by part of their text, and fills in a dialog's text box. |
 | `look` | Looks at a creature or a tile, which also searches containers and reads signs next to the party. |
 | `get_items` | Picks up items in reach, all of them or by name, leaving others' property alone unless asked. |
 | `attack`, `fire`, `cast` | Attacks a creature next to the acting party member, fires a missile, or casts a mage or priest spell on creatures or a party member. In combat each returns once it is a party member's turn again, with what the monsters did in between. |

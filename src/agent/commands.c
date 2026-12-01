@@ -209,7 +209,9 @@ static int choose_dialog(struct action *action, int slot)
 		fail(action, "the dialog has no such button");
 		return 0;
 	}
-	if (dialog_item_key(item) && key_name(dialog_item_key(item))) {
+	/* With a text box open, a letter would be typed into the box, so such buttons are clicked. */
+	if (dialog_item_key(item) && key_name(dialog_item_key(item)) &&
+		(!dialog_text_field(slot) || dialog_item_key(item) < ' ' || dialog_item_key(item) >= 127)) {
 		queue_key_name(key_name(dialog_item_key(item)));
 	} else {
 		RECT rect = dialog_item_rect(item);
@@ -242,15 +244,41 @@ static int choose_option(struct action *action)
 	return 1;
 }
 
+/* Fills the open dialog's text box and presses Enter, which the box turns into the dialog's OK. */
+static int answer_text_field(struct action *action, int slot)
+{
+	char utf8[256], text[256];
+	WCHAR wide[256];
+	HWND edit = slot >= 0 ? dialog_text_field(slot) : NULL;
+
+	if (!edit) {
+		fail(action, "no dialog with a text box is open");
+		return 0;
+	}
+	json_string(action->request, json_get(action->request, 0, "text"), utf8, sizeof(utf8));
+	/* The game uses Windows-1252. */
+	if (!MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wide, 256) ||
+		!WideCharToMultiByte(1252, 0, wide, -1, text, sizeof(text), NULL, NULL)) {
+		fail(action, "the text can't be written in the game's character set");
+		return 0;
+	}
+	SetWindowTextA(edit, text);
+	queue_key_name("enter");
+	action->step = choose_step;
+	return 1;
+}
+
 static int choose_begin(struct action *action)
 {
 	int slot = top_dialog();
 
+	if (json_type_of(action->request, json_get(action->request, 0, "text")) == JSON_STRING)
+		return answer_text_field(action, slot);
 	request.number = request_int(action, "option", 0);
 	request.label[0] = '\0';
 	json_string(action->request, json_get(action->request, 0, "label"), request.label, sizeof(request.label));
 	if (request.number <= 0 && !request.label[0]) {
-		fail(action, "give option (the number) or label (part of the text)");
+		fail(action, "give option (the number), label (part of the text), or text for a dialog's text box");
 		return 0;
 	}
 	if (slot >= 0)

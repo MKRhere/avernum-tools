@@ -66,9 +66,11 @@ static const struct tool tools[] = {
 	{
 		"choose", "choose",
 		"Answers the open dialog (a button by its number or part of its label) or the conversation (an option "
-		"by its number or part of its text). The result shows what the game shows next.",
+		"by its number or part of its text). For a dialog with a text box (text_field in the state), text fills "
+		"the box and confirms it. The result shows what the game shows next.",
 		"{\"type\":\"object\",\"properties\":{\"option\":{\"type\":\"integer\",\"minimum\":1},"
-		"\"label\":{\"type\":\"string\"}}}",
+		"\"label\":{\"type\":\"string\"},\"text\":{\"type\":\"string\",\"description\":\"What to type into "
+		"the dialog's text box.\"}}}",
 	},
 	{
 		"look", "look",
