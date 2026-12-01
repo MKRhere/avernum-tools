@@ -963,6 +963,52 @@ static void hook(const char *library, const char *function, void *replacement)
 }
 
 /*
+ * Background play. When its window loses focus, the game clears its active
+ * byte at 0x4B4278, whose only readers are the timers that start the next music
+ * track, creatures' random speech and AutoCombat; and DirectSound mutes its
+ * sound buffers, which it creates without DSBCAPS_GLOBALFOCUS. Each patch
+ * changes one byte, and only where the code holds the expected instruction.
+ */
+#define PATCH_LENGTH 7
+
+static const struct {
+	DWORD address;
+	BYTE expected[PATCH_LENGTH];
+	/* The byte of the instruction to change, and its new value. */
+	int offset;
+	BYTE value;
+} patches[] = {
+	/* mov dword ptr [ebp - 0x3C], 0xE2: the sound buffer flags; 0x80E2 adds DSBCAPS_GLOBALFOCUS. */
+	{0x401FA3, {0xC7, 0x45, 0xC4, 0xE2, 0x00, 0x00, 0x00}, 4, 0x80},
+	/* mov byte ptr [0x4B4278], 0 when the main window is deactivated; writing 1 keeps the game active. */
+	{0x408DF7, {0xC6, 0x05, 0x78, 0x42, 0x4B, 0x00, 0x00}, 6, 0x01},
+};
+
+static void patch_background_play(void)
+{
+	BYTE *base = (BYTE *)GetModuleHandleA(NULL);
+	IMAGE_NT_HEADERS *headers = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+	size_t i;
+
+	for (i = 0; i < sizeof(patches) / sizeof(patches[0]); i++) {
+		BYTE *code = (BYTE *)(DWORD_PTR)patches[i].address;
+		DWORD protection;
+		int k;
+
+		if (code < base || code + PATCH_LENGTH > base + headers->OptionalHeader.SizeOfImage)
+			continue;
+		for (k = 0; k < PATCH_LENGTH && code[k] == patches[i].expected[k]; k++)
+			;
+		if (k < PATCH_LENGTH)
+			continue;
+		VirtualProtect(code, PATCH_LENGTH, PAGE_EXECUTE_READWRITE, &protection);
+		code[patches[i].offset] = patches[i].value;
+		VirtualProtect(code, PATCH_LENGTH, protection, &protection);
+		FlushInstructionCache(GetCurrentProcess(), code, PATCH_LENGTH);
+	}
+}
+
+/*
  * The game treats a failed DirectDrawCreate as "DirectDraw is not installed":
  * it doesn't ask about the resolution and doesn't switch the display mode.
  */
@@ -1009,6 +1055,7 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
 		hook("GDI32.dll", "StretchBlt", hooked_StretchBlt);
 		hook("GDI32.dll", "Rectangle", hooked_Rectangle);
 		hook("GDI32.dll", "LineTo", hooked_LineTo);
+		patch_background_play();
 	}
 	return TRUE;
 }

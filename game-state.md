@@ -35,6 +35,11 @@ The `WM_KEYDOWN` handler ignores a key while the byte at `0xC8B73D` is set, and 
 Together with the two input flushes above, this is why quick or queued keys get lost.
 The agent clears the byte before each key it gives the game, and gives the next key only when the game is waiting for input again.
 
+The game runs four timers on its main window: 1 every 250 ms, 2 every 200 ms, 3 every 50 ms and 4 every 100 ms.
+Timer 1 starts the next music track (`0x401830`) and lets creatures say their lines (`0x43E630`), and timer 2 runs AutoCombat (`0x40C520`), but only while the byte at `0x4B4278` is 1.
+`WM_ACTIVATE` clears that byte when the main window loses focus (`0x408DF7`); nothing else reads it, and animations run regardless.
+Sounds play through DirectSound buffers that `0x401F60` creates with flags `0xE2` (`0x401FA3`), without `DSBCAPS_GLOBALFOCUS`, so DirectSound mutes them while another window has focus.
+
 Directions: north is y − 1, south y + 1, east x + 1, west x − 1.
 The arrow keys move north, south, east and west; numpad 6, 8, 2 and 4 move north-east, north-west, south-east and south-west.
 The game draws north towards the upper right of the screen, so numpad keys move by screen direction.
