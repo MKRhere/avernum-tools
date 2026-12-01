@@ -173,8 +173,6 @@ static void to_game(const struct surface *surface, POINT *point)
 	point->y = to_game_axis(point->y, surface->area.top);
 }
 
-static void present_automap(HDC dc, const RECT *changed);
-
 /*
  * Shows a rectangle of a window's bitmap, passed in game coordinates.
  * NULL shows all of it and fills the rest of the window.
@@ -183,7 +181,7 @@ static void present(struct surface *surface, const RECT *changed)
 {
 	int step = scale_denominator;
 	const RECT *area = &surface->area;
-	RECT whole, source, real;
+	RECT whole, source;
 	int x, y, width, height;
 	HDC dc;
 
@@ -208,7 +206,6 @@ static void present(struct surface *surface, const RECT *changed)
 	width = source.right - source.left;
 	height = source.bottom - source.top;
 	to_real(surface, &x, &y, &width, &height);
-	SetRect(&real, x, y, x + width, y + height);
 
 	dc = GetDC(surface->window);
 	if (!changed) {
@@ -250,8 +247,6 @@ static void present(struct surface *surface, const RECT *changed)
 	}
 	StretchBlt(dc, x, y, width, height, surface->dc, source.left, source.top,
 		source.right - source.left, source.bottom - source.top, SRCCOPY);
-	if (surface == &main_surface)
-		present_automap(dc, changed ? &real : NULL);
 	ReleaseDC(surface->window, dc);
 }
 
@@ -840,54 +835,143 @@ static BOOL render_automap(void)
 	return TRUE;
 }
 
-/* Draws the big AutoMap over the view; changed limits it to a rectangle of the real client area. */
-static void present_automap(HDC dc, const RECT *changed)
+/*
+ * The big AutoMap has a window of its own, owned by the main window and placed
+ * over the view, as the game's dialogs are. Being a separate window, it isn't
+ * touched when the game redraws the main window under it, and it covers the
+ * main window's scrollbars. It never takes the focus, so keys still reach the
+ * game.
+ */
+#define MAP_WINDOW_CLASS "Avernum 3 Map"
+
+static HINSTANCE module_instance;
+static HWND map_window;
+
+/* Draws the frame and the AutoMap into a device context the size of the map window. */
+static void draw_map_window(HDC dc, int width, int height)
 {
-	const RECT *area = &main_surface.area;
-	int area_width = area->right - area->left, area_height = area->bottom - area->top;
 	int border = max(scaled(FRAME_THICKNESS), 1);
-	int factor, width, height, x, y;
 	RECT frame, side;
 
-	if (!automap.shown || !automap.bitmap)
-		return;
-	/* A whole number of real pixels for each AutoMap pixel keeps its tiles sharp. */
-	factor = min((area_width * AUTOMAP_SHARE / 10 - 2 * border) / automap.width,
-		(area_height * AUTOMAP_SHARE / 10 - 2 * border) / automap.height);
-	factor = max(factor, 1);
-	width = automap.width * factor;
-	height = automap.height * factor;
-	x = area->left + (area_width - width) / 2;
-	y = area->top + (area_height - height) / 2;
-	if (changed)
-		IntersectClipRect(dc, changed->left, changed->top, changed->right, changed->bottom);
-
-	SetRect(&frame, x - border, y - border, x + width + border, y + height + border);
+	SetRect(&frame, 0, 0, width, height);
 	if (load_frame_strip(&frame_horizontal) && load_frame_strip(&frame_vertical)) {
-		/* The wood is smoothed like the rest of the screen; the AutoMap below isn't. */
+		/* The wood is smoothed like the rest of the screen; the AutoMap inside isn't. */
 		SetStretchBltMode(dc, HALFTONE);
 		SetBrushOrgEx(dc, 0, 0, NULL);
-		SetRect(&side, frame.left, frame.top, frame.right, y);
+		SetRect(&side, 0, 0, width, border);
 		draw_frame_strip(dc, &frame_horizontal, &side, TRUE);
-		SetRect(&side, frame.left, y + height, frame.right, frame.bottom);
+		SetRect(&side, 0, height - border, width, height);
 		draw_frame_strip(dc, &frame_horizontal, &side, TRUE);
-		SetRect(&side, frame.left, y, x, y + height);
+		SetRect(&side, 0, border, border, height - border);
 		draw_frame_strip(dc, &frame_vertical, &side, FALSE);
-		SetRect(&side, x + width, y, frame.right, y + height);
+		SetRect(&side, width - border, border, width, height - border);
 		draw_frame_strip(dc, &frame_vertical, &side, FALSE);
 	} else {
 		FillRect(dc, &frame, GetStockObject(BLACK_BRUSH));
 	}
 	SetStretchBltMode(dc, COLORONCOLOR);
-	StretchBlt(dc, x, y, width, height, automap.dc, 0, 0, automap.width, automap.height, SRCCOPY);
+	StretchBlt(dc, border, border, width - 2 * border, height - 2 * border,
+		automap.dc, 0, 0, automap.width, automap.height, SRCCOPY);
+}
+
+/* Sizes the map window to a whole-number scale of the AutoMap and centres it on the view. */
+static void place_map_window(void)
+{
+	const RECT *area = &main_surface.area;
+	int area_width = area->right - area->left, area_height = area->bottom - area->top;
+	int border = max(scaled(FRAME_THICKNESS), 1);
+	int factor, width, height;
+	POINT origin;
+
+	if (!map_window || !automap.bitmap)
+		return;
+	/* A whole number of real pixels for each AutoMap pixel keeps its tiles sharp. */
+	factor = min((area_width * AUTOMAP_SHARE / 10 - 2 * border) / automap.width,
+		(area_height * AUTOMAP_SHARE / 10 - 2 * border) / automap.height);
+	factor = max(factor, 1);
+	width = automap.width * factor + 2 * border;
+	height = automap.height * factor + 2 * border;
+	origin.x = area->left + (area_width - width) / 2;
+	origin.y = area->top + (area_height - height) / 2;
+	ClientToScreen(main_surface.window, &origin);
+	SetWindowPos(map_window, NULL, origin.x, origin.y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+static void show_automap(BOOL show);
+
+static LRESULT CALLBACK map_window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
+{
+	switch (message) {
+	case WM_PAINT: {
+		PAINTSTRUCT paint;
+		HDC dc = BeginPaint(window, &paint), buffer = CreateCompatibleDC(dc);
+		RECT client;
+		HBITMAP bitmap;
+		HGDIOBJ previous;
+
+		/* Drawn off screen first and copied in one go, so the map doesn't flicker. */
+		GetClientRect(window, &client);
+		bitmap = CreateCompatibleBitmap(dc, client.right, client.bottom);
+		previous = SelectObject(buffer, bitmap);
+		draw_map_window(buffer, client.right, client.bottom);
+		BitBlt(dc, 0, 0, client.right, client.bottom, buffer, 0, 0, SRCCOPY);
+		SelectObject(buffer, previous);
+		DeleteObject(bitmap);
+		DeleteDC(buffer);
+		EndPaint(window, &paint);
+		return 0;
+	}
+	case WM_ERASEBKGND:
+		return TRUE;
+	case WM_MOUSEACTIVATE:
+		return MA_NOACTIVATE;
+	case WM_SETCURSOR:
+		if (game_cursor) {
+			show_game_cursor();
+			return TRUE;
+		}
+		break;
+	case WM_LBUTTONDOWN:
+	case WM_RBUTTONDOWN:
+		/* The button-up then reaches the main window, which keeps it from the game. */
+		automap.swallow_button_up = TRUE;
+		show_automap(FALSE);
+		return 0;
+	default:
+		break;
+	}
+	return DefWindowProcA(window, message, wparam, lparam);
+}
+
+static BOOL create_map_window(void)
+{
+	WNDCLASSA window_class = {0};
+
+	if (map_window)
+		return TRUE;
+	window_class.lpfnWndProc = map_window_proc;
+	window_class.hInstance = module_instance;
+	window_class.lpszClassName = MAP_WINDOW_CLASS;
+	RegisterClassA(&window_class);
+	map_window = CreateWindowExA(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, MAP_WINDOW_CLASS, NULL, WS_POPUP,
+		0, 0, 0, 0, main_surface.window, NULL, module_instance, NULL);
+	return map_window != NULL;
 }
 
 static void show_automap(BOOL show)
 {
-	if (show && !render_automap())
-		return;
-	automap.shown = show;
-	present(&main_surface, NULL);
+	if (show) {
+		if (!create_map_window() || !render_automap())
+			return;
+		automap.shown = TRUE;
+		place_map_window();
+		ShowWindow(map_window, SW_SHOWNOACTIVATE);
+		InvalidateRect(map_window, NULL, FALSE);
+	} else {
+		automap.shown = FALSE;
+		if (map_window)
+			ShowWindow(map_window, SW_HIDE);
+	}
 }
 
 /* After the game has handled a key or a timer while the map is shown: redraws the map if the game moved on. */
@@ -901,8 +985,11 @@ static void refresh_automap(BOOL always)
 	}
 	if (!always && *(volatile LONG *)PARTY_AGE == automap.age)
 		return;
-	if (render_automap())
-		present(&main_surface, NULL);
+	if (render_automap()) {
+		/* Outdoors and in town the AutoMap has different sizes. */
+		place_map_window();
+		InvalidateRect(map_window, NULL, FALSE);
+	}
 }
 
 static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
@@ -979,8 +1066,12 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
 			set_view(LOWORD(lparam), HIWORD(lparam));
 			place_children(surface);
 			place_dialogs();
+			if (automap.shown)
+				place_map_window();
 		} else if (message == WM_MOVE) {
 			place_dialogs();
+			if (automap.shown)
+				place_map_window();
 		} else if (message == WM_SIZING) {
 			keep_aspect(wparam, (RECT *)lparam);
 			return TRUE;
@@ -1468,7 +1559,7 @@ HRESULT WINAPI DirectDrawCreate(GUID *guid, void **ddraw, IUnknown *outer)
 
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
 {
-	(void)instance;
+	module_instance = instance;
 	(void)reserved;
 	if (reason == DLL_PROCESS_ATTACH) {
 		/* Without this, Windows gives the game a smaller desktop and stretches its windows with smoothing. */
