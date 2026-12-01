@@ -460,8 +460,12 @@ int begin_game_call(struct action *action, void (*run)(void))
 		fail(action, "an earlier action is still waiting for its dialog to close");
 		return 0;
 	}
+	if (top_dialog() >= 0) {
+		fail(action, "a dialog is open (see dialog in the state); answer it with choose first");
+		return 0;
+	}
 	if (!at_main_loop()) {
-		fail(action, "the game is in a dialog or a wait loop; answer or close it first");
+		fail(action, "the game is in a wait loop; try again, or press escape");
 		return 0;
 	}
 	memset(&game_call, 0, sizeof(game_call));
