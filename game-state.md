@@ -61,7 +61,7 @@ The save file stores these records as they are.
 |---|---|
 | `+0x000` | i16 status: 0 absent, 1 alive, 2 dead, 3 dust, 4 stone |
 | `+0x002` | name, `char[20]` |
-| `+0x016`, `+0x07A` | effective and trained skills, `i16[50]` |
+| `+0x016`, `+0x07A` | effective and trained skills, `i16[50]`; the effective levels add bonuses, such as Intelligence's to Arcane Lore and Dexterity's to Tool Use |
 | `+0x0DE`, `+0x0E0` | maximum and current HP |
 | `+0x0E2`, `+0x0E4` | maximum and current SP |
 | `+0x0E8`, `+0x0EC`, `+0x0F0` | experience (i32), skill points, level |
@@ -110,7 +110,9 @@ Moving from tile A to its neighbour B in direction d is blocked when A's mask ha
 `0x44F940(x | y << 8)` tells whether the party can see a tile.
 
 Terrain records are 80 bytes at `0xC751AE`; ids 240 to 255 in town come from `0xC8A7FA`.
-+48 to +51 block the north, west, south and east sides, +52 to +55 block sight on them, +58 means the terrain covers the floor, and +74 is the special property: 11 container, 12 sign, 13 closed door, 15 and 16 locked doors, 17 switch or open door, 19 to 30 slopes and stairs, 34 bridge.
++48 to +51 block the north, west, south and east sides, +52 to +55 block sight on them, +58 means the terrain covers the floor, and +74 is the special property: 11 container, 12 sign, 13 closed door, 15 and 16 locked doors, 17 switch or open door, 19 to 30 slopes and stairs, 32 table, counter, bed or altar, 34 bridge.
+A door in a wall ("Wall w. Door", one terrain per side) blocks only the side it sits on, and the movement mask includes that side; an open one blocks nothing and marks its side with 2 in the sight bytes.
+The game's sight test stops at a solid wall tile, so such tiles never get the seen flag, although the game draws them.
 Floor records are 22 bytes at `0xC7A1AE`; +2 = 1 means the floor can't be walked on (water, darkness, pits).
 
 ### Outdoors
@@ -142,7 +144,7 @@ The keys `1` to `8` choose an option and Escape ends the conversation.
 The node handler `0x419070` draws the two texts and the options through `0x464E30`, which only passes them on to `0x464E60(text 1, text 2, options, 0, 0)`.
 A text built in code, such as gold handed out or a refusal, has the id −1 and lives only in the handler's stack, so the agent replaces `0x464E30` with a jump to a copy of its own.
 
-Look, talk, missiles and spells list their targets as 50 x, y pairs at `0xC67DE4`, and put the letter `a` + i on entry i of the first 26.
+Look, talk, missiles and spells list their targets as 50 x, y pairs at `0xC67DE4` (window positions outdoors), and put the letter `a` + i on entry i of the first 26.
 A letter key clicks the target's tile through the click handler `0x491680(x, y, 0, -1, 0, 0)`: `0x431640` gives the tile's rectangle in the view, and the click lands at its left + 0x17, top + 0x18.
 A click in these modes only counts inside the tile of an entry (`0x492420`), so open ground and water can't be looked at, and the entries after the 26th can only be clicked.
 In town, a click in a corner of the view scrolls it instead (`0x4973F0`).

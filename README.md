@@ -69,7 +69,7 @@ Every action waits until the game is ready for input again and returns the mode,
 
 | Tool | What it does |
 |---|---|
-| `state` | Mode, screen, area, date, gold, the party (HP, SP, conditions, equipment, pack; with `skills`, also skills, spells and abilities), visible creatures with their attitude, items on the ground, the map, and whatever the game is asking: a dialog, conversation, shop, targets, or the spell, ability or potion list with the keys that choose from it. |
+| `state` | Mode, screen, area, date, gold, the party (HP, SP, conditions, equipment, pack; with `skills`, also skills with their bonuses and as trained, spells and abilities), visible creatures with their attitude, items on the ground, the map, and whatever the game is asking: a dialog, conversation, shop, targets, or the spell, ability or potion list with the keys that choose from it. |
 | `move` | Walks one or more steps in a compass direction. Stops when blocked, when a door opens, when the mode or the combat turn changes, when a dialog or screen opens, or when a message appears. |
 | `talk`, `choose` | Starts a conversation with a creature; answers conversation options and dialog buttons by number or by part of their text, and fills in a dialog's text box. |
 | `look` | Looks at a creature or a space the game offers as a target, which also searches containers and reads signs next to the party. The game doesn't look at open ground or water. |
@@ -97,6 +97,8 @@ The state's map has north at the top, one character per tile, and a row label wi
 The map stops at the edges of the town.
 Avernum 3 puts walls, doors and fences on the sides of tiles, and draws the near ones cut away; between two tiles the map shows `|` or `-` where movement between them is blocked.
 A change of height that can't be walked, such as a ledge or the edge of a raised floor, shows as `:` or `=` between the tiles.
+A door in a wall shows as `D`, `L` or `d` on that edge, and `features` gives the tile it belongs to and its side.
+Walls bordering explored ground show even when what lies beyond them is unexplored.
 A `legend` lists the characters used, and `features` names the doors, signs, containers, boats and horses in view.
 The state says `in_boat` or `on_horseback` while the party is using one.
 Tiles the party hasn't explored are blank, and creatures appear only while the party can see them.
