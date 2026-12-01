@@ -359,6 +359,45 @@ static void write_creature(struct json_writer *out, int index)
 	json_object_end(out);
 }
 
+/* The game's tests for what the get items window offers (0x444FE0). Locations are x | y << 8. */
+#define hostiles_in_view GAME_FUNCTION(0x454650, uint8_t, void)
+#define tiles_adjacent GAME_FUNCTION(0x44F650, uint8_t, uint32_t, uint32_t)
+#define tile_distance GAME_FUNCTION(0x44F550, int16_t, uint32_t, uint32_t)
+/* Line of sight; with walk set, every step must also be passable and level, as for a missile. */
+#define clear_path GAME_FUNCTION(0x44FCC0, uint8_t, uint32_t, uint32_t, int, int)
+#define tile_special GAME_FUNCTION(0x44F260, int16_t, uint32_t)
+/* Tables, counters, beds, altars and the like, which items lie on. */
+#define SPECIAL_TABLE 32
+#define GET_ITEMS_RANGE 5
+#define GET_ITEMS_PCS 6
+
+/* Whether get items would offer an item at this position: next to a party member, or within 5 tiles while no hostile is in view, along a clear path. */
+static int item_in_reach(int x, int y)
+{
+	uint32_t to = (uint32_t)x | (uint32_t)y << 8;
+	uint8_t *mask = (uint8_t *)(uintptr_t)(TOWN_MOVEMENT + (uint32_t)x * TOWN_SIZE + (uint32_t)y);
+	uint8_t saved = *mask;
+	int any_range = !hostiles_in_view(), pc, reach = 0;
+
+	/* The game clears a table's movement mask for the test, as items lie on tables. */
+	if (tile_special(to) == SPECIAL_TABLE)
+		*mask = 0;
+	for (pc = 0; pc < GET_ITEMS_PCS && !reach; pc++) {
+		const uint8_t *record = creature(pc);
+		uint32_t from = (uint32_t)record[CREATURE_POSITION] | (uint32_t)record[CREATURE_POSITION + 1] << 8;
+
+		if (field16(record, CREATURE_STATUS) != 1)
+			continue;
+		/* In outdoor combat the game drops the range limit. */
+		if (!tiles_adjacent(from, to) && !(any_range && (tile_distance(from, to) <= GET_ITEMS_RANGE ||
+			(GAME_I16(MODE) == MODE_COMBAT && !GAME_I16(COMBAT_IN_TOWN)))))
+			continue;
+		reach = clear_path(from, to, 1, 1) == 1;
+	}
+	*mask = saved;
+	return reach;
+}
+
 static void write_ground_items(struct json_writer *out, int center_x, int center_y, int radius)
 {
 	int i;
@@ -377,6 +416,10 @@ static void write_ground_items(struct json_writer *out, int center_x, int center
 		json_key(out, "position");
 		write_position(out, item.x, item.y);
 		write_item_members(out, &item);
+		if (!item_in_reach(item.x, item.y)) {
+			json_key(out, "in_reach");
+			json_write_bool(out, 0);
+		}
 		json_object_end(out);
 	}
 	json_array_end(out);
