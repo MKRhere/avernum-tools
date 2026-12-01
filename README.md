@@ -67,7 +67,7 @@ Every action waits until the game is ready for input again and returns the mode,
 | `talk`, `choose` | Starts a conversation with a creature; answers conversation options and dialog buttons by number or by part of their text. |
 | `look` | Looks at a creature or a tile, which also searches containers and reads signs next to the party. |
 | `get_items` | Picks up items in reach, all of them or by name, leaving others' property alone unless asked. |
-| `cast`, `fire` | Casts a mage or priest spell on creatures or a party member; fires a missile in combat. |
+| `attack`, `fire`, `cast` | Attacks a creature next to the acting party member, fires a missile, or casts a mage or priest spell on creatures or a party member. In combat each returns once it is a party member's turn again, with what the monsters did in between. |
 | `equip`, `unequip`, `give`, `drop`, `use_item` | Inventory actions, through the game's own item routines. |
 | `select`, `switch_places`, `train` | Party actions. |
 | `buy`, `sell`, `identify`, `leave_shop` | Shop actions. |
@@ -93,6 +93,8 @@ Tiles the party hasn't explored are blank, and creatures appear only while the p
 
 `train` calls the game's training routines the way the Character Info screen's buttons do, but hasn't been run against the game yet.
 Save before using it the first time.
+
+In combat, a missile that actually flies (the party had no ammunition), `use_item`, `give`, and party members dying or fleeing haven't been seen yet.
 
 ### How it works
 
