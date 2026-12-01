@@ -502,6 +502,74 @@ static void keep_aspect(WPARAM edge, RECT *rect)
 		rect->bottom = rect->top + height + frame.cy;
 }
 
+/*
+ * The mouse wheel. The game's window procedure has no case for WM_MOUSEWHEEL.
+ * Its lists (the message log, the inventory, the shop and the character info
+ * lists) scroll with child scrollbars that send it WM_VSCROLL, so the wheel
+ * sends the same for the list under the pointer.
+ */
+static HWND wheel_scrollbar;
+/* Wheel movement in 1/WHEEL_DELTA lines that hasn't made a whole line yet. */
+static int wheel_rest;
+
+/* The visible scrollbar of the list under a point in game coordinates: the nearest one at or right of the point whose height spans it. */
+static HWND scrollbar_at(const struct surface *surface, POINT point)
+{
+	HWND best = NULL;
+	int best_distance = 0, i;
+	char name[16];
+
+	for (i = 0; i < child_count; i++) {
+		const RECT *rect = &children[i].rect;
+		int distance = max(rect->left - point.x, 0);
+
+		if (children[i].parent != surface || point.y < rect->top || point.y >= rect->bottom || point.x >= rect->right)
+			continue;
+		if (!IsWindowVisible(children[i].window) || !GetClassNameA(children[i].window, name, sizeof(name)) ||
+			lstrcmpiA(name, "ScrollBar") != 0)
+			continue;
+		if (!best || distance < best_distance) {
+			best = children[i].window;
+			best_distance = distance;
+		}
+	}
+	return best;
+}
+
+/* Returns FALSE if no list is under the pointer. */
+static BOOL scroll_wheel(struct surface *surface, WPARAM wparam, LPARAM lparam)
+{
+	POINT point = {(short)LOWORD(lparam), (short)HIWORD(lparam)};
+	int delta = GET_WHEEL_DELTA_WPARAM(wparam), count;
+	UINT lines = 3, up = SB_LINEUP, down = SB_LINEDOWN;
+	HWND scrollbar;
+
+	ScreenToClient(surface->window, &point);
+	to_game(surface, &point);
+	scrollbar = scrollbar_at(surface, point);
+	if (!scrollbar)
+		return FALSE;
+	if (scrollbar != wheel_scrollbar) {
+		wheel_scrollbar = scrollbar;
+		wheel_rest = 0;
+	}
+	SystemParametersInfoA(SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
+	if (lines == WHEEL_PAGESCROLL) {
+		lines = 1;
+		up = SB_PAGEUP;
+		down = SB_PAGEDOWN;
+	}
+	wheel_rest += delta * (int)lines;
+	count = wheel_rest / WHEEL_DELTA;
+	wheel_rest -= count * WHEEL_DELTA;
+	/* A positive delta is the wheel turned away from the user, which scrolls up. */
+	for (; count > 0; count--)
+		SendMessageA(surface->window, WM_VSCROLL, up, (LPARAM)scrollbar);
+	for (; count < 0; count++)
+		SendMessageA(surface->window, WM_VSCROLL, down, (LPARAM)scrollbar);
+	return TRUE;
+}
+
 static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
 	struct surface *surface = surface_of_window(window);
@@ -519,6 +587,8 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
 			set_fullscreen(!fullscreen);
 		return 0;
 	}
+	if (message == WM_MOUSEWHEEL && scroll_wheel(surface, wparam, lparam))
+		return 0;
 	if (message >= WM_MOUSEFIRST && message <= WM_MBUTTONDBLCLK) {
 		POINT point = {(short)LOWORD(lparam), (short)HIWORD(lparam)};
 
