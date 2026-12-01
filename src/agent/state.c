@@ -557,6 +557,58 @@ static void write_transport(struct json_writer *out)
 	}
 }
 
+/*
+ * The current quests as the character info screen lists them (0x45FA90,
+ * 0x4611C0): the quests marked current, then a "Work For Hire" line for each
+ * open job. Writes them when out is set, and returns how many there are.
+ */
+static int quests(struct json_writer *out)
+{
+	char text[256];
+	int i, count = 0;
+
+	for (i = 1; i < QUEST_COUNT; i++) {
+		if (GAME_BYTE(QUESTS + i) != 1)
+			continue;
+		count++;
+		if (out && game_string(QUEST_NAMES + i, text, sizeof(text)))
+			json_write_string(out, text);
+	}
+	for (i = 0; i < JOB_COUNT; i++) {
+		if (GAME_I16(JOBS + i * JOB_SIZE) <= 0)
+			continue;
+		count++;
+		if (out)
+			json_write_string(out, "Work For Hire");
+	}
+	return count;
+}
+
+void write_quests(struct json_writer *out)
+{
+	int mode = GAME_I16(MODE);
+
+	json_key(out, "quests");
+	json_array_begin(out);
+	if (mode == MODE_OUTDOORS || mode == MODE_TOWN || mode == MODE_COMBAT)
+		quests(out);
+	json_array_end(out);
+}
+
+/* The reputation's word, as the character info screen shows it, and how many quests the quests tool lists. */
+static void write_reputation_and_quest_count(struct json_writer *out)
+{
+	char text[256];
+	int reputation = GAME_I16(REPUTATION);
+
+	if (reputation >= 0 && game_string(REPUTATION_NAMES + reputation / 6, text, sizeof(text))) {
+		json_key(out, "reputation_name");
+		json_write_string(out, text);
+	}
+	json_key(out, "quest_count");
+	json_write_int(out, quests(NULL));
+}
+
 void write_summary(struct json_writer *out)
 {
 	int mode = GAME_I16(MODE), screen = GAME_I16(SCREEN);
@@ -669,6 +721,8 @@ void write_state(struct json_writer *out, const struct json *request)
 	json_write_int(out, GAME_I16(GOLD));
 	json_key(out, "reputation");
 	json_write_int(out, GAME_I16(REPUTATION));
+	if (playing)
+		write_reputation_and_quest_count(out);
 	if (mode == MODE_COMBAT) {
 		int slot;
 

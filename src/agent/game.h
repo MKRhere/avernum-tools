@@ -79,6 +79,16 @@
 #define GOLD 0xC5CA98u
 /* i16: 0..100. */
 #define REPUTATION 0xC5CA9Cu
+/* u8[100]: 1 for a current quest; its text is string resource QUEST_NAMES + its number. */
+#define QUESTS 0xC65F8Cu
+#define QUEST_COUNT 100
+#define QUEST_NAMES 600
+/* 4 jobs taken under Work For Hire, 12 bytes apart; the i16 is above 0 while one is open. */
+#define JOBS 0xC64CD6u
+#define JOB_COUNT 4
+#define JOB_SIZE 12
+/* String resources: the word for the reputation, at REPUTATION_NAMES + reputation / 6. */
+#define REPUTATION_NAMES 1600
 /* i16: the inventory page: 0 normal, 2 identify, 3..5 sell. */
 #define INVENTORY_PAGE 0xC6C352u
 /* i16: the fee of the identification service. */

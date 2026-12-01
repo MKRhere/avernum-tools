@@ -30,7 +30,8 @@ struct tool {
 static const struct tool tools[] = {
 	{
 		"state", "state",
-		"Returns the game state as JSON: mode (outdoors, town, combat), screen, area, date, gold, the party "
+		"Returns the game state as JSON: mode (outdoors, town, combat), screen, area, date, gold, reputation, "
+		"the number of current quests (the quests tool lists them), the party "
 		"(HP, SP, conditions, equipped items and pack), the creatures the party can see with their attitude, "
 		"items on the ground, a map, the open dialog, conversation, shop or targets, and the latest log lines. "
 		"Positions are [x, y]: x grows to the east and y to the south, so north is y - 1; outdoors they are "
@@ -42,6 +43,11 @@ static const struct tool tools[] = {
 		"\"description\":\"How many tiles around the party the map and lists cover. Default 7.\"},"
 		"\"skills\":{\"type\":\"boolean\",\"description\":\"Also list each party member's skills and spells.\"},"
 		"\"log_lines\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":69,\"description\":\"Default 12.\"}}}",
+	},
+	{
+		"quests", "quests",
+		"Lists the party's current quests, as the character info screen shows them under Current Quests.",
+		NO_ARGUMENTS,
 	},
 	{
 		"move", "move",

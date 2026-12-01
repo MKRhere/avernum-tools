@@ -64,6 +64,12 @@ static enum step_result state_step(struct action *action)
 	return STEP_DONE;
 }
 
+static enum step_result quests_step(struct action *action)
+{
+	write_quests(action->out);
+	return STEP_DONE;
+}
+
 /* keys */
 
 static const struct {
@@ -517,6 +523,10 @@ int action_begin(struct action *action)
 	}
 	if (strcmp(op, "state") == 0) {
 		action->step = state_step;
+		return 1;
+	}
+	if (strcmp(op, "quests") == 0) {
+		action->step = quests_step;
 		return 1;
 	}
 	if (strcmp(op, "wait") == 0) {

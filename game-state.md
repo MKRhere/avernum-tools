@@ -77,6 +77,9 @@ The save file stores these records as they are.
 The party's leader is the first living party member.
 `0xC6C476` is the centre of the view and lags behind when members switch places.
 Gold is the i16 at `0xC5CA98`, reputation the i16 at `0xC5CA9C`.
+The word the info screen gives the reputation is string resource 1600 + reputation / 6 ("Neutral" for 18 to 23).
+Quest i (1 to 99) is current while the byte at `0xC65F8C + i` is 1, and its text is string resource 600 + i; jobs taken under Work For Hire are 4 records of 12 bytes from `0xC64CD6`, open while the first i16 is above 0.
+The info screen builds its lists in `0x45FA90`.
 
 ## 4. Items
 
