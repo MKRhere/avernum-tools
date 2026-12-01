@@ -178,6 +178,8 @@ const char *skill_name(int skill);
 int skill_number(const char *name);
 void write_state(struct json_writer *out, const struct json *request);
 void write_quests(struct json_writer *out);
+/* automap: the game's AutoMap as pixels, drawn without showing it. */
+int automap_begin(struct action *action);
 void write_summary(struct json_writer *out);
 const char *mode_name(int mode);
 /* The message log line the game writes next. */

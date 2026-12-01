@@ -84,6 +84,7 @@ Every action waits until the game is ready for input again and returns the mode,
 | `wait` | Waits until the game is ready for input. |
 | `save`, `load` | Saves to the current file or a new one; loads a file. |
 | `screenshot` | A picture of the game window and its dialogs, for context. |
+| `automap` | The game's AutoMap as a picture, drawn by the game itself without showing it on screen. |
 | `launch` | Starts the game if it isn't running. |
 | `reload_agent` | Loads a new build of the agent into the running game. |
 
@@ -100,6 +101,7 @@ Avernum 3 puts walls, doors and fences on the sides of tiles, and draws the near
 A change of height that can't be walked, such as a ledge or the edge of a raised floor, shows as `:` or `=` between the tiles.
 A door in a wall shows as `D`, `L` or `d` on that edge, and `features` gives the tile it belongs to and its side.
 Walls bordering explored ground show even when what lies beyond them is unexplored.
+Roads show as `r`, and water shows as `~` only where nothing solid stands in it.
 A `legend` lists the characters used, and `features` names the doors, signs, containers, boats and horses in view.
 The state says `in_boat` or `on_horseback` while the party is using one.
 Tiles the party hasn't explored are blank, and creatures appear only while the party can see them.
@@ -118,6 +120,9 @@ The agent runs requests at that point and hands the game queued keys one message
 The agent also replaces one function in the game's code, the wrapper that passes a conversation's text to the drawing code.
 The game builds some answers in code and keeps them nowhere else, so the agent copies them on the way.
 Unloading the agent puts the original code back.
+
+For `automap`, the agent has the game redraw its AutoMap once into bitmaps of the agent's own, by pointing the game's panel surface and window DC at them for the length of the call.
+It then puts back everything the drawing touches, so the screen and the game's own AutoMap stay as they were.
 
 ## 5. Findings
 

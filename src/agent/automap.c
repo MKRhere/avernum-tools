@@ -1,0 +1,216 @@
+/*
+ * The AutoMap as the game draws it, without showing it.
+ *
+ * The game draws its AutoMap only while the inventory panel shows it. For one
+ * full redraw the agent points the panel's surface and the window's DC at
+ * bitmaps of its own and marks the AutoMap as shown, then puts all of it back.
+ * The game's surface, its window and its record of the tiles it has drawn stay
+ * as they were, and nothing on screen changes.
+ */
+#include <stdlib.h>
+#include <string.h>
+
+#include "agent.h"
+#include "game.h"
+
+/* Screen pixels the AutoMap's copy to the window doesn't reach keep this colour. */
+#define UNDRAWN 0x00FE01FDu
+
+static struct {
+	int done;
+	char error[160];
+	int width, height;
+	/* Rows of 3-byte BGR pixels, top row first. */
+	unsigned char *pixels;
+} result;
+
+/*
+ * The agent's bitmaps, kept between calls: the game's blit leaves bitmaps
+ * selected in its own DCs, so they can't be deleted safely.
+ */
+static struct {
+	HBITMAP bitmap;
+	uint32_t *bits;
+	int width, height;
+} panel, screen;
+
+/* Room beyond SURFACE_SIZE, left zero, in case the game reads further into a surface. */
+static uint8_t surface[4 * SURFACE_SIZE];
+
+static int make_bitmap(int width, int height, HBITMAP *bitmap, uint32_t **bits, int *have_width, int *have_height)
+{
+	BITMAPINFO info;
+
+	if (*bitmap && *have_width == width && *have_height == height)
+		return 1;
+	memset(&info, 0, sizeof(info));
+	info.bmiHeader.biSize = sizeof(info.bmiHeader);
+	info.bmiHeader.biWidth = width;
+	info.bmiHeader.biHeight = -height;
+	info.bmiHeader.biPlanes = 1;
+	info.bmiHeader.biBitCount = 32;
+	info.bmiHeader.biCompression = BI_RGB;
+	*bitmap = CreateDIBSection(NULL, &info, DIB_RGB_COLORS, (void **)bits, NULL, 0);
+	*have_width = width;
+	*have_height = height;
+	return *bitmap != NULL;
+}
+
+static void failed(const char *message)
+{
+	lstrcpynA(result.error, message, sizeof(result.error));
+}
+
+/* Copies the part of the screen bitmap that the AutoMap drew into result. */
+static void crop(void)
+{
+	int left = SCREEN_WIDTH, top = SCREEN_HEIGHT, right = -1, bottom = -1, x, y;
+
+	for (y = 0; y < SCREEN_HEIGHT; y++) {
+		for (x = 0; x < SCREEN_WIDTH; x++) {
+			if ((screen.bits[y * SCREEN_WIDTH + x] & 0xFFFFFF) == UNDRAWN)
+				continue;
+			if (x < left)
+				left = x;
+			if (x > right)
+				right = x;
+			if (y < top)
+				top = y;
+			if (y > bottom)
+				bottom = y;
+		}
+	}
+	if (right < 0) {
+		failed("the game drew no AutoMap");
+		return;
+	}
+	result.width = right - left + 1;
+	result.height = bottom - top + 1;
+	result.pixels = malloc((size_t)result.width * result.height * 3);
+	if (!result.pixels) {
+		failed("out of memory");
+		return;
+	}
+	for (y = 0; y < result.height; y++) {
+		for (x = 0; x < result.width; x++) {
+			uint32_t pixel = screen.bits[(top + y) * SCREEN_WIDTH + left + x];
+			unsigned char *out = result.pixels + ((size_t)y * result.width + x) * 3;
+
+			out[0] = (unsigned char)pixel;
+			out[1] = (unsigned char)(pixel >> 8);
+			out[2] = (unsigned char)(pixel >> 16);
+		}
+	}
+}
+
+static void run_automap(void *unused)
+{
+	uint8_t *game_surface = (uint8_t *)(uintptr_t)GAME_U32(PANEL_SURFACE);
+	uint8_t drawn[AUTOMAP_DRAWN_SIZE], flags[2], redraw;
+	uint32_t window_dc;
+	int16_t shown;
+	BITMAP info;
+	HDC screen_dc;
+	HGDIOBJ previous;
+	int i;
+
+	(void)unused;
+	result.done = 1;
+	if (!at_main_loop()) {
+		failed("the game isn't in its main loop; close the open dialog first");
+		return;
+	}
+	if (!game_surface || IsBadReadPtr(game_surface, SURFACE_SIZE) ||
+		!GetObjectA(*(HBITMAP *)(game_surface + SURFACE_BITMAP), sizeof(info), &info)) {
+		failed("the game's panel surface isn't there");
+		return;
+	}
+	if (!make_bitmap(info.bmWidth, info.bmHeight, &panel.bitmap, &panel.bits, &panel.width, &panel.height) ||
+		!make_bitmap(SCREEN_WIDTH, SCREEN_HEIGHT, &screen.bitmap, &screen.bits, &screen.width, &screen.height)) {
+		failed("can't create the bitmaps");
+		return;
+	}
+	/* A surface like the game's, drawing into the agent's bitmap; the AutoMap goes over the panel's own graphics. */
+	memcpy(surface, game_surface, SURFACE_SIZE);
+	memcpy(surface + SURFACE_BITMAP, &panel.bitmap, sizeof(panel.bitmap));
+	blit(game_surface, 0, 0, info.bmWidth, info.bmHeight, surface, 0, 0, info.bmWidth, info.bmHeight, 0, 0);
+	for (i = 0; i < SCREEN_WIDTH * SCREEN_HEIGHT; i++)
+		screen.bits[i] = UNDRAWN;
+	GdiFlush();
+	screen_dc = CreateCompatibleDC(NULL);
+	previous = SelectObject(screen_dc, screen.bitmap);
+
+	memcpy(drawn, (const void *)(uintptr_t)AUTOMAP_DRAWN, sizeof(drawn));
+	memcpy(flags, (const void *)(uintptr_t)AUTOMAP_FLAGS, sizeof(flags));
+	redraw = GAME_BYTE(AUTOMAP_REDRAW);
+	shown = GAME_I16(AUTOMAP_SHOWN);
+	window_dc = GAME_U32(WINDOW_DC);
+
+	GAME_U32(PANEL_SURFACE) = (uint32_t)(uintptr_t)surface;
+	GAME_U32(WINDOW_DC) = (uint32_t)(uintptr_t)screen_dc;
+	GAME_I16(AUTOMAP_SHOWN) = 1;
+	draw_automap(AUTOMAP_FULL_REDRAW);
+
+	GAME_U32(PANEL_SURFACE) = (uint32_t)(uintptr_t)game_surface;
+	GAME_U32(WINDOW_DC) = window_dc;
+	GAME_I16(AUTOMAP_SHOWN) = shown;
+	GAME_BYTE(AUTOMAP_REDRAW) = redraw;
+	memcpy((void *)(uintptr_t)AUTOMAP_FLAGS, flags, sizeof(flags));
+	memcpy((void *)(uintptr_t)AUTOMAP_DRAWN, drawn, sizeof(drawn));
+
+	GdiFlush();
+	SelectObject(screen_dc, previous);
+	DeleteDC(screen_dc);
+	crop();
+}
+
+static enum step_result automap_step(struct action *action)
+{
+	if (action->stage++ == 0) {
+		input_call(run_automap, NULL);
+		return STEP_WAIT;
+	}
+	if (!result.done) {
+		fail(action, "the game didn't draw the AutoMap");
+	} else if (result.error[0]) {
+		fail(action, result.error);
+	} else {
+		struct buffer encoded = {0};
+
+		json_key(action->out, "width");
+		json_write_int(action->out, result.width);
+		json_key(action->out, "height");
+		json_write_int(action->out, result.height);
+		buffer_puts(&encoded, "\"");
+		buffer_base64(&encoded, result.pixels, (size_t)result.width * result.height * 3);
+		buffer_puts(&encoded, "\"");
+		json_key(action->out, "pixels");
+		json_write_raw(action->out, encoded.data);
+		buffer_free(&encoded);
+		write_summary(action->out);
+	}
+	free(result.pixels);
+	result.pixels = NULL;
+	return STEP_DONE;
+}
+
+int automap_begin(struct action *action)
+{
+	int mode = GAME_I16(MODE);
+
+	if (mode != MODE_OUTDOORS && mode != MODE_TOWN && mode != MODE_COMBAT) {
+		fail(action, "no game is in progress");
+		return 0;
+	}
+	if (top_dialog() >= 0) {
+		fail(action, "a dialog is open; answer it with choose first");
+		return 0;
+	}
+	if (!at_main_loop()) {
+		fail(action, "the game is in a wait loop; try again, or press escape");
+		return 0;
+	}
+	memset(&result, 0, sizeof(result));
+	action->step = automap_step;
+	return 1;
+}

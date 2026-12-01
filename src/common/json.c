@@ -424,6 +424,49 @@ void buffer_free(struct buffer *buffer)
 	buffer->capacity = 0;
 }
 
+static const char base64_digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+void buffer_base64(struct buffer *buffer, const unsigned char *data, size_t length)
+{
+	size_t i;
+
+	for (i = 0; i < length; i += 3) {
+		unsigned value = (unsigned)data[i] << 16;
+		char quad[4];
+
+		if (i + 1 < length)
+			value |= (unsigned)data[i + 1] << 8;
+		if (i + 2 < length)
+			value |= data[i + 2];
+		quad[0] = base64_digits[value >> 18 & 63];
+		quad[1] = base64_digits[value >> 12 & 63];
+		quad[2] = i + 1 < length ? base64_digits[value >> 6 & 63] : '=';
+		quad[3] = i + 2 < length ? base64_digits[value & 63] : '=';
+		buffer_append(buffer, quad, 4);
+	}
+}
+
+size_t base64_decode(const char *text, size_t length, unsigned char *out)
+{
+	size_t i, count = 0;
+	unsigned value = 0;
+	int bits = 0;
+
+	for (i = 0; i < length && text[i] != '='; i++) {
+		const char *digit = memchr(base64_digits, text[i], 64);
+
+		if (!digit)
+			continue;
+		value = value << 6 | (unsigned)(digit - base64_digits);
+		bits += 6;
+		if (bits >= 8) {
+			bits -= 8;
+			out[count++] = (unsigned char)(value >> bits);
+		}
+	}
+	return count;
+}
+
 /* Windows-1252 code points for bytes 0x80 to 0x9F. */
 static const unsigned short windows_1252[32] = {
 	0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,

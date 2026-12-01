@@ -22,6 +22,8 @@
 #define MAIN_LOOP_CALL 0x4088B0u
 
 #define MAIN_WINDOW 0xC5C980u
+/* The main window's DC, which the game draws the screen to. */
+#define WINDOW_DC 0xC5C97Cu
 /* The window procedure of the main window and the dialogs, before any subclassing. */
 #define WINDOW_PROC 0x4089A0u
 
@@ -188,6 +190,10 @@ enum terrain_special {
 	SPECIAL_BRIDGE = 34,
 };
 
+/* The "Road" terrains in the terrain table; 218 to 221, "Hill with Road", are slopes. */
+#define FIRST_ROAD 13
+#define LAST_ROAD 23
+
 /* Names in the scenario data block that ITEM_TYPES points to: creature types and terrains, 20 bytes each. */
 #define CREATURE_TYPE_NAMES 0xABE0
 #define TERRAIN_NAMES 0xBFE0
@@ -259,6 +265,45 @@ enum terrain_special {
 
 /* uint8_t can_see(loc): whether the party can see the tile; fills the game's visibility cache. */
 #define can_see_tile GAME_FUNCTION(0x44F940, uint8_t, uint32_t)
+
+/*
+ * Surfaces: the game's offscreen bitmaps. A surface is a block of at least
+ * SURFACE_SIZE bytes with the value at SURFACE_MAGIC at +4 and its HBITMAP at
+ * SURFACE_BITMAP (checked by 0x4154C0).
+ */
+#define SURFACE_SIZE 0x7C
+#define SURFACE_MAGIC 0x4B5B48u
+#define SURFACE_BITMAP 8
+/*
+ * void blit(source, left, top, right, bottom, destination, left, top, right,
+ * bottom, raster, kind): raster 0 copies; kind 0 means the destination is a
+ * surface, kind 1 that it is the window, drawn through WINDOW_DC.
+ */
+#define blit GAME_FUNCTION(0x437130, void, void *, int, int, int, int, void *, int, int, int, int, int, int)
+
+/*
+ * The AutoMap, which the inventory panel shows instead of the inventory.
+ * draw_automap(mode) draws it 4 pixels per tile into PANEL_SURFACE, copies it to
+ * the window and adds the party's markers; mode 10 redraws it all, other modes
+ * add the tiles not drawn yet. While the panel shows the inventory, mode 10
+ * only sets AUTOMAP_REDRAW.
+ */
+#define draw_automap GAME_FUNCTION(0x49C370, void, int)
+#define AUTOMAP_FULL_REDRAW 10
+/* i16: 1 while the panel shows the AutoMap. */
+#define AUTOMAP_SHOWN 0xC6C310u
+/* Pointer to the panel's surface. */
+#define PANEL_SURFACE 0xC6C230u
+/* u8[512]: bits for the tiles already drawn on the AutoMap. */
+#define AUTOMAP_DRAWN 0xC388F0u
+#define AUTOMAP_DRAWN_SIZE 512
+/* u8: a full redraw waits for the AutoMap to be shown. */
+#define AUTOMAP_REDRAW 0x4CA088u
+/* u8[2], cleared by each redraw. */
+#define AUTOMAP_FLAGS 0x4CA0CCu
+/* The game draws the screen as 800 by 600 pixels. */
+#define SCREEN_WIDTH 800
+#define SCREEN_HEIGHT 600
 
 /*
  * The message log: a ring of 70 lines of 0x48 bytes, each 0x46 bytes of text

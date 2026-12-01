@@ -55,7 +55,8 @@ static const struct {
 	{'x', "damaging ground"},
 	{'*', "items on the ground"},
 	{'~', "water"},
-	{'#', "impassable: solid wall, rock, darkness or pit"},
+	{'#', "impassable: solid wall, rock, boulder, darkness or pit"},
+	{'r', "road"},
 	{'.', "open ground"},
 	{'|', "wall or fence between two tiles"},
 	{'-', "wall or fence between two tiles"},
@@ -111,6 +112,17 @@ static const uint8_t *floor_record(int id)
 static int water_floor(int id)
 {
 	return (id >= 23 && id <= 36) || id == 60 || id == 61;
+}
+
+/* Terrain that blocks all four sides, such as a boulder, is solid even when it stands in water. */
+static int blocks_all_sides(const uint8_t *terrain)
+{
+	return terrain[TERRAIN_BLOCKS] && terrain[TERRAIN_BLOCKS + 1] && terrain[TERRAIN_BLOCKS + 2] && terrain[TERRAIN_BLOCKS + 3];
+}
+
+static int road(const uint8_t *terrain)
+{
+	return terrain >= terrain_record(FIRST_ROAD) && terrain <= terrain_record(LAST_ROAD);
 }
 
 static void terrain_name(int id, char *name, int size)
@@ -446,11 +458,12 @@ static char town_tile(int x, int y)
 	if (town_impassable(x, y)) {
 		int special = read16(terrain, TERRAIN_SPECIAL);
 
-		if (water_floor(GAME_BYTE(TOWN_FLOOR + index)) && !terrain[TERRAIN_COVERS_FLOOR] && special != SPECIAL_BRIDGE)
+		if (water_floor(GAME_BYTE(TOWN_FLOOR + index)) && !terrain[TERRAIN_COVERS_FLOOR] && special != SPECIAL_BRIDGE &&
+			!blocks_all_sides(terrain))
 			return '~';
 		return '#';
 	}
-	return '.';
+	return road(terrain) ? 'r' : '.';
 }
 
 /* Outdoors, in window coordinates. */
@@ -544,11 +557,12 @@ static char outdoor_tile(int x, int y)
 	if (symbol)
 		return symbol;
 	if (outdoor_impassable(x, y)) {
-		if (water_floor(GAME_BYTE(OUTDOOR_FLOOR + x * OUTDOOR_SIZE + y)) && !terrain[TERRAIN_COVERS_FLOOR])
+		if (water_floor(GAME_BYTE(OUTDOOR_FLOOR + x * OUTDOOR_SIZE + y)) && !terrain[TERRAIN_COVERS_FLOOR] &&
+			!blocks_all_sides(terrain))
 			return '~';
 		return '#';
 	}
-	return '.';
+	return road(terrain) ? 'r' : '.';
 }
 
 /* Drawing. */

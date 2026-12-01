@@ -6,6 +6,7 @@
 #define COBJMACROS
 #include <windows.h>
 #include <objidl.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -110,6 +111,38 @@ static int encode_png(HBITMAP bitmap, struct buffer *png, char *error, size_t er
 	IStream_Release(stream);
 	if (!ok)
 		snprintf(error, error_size, "can't encode the image as PNG");
+	return ok;
+}
+
+int pixels_png(int width, int height, const unsigned char *bgr, int scale, struct buffer *png, char *error, size_t error_size)
+{
+	BITMAPINFO info;
+	HBITMAP bitmap;
+	uint32_t *bits;
+	int out_width = width * scale, out_height = height * scale, x, y, ok;
+
+	memset(&info, 0, sizeof(info));
+	info.bmiHeader.biSize = sizeof(info.bmiHeader);
+	info.bmiHeader.biWidth = out_width;
+	info.bmiHeader.biHeight = -out_height;
+	info.bmiHeader.biPlanes = 1;
+	info.bmiHeader.biBitCount = 32;
+	info.bmiHeader.biCompression = BI_RGB;
+	bitmap = CreateDIBSection(NULL, &info, DIB_RGB_COLORS, (void **)&bits, NULL, 0);
+	if (!bitmap) {
+		snprintf(error, error_size, "can't create the bitmap");
+		return 0;
+	}
+	/* Each pixel becomes a scale by scale block, so the tiles stay sharp. */
+	for (y = 0; y < out_height; y++) {
+		for (x = 0; x < out_width; x++) {
+			const unsigned char *pixel = bgr + ((size_t)(y / scale) * width + x / scale) * 3;
+
+			bits[(size_t)y * out_width + x] = (uint32_t)pixel[0] | (uint32_t)pixel[1] << 8 | (uint32_t)pixel[2] << 16;
+		}
+	}
+	ok = encode_png(bitmap, png, error, error_size);
+	DeleteObject(bitmap);
 	return ok;
 }
 

@@ -65,6 +65,9 @@ void buffer_clear(struct buffer *buffer);
 void buffer_free(struct buffer *buffer);
 /* Appends a quoted JSON string. Bytes above 0x7F are read as Windows-1252, which the game uses. */
 void buffer_json_string(struct buffer *buffer, const char *text, size_t length);
+void buffer_base64(struct buffer *buffer, const unsigned char *data, size_t length);
+/* Decodes base64 into out, which needs length * 3 / 4 bytes; returns the number of bytes. */
+size_t base64_decode(const char *text, size_t length, unsigned char *out);
 
 #define JSON_WRITER_DEPTH 32
 

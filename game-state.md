@@ -117,6 +117,8 @@ Terrain records are 80 bytes at `0xC751AE`; ids 240 to 255 in town come from `0x
 A door in a wall ("Wall w. Door", one terrain per side) blocks only the side it sits on, and the movement mask includes that side; an open one blocks nothing and marks its side with 2 in the sight bytes.
 The game's sight test stops at a solid wall tile, so such tiles never get the seen flag, although the game draws them.
 Floor records are 22 bytes at `0xC7A1AE`; +2 = 1 means the floor can't be walked on (water, darkness, pits).
+Terrains 13 to 23 are roads, and 218 to 221 roads on slopes.
+Terrain names are at `[0xC69C88] + 0xBFE0 + id × 20` and floor names at `[0xC69C88] + 0xD3E0 + id × 20`.
 
 ### Outdoors
 
@@ -153,6 +155,18 @@ A click in these modes only counts inside the tile of an entry (`0x492420`), so 
 In town, a click in a corner of the view scrolls it instead (`0x4973F0`).
 
 The message log is a ring of 70 lines of `0x48` bytes at `0xC3EC48`; the game writes the line `[0x4CC638]` next.
+
+### The AutoMap
+
+The inventory panel shows either the inventory or the AutoMap; the i16 at `0xC6C310` is 1 for the AutoMap.
+`0x49C370(mode)` draws the AutoMap, 4 pixels per tile, into the panel's surface `[0xC6C230]`, copies it to the window and adds the party's markers.
+It shows the whole town (offset 6, 38 or 70 pixels for towns of 64, 48 or 32 tiles), or 48 by 48 tiles outdoors.
+Mode 10 redraws it all and clears the 512-byte record of drawn tiles at `0xC388F0`; other modes add the tiles not drawn yet.
+While the panel shows the inventory, mode 10 only sets the byte at `0x4CA088`, which makes the next showing redraw it all.
+It changes no game state: its only writes are that record, the bytes `0x4CA088`, `0x4CA0CC` and `0x4CA0CD`, and six brushes and pens it creates once.
+
+The game's offscreen bitmaps are surfaces: blocks of at least `0x7C` bytes with the value at `0x4B5B48` at +4 and an `HBITMAP` at +8.
+`0x437130(source, rect, destination, rect, raster, kind)` copies between them (rectangles as four ints, raster 0 for a plain copy); with kind 1 the destination is the window, drawn through the DC at `0xC5C97C`.
 
 ## 7. Game functions the agent calls
 

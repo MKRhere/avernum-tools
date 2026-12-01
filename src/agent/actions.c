@@ -529,6 +529,8 @@ int action_begin(struct action *action)
 		action->step = quests_step;
 		return 1;
 	}
+	if (strcmp(op, "automap") == 0)
+		return automap_begin(action);
 	if (strcmp(op, "wait") == 0) {
 		action->step = wait_step;
 		return 1;

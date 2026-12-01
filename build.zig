@@ -42,6 +42,7 @@ pub fn build(b: *std.Build) void {
 			"src/agent/commands.c",
 			"src/agent/ui.c",
 			"src/agent/map.c",
+			"src/agent/automap.c",
 			"src/common/json.c",
 		},
 		.flags = c_flags,

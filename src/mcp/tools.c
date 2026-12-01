@@ -236,6 +236,14 @@ static const struct tool tools[] = {
 		"\"maximum\":3000,\"description\":\"Scales the picture down to this width. Default 800.\"}}}",
 	},
 	{
+		"automap", NULL,
+		"Returns the game's AutoMap as a picture, drawn by the game itself without showing it on screen: the "
+		"explored part of the town, or of the outdoors around the party, 4 pixels per tile before scaling. "
+		"The text part gives the party's position and the area.",
+		"{\"type\":\"object\",\"properties\":{\"scale\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":4,"
+		"\"description\":\"Pixels per AutoMap pixel. Default 2.\"}}}",
+	},
+	{
 		"launch", NULL,
 		"Starts Avernum 3 if it isn't running.",
 		"{\"type\":\"object\",\"properties\":{\"executable\":{\"type\":\"string\","
@@ -327,40 +335,11 @@ static void launch(const struct json *json, int arguments, struct json_writer *o
 		write_result(out, error, 1);
 }
 
-static void append_base64(struct buffer *out, const unsigned char *data, size_t length)
+static void write_image(struct json_writer *out, const struct buffer *png)
 {
-	static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-	size_t i;
+	struct buffer encoded = {0};
 
-	for (i = 0; i < length; i += 3) {
-		unsigned value = (unsigned)data[i] << 16;
-		char quad[4];
-
-		if (i + 1 < length)
-			value |= (unsigned)data[i + 1] << 8;
-		if (i + 2 < length)
-			value |= data[i + 2];
-		quad[0] = digits[value >> 18 & 63];
-		quad[1] = digits[value >> 12 & 63];
-		quad[2] = i + 1 < length ? digits[value >> 6 & 63] : '=';
-		quad[3] = i + 2 < length ? digits[value & 63] : '=';
-		buffer_append(out, quad, 4);
-	}
-}
-
-static void screenshot(const struct json *json, int arguments, struct json_writer *out)
-{
-	struct buffer png = {0}, encoded = {0};
-	char error[256];
-	int max_width = json_int(json, json_get(json, arguments, "max_width"), 800);
-
-	if (!capture_png(max_width, &png, error, sizeof(error))) {
-		write_result(out, error, 1);
-		return;
-	}
-	append_base64(&encoded, (const unsigned char *)png.data, png.length);
-	json_key(out, "content");
-	json_array_begin(out);
+	buffer_base64(&encoded, (const unsigned char *)png->data, png->length);
 	json_object_begin(out);
 	json_key(out, "type");
 	json_write_string(out, "image");
@@ -369,9 +348,93 @@ static void screenshot(const struct json *json, int arguments, struct json_write
 	json_key(out, "mimeType");
 	json_write_string(out, "image/png");
 	json_object_end(out);
+	buffer_free(&encoded);
+}
+
+static void screenshot(const struct json *json, int arguments, struct json_writer *out)
+{
+	struct buffer png = {0};
+	char error[256];
+	int max_width = json_int(json, json_get(json, arguments, "max_width"), 800);
+
+	if (!capture_png(max_width, &png, error, sizeof(error))) {
+		write_result(out, error, 1);
+		return;
+	}
+	json_key(out, "content");
+	json_array_begin(out);
+	write_image(out, &png);
 	json_array_end(out);
 	buffer_free(&png);
-	buffer_free(&encoded);
+}
+
+#define AUTOMAP_TOKENS 512
+
+/* The agent returns the AutoMap's pixels with the party's summary; the picture goes out as PNG, the summary as text. */
+static void automap(const struct json *json, int arguments, struct json_writer *out)
+{
+	static struct json_token tokens[AUTOMAP_TOKENS];
+	struct buffer response = {0}, png = {0}, text = {0};
+	struct json reply;
+	char error[512];
+	int scale = json_int(json, json_get(json, arguments, "scale"), 2);
+	int pixels, width, height, member;
+	unsigned char *bgr = NULL;
+	size_t length;
+
+	if (scale < 1 || scale > 4)
+		scale = 2;
+	if (!game_request("{\"op\":\"automap\"}", &response, error, sizeof(error))) {
+		write_result(out, error, 1);
+		return;
+	}
+	if (json_parse(&reply, response.data, (int)response.length, tokens, AUTOMAP_TOKENS) < 0 ||
+		(pixels = json_get(&reply, 0, "pixels")) < 0) {
+		write_result(out, response.data, 1);
+		goto done;
+	}
+	width = json_int(&reply, json_get(&reply, 0, "width"), 0);
+	height = json_int(&reply, json_get(&reply, 0, "height"), 0);
+	length = (size_t)(reply.tokens[pixels].end - reply.tokens[pixels].start);
+	bgr = malloc(length * 3 / 4 + 3);
+	if (width <= 0 || height <= 0 || !bgr ||
+		base64_decode(response.data + reply.tokens[pixels].start, length, bgr) != (size_t)width * height * 3) {
+		write_result(out, "the agent returned a malformed AutoMap", 1);
+		goto done;
+	}
+	if (!pixels_png(width, height, bgr, scale, &png, error, sizeof(error))) {
+		write_result(out, error, 1);
+		goto done;
+	}
+	/* The text part: the response without the pixels, and the scale. */
+	buffer_printf(&text, "{\"tile_pixels\":%d", 4 * scale);
+	for (member = 1; member < reply.count && member < reply.tokens[0].next; member = reply.tokens[member + 1].next) {
+		const struct json_token *key = &reply.tokens[member], *value = &reply.tokens[member + 1];
+		int quoted = value->type == JSON_STRING;
+
+		if (json_equals(&reply, member, "pixels"))
+			continue;
+		buffer_puts(&text, ",");
+		buffer_append(&text, response.data + key->start - 1, (size_t)(key->end - key->start + 2));
+		buffer_puts(&text, ":");
+		buffer_append(&text, response.data + value->start - quoted, (size_t)(value->end - value->start + 2 * quoted));
+	}
+	buffer_puts(&text, "}");
+	json_key(out, "content");
+	json_array_begin(out);
+	write_image(out, &png);
+	json_object_begin(out);
+	json_key(out, "type");
+	json_write_string(out, "text");
+	json_key(out, "text");
+	json_write_string_n(out, text.data, text.length);
+	json_object_end(out);
+	json_array_end(out);
+done:
+	free(bgr);
+	buffer_free(&response);
+	buffer_free(&png);
+	buffer_free(&text);
 }
 
 static void reload_agent(struct json_writer *out)
@@ -397,6 +460,8 @@ void call_tool(const struct json *json, int name, int arguments, struct json_wri
 			launch(json, arguments, out);
 		else if (strcmp(tools[i].name, "screenshot") == 0)
 			screenshot(json, arguments, out);
+		else if (strcmp(tools[i].name, "automap") == 0)
+			automap(json, arguments, out);
 		else
 			reload_agent(out);
 		return;
