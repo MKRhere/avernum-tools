@@ -9,6 +9,7 @@
  * see them.
  */
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "agent.h"
 #include "game.h"
@@ -36,6 +37,8 @@ static const struct {
 	{'N', "other creature"},
 	{'G', "wandering group"},
 	{'T', "town or dungeon entrance"},
+	{'b', "boat: walk onto it to board it"},
+	{'h', "horses: walk onto them to ride"},
 	{'D', "closed door: walk into its wall side to open it"},
 	{'L', "locked door"},
 	{'d', "open door"},
@@ -56,6 +59,24 @@ static const struct {
 	{'.', "open ground"},
 	{'|', "wall or fence between two tiles"},
 	{'-', "wall or fence between two tiles"},
+	{':', "ledge between two tiles: the higher side can't be reached from the lower, and walking off the higher side asks whether to jump"},
+	{'=', "ledge between two tiles: the higher side can't be reached from the lower, and walking off the higher side asks whether to jump"},
+};
+
+#define LEGEND_COUNT (sizeof(legend) / sizeof(legend[0]))
+
+/*
+ * int16_t height_step(from, to), locations as x | y << 8 (window positions
+ * outdoors): 1 for a step on the same level or along a slope, 0 for a step up
+ * that can't be taken, 2 for a drop. Reads only.
+ */
+#define height_step GAME_FUNCTION(0x452C00, int16_t, uint32_t, uint32_t)
+
+/* What lies between a tile and its neighbour. */
+enum edge {
+	EDGE_NONE,
+	EDGE_WALL,
+	EDGE_LEDGE,
 };
 
 static int16_t read16(const uint8_t *record, int offset)
@@ -142,6 +163,72 @@ void party_position(int *x, int *y)
 	}
 }
 
+/* Rectangles are (top, left, bottom, right) as i16, inclusive. */
+static int inside_rect(int x, int y, const uint8_t *rect)
+{
+	return y >= read16(rect, 0) && x >= read16(rect, 2) && y <= read16(rect, 4) && x <= read16(rect, 6);
+}
+
+static void copy_game_text(char *out, int size, const char *text)
+{
+	int length = 0;
+
+	while (length < 255 && length < size - 1 && text[length]) {
+		out[length] = text[length];
+		length++;
+	}
+	while (length > 0 && out[length - 1] == ' ')
+		length--;
+	out[length] = '\0';
+}
+
+void area_name(char *name, int size)
+{
+	int mode = GAME_I16(MODE);
+	int i;
+
+	name[0] = '\0';
+	if (mode == MODE_OUTDOORS || (mode == MODE_COMBAT && !GAME_I16(COMBAT_IN_TOWN))) {
+		int slot = (int8_t)GAME_BYTE(OUTDOOR_QUARTER) * 2 + (int8_t)GAME_BYTE(OUTDOOR_QUARTER + 1);
+		int x = GAME_BYTE(OUTDOOR_SECTION_POSITION), y = GAME_BYTE(OUTDOOR_SECTION_POSITION + 1);
+		const uint8_t *section;
+		const char *strings;
+
+		if (slot < 0 || slot > 3)
+			return;
+		section = (const uint8_t *)(uintptr_t)(SECTIONS + (uint32_t)slot * SECTION_SIZE);
+		strings = (const char *)(uintptr_t)(SECTION_STRINGS + (uint32_t)slot * SECTION_STRINGS_SIZE);
+		for (i = 0; i < SECTION_AREA_COUNT; i++) {
+			const uint8_t *rect = section + SECTION_AREA_RECTS + i * 8;
+
+			if (read16(rect, 6) > 0 && inside_rect(x, y, rect)) {
+				copy_game_text(name, size, strings + (i + 1) * 256);
+				return;
+			}
+		}
+		copy_game_text(name, size, strings);
+	} else if (GAME_U32(TOWN_STRINGS)) {
+		const char *strings = (const char *)(uintptr_t)GAME_U32(TOWN_STRINGS);
+		int x = -1, y = -1, pc;
+
+		/* The game uses the first living party member. */
+		for (pc = 0; pc < PARTY_SIZE; pc++) {
+			if (read16(creature(pc), CREATURE_STATUS) == 1) {
+				x = creature(pc)[CREATURE_POSITION];
+				y = creature(pc)[CREATURE_POSITION + 1];
+				break;
+			}
+		}
+		for (i = 0; i < TOWN_AREA_COUNT; i++) {
+			if (inside_rect(x, y, (const uint8_t *)(uintptr_t)(TOWN_AREA_RECTS + i * 8))) {
+				copy_game_text(name, size, strings + (i + 1) * 256);
+				return;
+			}
+		}
+		copy_game_text(name, size, strings);
+	}
+}
+
 int creature_visible(int index)
 {
 	const uint8_t *record = creature(index);
@@ -159,6 +246,26 @@ const char *attitude_name(int index)
 	if (attitude >= ATTITUDE_ALLY)
 		return "ally";
 	return "friendly";
+}
+
+/* Boats and horses the party isn't using, at a town position or an outdoor window position. */
+static char vehicle_symbol(int x, int y)
+{
+	uint32_t loc = (uint32_t)x | (uint32_t)y << 8;
+
+	if (boat_at(loc) >= 0)
+		return 'b';
+	if (horses_at(loc) >= 0)
+		return 'h';
+	return 0;
+}
+
+static int vehicle_not_yours(char symbol, int x, int y)
+{
+	uint32_t loc = (uint32_t)x | (uint32_t)y << 8;
+	uint32_t record = symbol == 'b' ? BOATS + (uint32_t)boat_at(loc) * VEHICLE_SIZE : HORSES + (uint32_t)horses_at(loc) * VEHICLE_SIZE;
+
+	return GAME_BYTE(record + VEHICLE_NOT_YOURS) != 0;
 }
 
 /* Town and combat. */
@@ -250,6 +357,9 @@ static char town_tile(int x, int y)
 
 		return attitude >= ATTITUDE_HOSTILE ? 'E' : attitude >= ATTITUDE_ALLY ? 'A' : 'N';
 	}
+	symbol = vehicle_symbol(x, y);
+	if (symbol)
+		return symbol;
 	terrain = terrain_record(GAME_BYTE(TOWN_TERRAIN + index));
 	floor = floor_record(GAME_BYTE(TOWN_FLOOR + index));
 	symbol = terrain_symbol(terrain, floor);
@@ -322,6 +432,7 @@ static int outdoor_wall(int x, int y, int side)
 	return outdoor_terrain(x, y)[TERRAIN_BLOCKS + side / 2] || outdoor_terrain(nx, ny)[TERRAIN_BLOCKS + (side + 4) % 8 / 2];
 }
 
+/* The town whose entrance rectangle holds a window position, or -1. The game enters it when a move ends there. */
 static int town_entrance_at(int x, int y)
 {
 	int slot = (x / 48) * 2 + y / 48, i;
@@ -333,9 +444,9 @@ static int town_entrance_at(int x, int y)
 		int top = read16(rect, 0), left = read16(rect, 2), bottom = read16(rect, 4), right = read16(rect, 6);
 
 		if (right > 0 && local_x >= left && local_x <= right && local_y >= top && local_y <= bottom)
-			return 1;
+			return read16(section, SECTION_TOWN_NUMBERS + i * 2);
 	}
-	return 0;
+	return -1;
 }
 
 static int outdoor_group_at(int x, int y)
@@ -362,7 +473,10 @@ static char outdoor_tile(int x, int y)
 		return '@';
 	if (outdoor_group_at(x, y) >= 0)
 		return 'G';
-	if (town_entrance_at(x, y))
+	symbol = vehicle_symbol(x, y);
+	if (symbol)
+		return symbol;
+	if (town_entrance_at(x, y) >= 0)
 		return 'T';
 	terrain = outdoor_terrain(x, y);
 	floor = floor_record(GAME_BYTE(OUTDOOR_FLOOR + x * OUTDOOR_SIZE + y));
@@ -397,19 +511,56 @@ static int wall(const struct view *view, int x, int y, int side)
 	return view->outdoors ? outdoor_wall(x - view->offset_x, y - view->offset_y, side) : town_wall(x, y, side);
 }
 
-static void write_rows(struct json_writer *out, const struct view *view, unsigned *used)
+/* A wall, or else a change of height that can't be walked: the game's height check in either direction. */
+static enum edge edge(const struct view *view, int x, int y, int side)
 {
-	char line[LINE_SIZE];
-	int row, column, length, digit;
+	int nx = x + (side == SIDE_EAST) - (side == SIDE_WEST);
+	int ny = y + (side == SIDE_SOUTH) - (side == SIDE_NORTH);
+	uint32_t from, to;
 
-	/* Two ruler lines: the tens and the ones of x above each tile column. */
-	for (digit = 0; digit < 2; digit++) {
-		length = snprintf(line, sizeof(line), "%5s", digit ? "x" : "");
+	if (wall(view, x, y, side))
+		return EDGE_WALL;
+	if (view->outdoors) {
+		x -= view->offset_x;
+		y -= view->offset_y;
+		nx -= view->offset_x;
+		ny -= view->offset_y;
+		if (!outdoor_seen(x, y) || !outdoor_seen(nx, ny) || outdoor_impassable(x, y) || outdoor_impassable(nx, ny))
+			return EDGE_NONE;
+	} else if (!town_seen(x, y) || !town_seen(nx, ny) || town_impassable(x, y) || town_impassable(nx, ny)) {
+		return EDGE_NONE;
+	}
+	from = (uint32_t)x | (uint32_t)y << 8;
+	to = (uint32_t)nx | (uint32_t)ny << 8;
+	return height_step(from, to) != 1 || height_step(to, from) != 1 ? EDGE_LEDGE : EDGE_NONE;
+}
+
+static void mark_used(unsigned char *used, char symbol)
+{
+	size_t i;
+
+	if (symbol >= '0' && symbol <= '3')
+		symbol = '0';
+	for (i = 0; i < LEGEND_COUNT; i++)
+		if (legend[i].symbol == symbol)
+			used[i] = 1;
+}
+
+static void write_rows(struct json_writer *out, const struct view *view, unsigned char *used)
+{
+	static const char vertical[] = {' ', '|', ':'}, horizontal[] = {' ', '-', '='};
+	char line[LINE_SIZE];
+	int row, column, length, place;
+	int widest = abs(view->left) > abs(view->left + view->tiles - 1) ? abs(view->left) : abs(view->left + view->tiles - 1);
+
+	/* Ruler lines above each tile column: hundreds when needed, then tens and ones of x. */
+	for (place = widest >= 100 ? 100 : 10; place >= 1; place /= 10) {
+		length = snprintf(line, sizeof(line), "%5s", place == 1 ? "x" : "");
 		for (column = 0; column < view->tiles; column++) {
-			int x = view->left + column;
+			int x = abs(view->left + column);
 
 			line[length++] = ' ';
-			line[length++] = (char)('0' + (digit ? x % 10 : x / 10 % 10));
+			line[length++] = (char)('0' + x / place % 10);
 		}
 		line[length] = '\0';
 		json_write_string(out, line);
@@ -421,37 +572,46 @@ static void write_rows(struct json_writer *out, const struct view *view, unsigne
 		for (column = 0; column < view->tiles; column++) {
 			int x = view->left + column;
 			char symbol = tile(view, x, y);
+			char between = column ? vertical[edge(view, x - 1, y, SIDE_EAST)] : ' ';
 
-			line[length++] = column && wall(view, x - 1, y, SIDE_EAST) ? '|' : ' ';
+			line[length++] = between;
 			line[length++] = symbol;
-			if (symbol >= '0' && symbol <= '3')
-				*used |= 1u << 0;
-			else
-				for (digit = 1; digit < (int)(sizeof(legend) / sizeof(legend[0])); digit++)
-					if (legend[digit].symbol == symbol)
-						*used |= 1u << digit;
+			mark_used(used, symbol);
+			mark_used(used, between);
 		}
 		line[length] = '\0';
 		json_write_string(out, line);
 		if (row == view->tiles - 1)
 			break;
-		/* The walls between this row and the next, with a corner wherever walls meet. */
+		/* What lies between this row and the next, with a corner wherever walls meet. */
 		length = snprintf(line, sizeof(line), "%5s", "");
 		for (column = 0; column < view->tiles; column++) {
 			int x = view->left + column;
-			int below = wall(view, x, y, SIDE_SOUTH);
-			int corner = column && (below || wall(view, x - 1, y, SIDE_SOUTH) ||
+			char below = horizontal[edge(view, x, y, SIDE_SOUTH)];
+			int corner = column && (below == '-' || wall(view, x - 1, y, SIDE_SOUTH) ||
 				wall(view, x - 1, y, SIDE_EAST) || wall(view, x - 1, y + 1, SIDE_EAST));
 
 			line[length++] = corner ? '+' : ' ';
-			line[length++] = below ? '-' : ' ';
+			line[length++] = below;
+			mark_used(used, below);
 		}
 		while (length > 0 && line[length - 1] == ' ')
 			length--;
 		line[length] = '\0';
 		json_write_string(out, line);
 	}
-	*used |= 1u << 25;
+}
+
+static void write_feature_start(struct json_writer *out, int x, int y, char symbol)
+{
+	json_object_begin(out);
+	json_key(out, "position");
+	json_array_begin(out);
+	json_write_int(out, x);
+	json_write_int(out, y);
+	json_array_end(out);
+	json_key(out, "symbol");
+	json_write_string_n(out, &symbol, 1);
 }
 
 /* Notable tiles in view, with the names the game gives their terrain. */
@@ -464,14 +624,26 @@ static void write_features(struct json_writer *out, const struct view *view)
 		for (column = 0; column < view->tiles; column++) {
 			int x = view->left + column, y = view->top + row;
 			int wx = x - view->offset_x, wy = y - view->offset_y;
-			int id;
+			int id, town = -1;
 			char symbol, name[TYPE_NAME_SIZE + 1];
 
 			if (view->outdoors ? !outdoor_seen(wx, wy) : !town_seen(x, y))
 				continue;
+			symbol = vehicle_symbol(wx, wy);
+			if (symbol) {
+				write_feature_start(out, x, y, symbol);
+				json_key(out, "name");
+				json_write_string(out, symbol == 'b' ? "boat" : "horses");
+				if (vehicle_not_yours(symbol, wx, wy)) {
+					json_key(out, "not_yours");
+					json_write_bool(out, 1);
+				}
+				json_object_end(out);
+			}
 			if (view->outdoors) {
 				id = GAME_BYTE(OUTDOOR_TERRAIN + wx * OUTDOOR_SIZE + wy);
-				symbol = town_entrance_at(wx, wy) ? 'T' :
+				town = town_entrance_at(wx, wy);
+				symbol = town >= 0 ? 'T' :
 					terrain_symbol(terrain_record(id), floor_record(GAME_BYTE(OUTDOOR_FLOOR + wx * OUTDOOR_SIZE + wy)));
 			} else {
 				id = GAME_BYTE(TOWN_TERRAIN + town_index(x, y));
@@ -479,17 +651,17 @@ static void write_features(struct json_writer *out, const struct view *view)
 			}
 			if (!symbol || symbol == '^' || symbol == 'x')
 				continue;
-			json_object_begin(out);
-			json_key(out, "position");
-			json_array_begin(out);
-			json_write_int(out, x);
-			json_write_int(out, y);
-			json_array_end(out);
-			json_key(out, "symbol");
-			json_write_string_n(out, &symbol, 1);
+			write_feature_start(out, x, y, symbol);
 			terrain_name(id, name, sizeof(name));
-			if (name[0]) {
+			/* An entrance rectangle can take in tiles around the entrance itself, such as one with a wall on a side. */
+			if (town >= 0) {
 				json_key(out, "name");
+				json_write_string(out, "town entrance");
+				json_key(out, "town");
+				json_write_int(out, town);
+			}
+			if (name[0]) {
+				json_key(out, town >= 0 ? "terrain" : "name");
 				json_write_string(out, name);
 			}
 			json_object_end(out);
@@ -501,7 +673,7 @@ static void write_features(struct json_writer *out, const struct view *view)
 void write_map(struct json_writer *out, int radius)
 {
 	struct view view;
-	unsigned used = 0;
+	unsigned char used[LEGEND_COUNT] = {0};
 	size_t i;
 	int x, y;
 
@@ -518,14 +690,14 @@ void write_map(struct json_writer *out, int radius)
 	json_object_begin(out);
 	json_key(out, "rows");
 	json_array_begin(out);
-	write_rows(out, &view, &used);
+	write_rows(out, &view, used);
 	json_array_end(out);
 	json_key(out, "legend");
 	json_object_begin(out);
-	for (i = 0; i < sizeof(legend) / sizeof(legend[0]); i++) {
+	for (i = 0; i < LEGEND_COUNT; i++) {
 		char symbol[2] = {legend[i].symbol, '\0'};
 
-		if (!(used & 1u << (i < 25 ? i : 25)))
+		if (!used[i])
 			continue;
 		json_key(out, symbol);
 		json_write_string(out, legend[i].meaning);

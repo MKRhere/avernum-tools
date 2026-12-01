@@ -275,13 +275,26 @@ void write_dialog(struct json_writer *out)
 	json_object_end(out);
 }
 
-/* Writes the text a conversation string id stands for, unless it is empty. */
-static void write_talk_text(struct json_writer *out, int id)
+/* The type of the dialogue node being shown, or -1. */
+static int talk_node_type(void)
+{
+	int node = GAME_I16(TALK_NODE);
+
+	if (node < 0 || node >= 100)
+		return -1;
+	return GAME_I16(TALK_NODES + (uint32_t)node * TALK_NODE_SIZE + TALK_NODE_TYPE);
+}
+
+/* Writes the text a conversation string id stands for, unless it is empty. second picks the node's second text. */
+static void write_talk_text(struct json_writer *out, int id, int second)
 {
 	char text[512];
 	int length;
 
 	text[0] = '\0';
+	/* An identify node only hides its own text from Record; that text is what the game shows. */
+	if (id == -1 && talk_node_type() == TALK_NODE_IDENTIFY && GAME_U32(TALK_BLOCK))
+		id = 2000 + 2 * GAME_I16(TALK_NODE) + second;
 	if (id >= 2000 && id < 2200 && GAME_U32(TALK_BLOCK))
 		lstrcpynA(text, (const char *)(uintptr_t)(GAME_U32(TALK_BLOCK) + (id - 2000) * 256), 257);
 	else if (id >= 3000)
@@ -353,9 +366,9 @@ void write_conversation(struct json_writer *out)
 	json_key(out, "text");
 	json_array_begin(out);
 	if (GAME_I16(TALK_TEXT_1))
-		write_talk_text(out, GAME_I16(TALK_TEXT_1));
+		write_talk_text(out, GAME_I16(TALK_TEXT_1), 0);
 	if (GAME_I16(TALK_TEXT_2))
-		write_talk_text(out, GAME_I16(TALK_TEXT_2));
+		write_talk_text(out, GAME_I16(TALK_TEXT_2), 1);
 	json_array_end(out);
 	/* After the identification service is chosen, the identify tool works until the conversation ends. */
 	if (GAME_I16(INVENTORY_PAGE) == 2) {
@@ -392,14 +405,22 @@ int targeting(void)
 		screen == SCREEN_FIRE_TARGET || screen == 10;
 }
 
-int target_letter(int x, int y)
+/* The entry of the target table at a position, or -1. */
+int target_index(int x, int y)
 {
 	int i;
 
 	for (i = 0; i < TARGET_COUNT; i++)
 		if (GAME_BYTE(TARGETS + 2 * i) == x && GAME_BYTE(TARGETS + 2 * i + 1) == y)
-			return 'a' + i;
-	return 0;
+			return i;
+	return -1;
+}
+
+int target_letter(int x, int y)
+{
+	int i = target_index(x, y);
+
+	return i >= 0 && i < TARGET_LETTERS ? 'a' + i : 0;
 }
 
 /* The town creature at a position, or -1. */
@@ -430,8 +451,10 @@ void write_targets(struct json_writer *out)
 		if (x == 0xFF)
 			continue;
 		json_object_begin(out);
-		json_key(out, "key");
-		json_write_string(out, key);
+		if (i < TARGET_LETTERS) {
+			json_key(out, "key");
+			json_write_string(out, key);
+		}
 		json_key(out, "position");
 		json_array_begin(out);
 		json_write_int(out, x);
@@ -480,7 +503,7 @@ void write_get_items(struct json_writer *out)
 		json_write_string(out, key);
 		json_key(out, "name");
 		write_item_name(out, item.type, item_identified(&item));
-		if (item.charges > 1) {
+		if (item.charges) {
 			json_key(out, "charges");
 			json_write_int(out, item.charges);
 		}

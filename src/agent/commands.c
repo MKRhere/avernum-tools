@@ -17,9 +17,21 @@
 #define view_to_window GAME_FUNCTION(0x4A64E0, uint64_t, int, int)
 /* RECT of the map view, in view coordinates. */
 #define TERRAIN_VIEW 0x4B4304u
+/* The game's click handler: a main window point, wParam, lParam (-1 for a click made from a key), 0, 0. */
+#define game_click GAME_FUNCTION(0x491680, void, int, int, int, int, int, int)
 
-/* Clicks a map position the way the game does for a targeting letter. Returns 0 if it is outside the view. */
-static int click_tile(int x, int y)
+static void call_click(void *argument)
+{
+	uint32_t point = (uint32_t)(uintptr_t)argument;
+
+	game_click((int)(point & 0xFFFF), (int)(point >> 16), 0, -1, 0, 0);
+}
+
+/*
+ * Clicks a target's tile the way the game's letter keys do (0x4959E0), for
+ * targets beyond the 26 that have letters. Returns 0 if it is outside the view.
+ */
+static int click_target(int x, int y)
 {
 	RECT rect, view;
 	uint64_t point;
@@ -32,7 +44,7 @@ static int click_tile(int x, int y)
 	if (left < view.left || left >= view.right || top < view.top || top >= view.bottom)
 		return 0;
 	point = view_to_window(left, top);
-	input_click(main_window(), (int)(int32_t)point, (int)(int32_t)(point >> 32), 0);
+	input_call(call_click, (void *)(uintptr_t)(((uint32_t)point & 0xFFFF) | ((uint32_t)(point >> 32) & 0xFFFF) << 16));
 	return 1;
 }
 
@@ -126,9 +138,7 @@ static enum step_result target_step(struct action *action)
 			break;
 		}
 		letter = target_letter(request.x, request.y);
-		/* Looking works on any space in view; the letters only mark the interesting ones. */
-		if (!letter && expected == SCREEN_LOOK && can_see_tile((uint32_t)request.x | (uint32_t)request.y << 8) &&
-			click_tile(request.x, request.y))
+		if (!letter && target_index(request.x, request.y) >= 0 && click_target(request.x, request.y))
 			return STEP_WAIT;
 		if (!letter) {
 			action->values[2] = 1;
@@ -151,7 +161,7 @@ static enum step_result target_step(struct action *action)
 		/* fall through */
 	default:
 		if (action->values[2] == 1)
-			fail(action, "that isn't one of the targets the game offered: it may be out of range, out of sight or empty");
+			fail(action, "that isn't one of the targets the game offered; the game only takes those (creatures, items and notable spaces in sight and range), not open ground or water");
 		else if (action->values[2] == 2)
 			fail(action, "the game didn't take the target; the log says why");
 		break;
@@ -341,7 +351,7 @@ static enum step_result cast_step(struct action *action)
 			return STEP_WAIT;
 		}
 		if (screen == SCREEN_SPELL_TARGET) {
-			int queued = 0;
+			int queued = 0, skipped = 0;
 
 			for (i = 0; i < request.target_count; i++) {
 				const uint8_t *record = creature(request.targets[i]);
@@ -351,8 +361,17 @@ static enum step_result cast_step(struct action *action)
 					key[0] = (char)letter;
 					queue_key_name(key);
 					queued++;
+					continue;
 				}
+				/* The game only offers targets in range and in sight; the others are listed in the result. */
+				if (!skipped++) {
+					json_key(action->out, "not_targetable");
+					json_array_begin(action->out);
+				}
+				json_write_int(action->out, request.targets[i]);
 			}
+			if (skipped)
+				json_array_end(action->out);
 			if (!queued) {
 				queue_key_name("escape");
 				action->values[0] = 3;
@@ -436,6 +455,27 @@ static int cast_begin(struct action *action)
 
 /* get_items */
 
+/* Whether an item in the get items window has exactly this name. */
+static int window_has_exact(const char *wanted_name)
+{
+	int cell;
+
+	for (cell = 0; cell < GET_ITEMS_CELLS; cell++) {
+		int index = get_items_cell(cell);
+		struct game_item item;
+		char name[64];
+
+		if (index < 0)
+			continue;
+		item = load_item((const void *)(uintptr_t)(GROUND_ITEMS + index * ITEM_SIZE));
+		item_name(&item, name, sizeof(name));
+		if (_stricmp(name, wanted_name) == 0)
+			return 1;
+	}
+	return 0;
+}
+
+/* A requested name takes items with exactly that name if there are any, otherwise items whose name contains it. */
 static int wanted(const struct game_item *item)
 {
 	char name[64];
@@ -444,9 +484,10 @@ static int wanted(const struct game_item *item)
 	if (request.all)
 		return 1;
 	item_name(item, name, sizeof(name));
-	for (i = 0; i < request.name_count; i++)
-		if (contains(name, request.names[i]))
+	for (i = 0; i < request.name_count; i++) {
+		if (window_has_exact(request.names[i]) ? _stricmp(name, request.names[i]) == 0 : contains(name, request.names[i]))
 			return 1;
+	}
 	return 0;
 }
 

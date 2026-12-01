@@ -125,6 +125,7 @@ int talk_option(int i, char *text, int size);
 void write_conversation(struct json_writer *out);
 int targeting(void);
 /* The letter that targets a map position, or 0. */
+int target_index(int x, int y);
 int target_letter(int x, int y);
 int creature_at(int x, int y);
 void write_targets(struct json_writer *out);
@@ -141,6 +142,8 @@ void write_spells(struct json_writer *out, int pc, int priest, int castable_only
 /* map.c */
 /* The party's position: the leader in town, the acting party member in combat, world coordinates outdoors. */
 void party_position(int *x, int *y);
+/* The name of the area the party is in, as the game shows it under the map. */
+void area_name(char *name, int size);
 int creature_visible(int index);
 /* Whether the party has explored a tile of the town or combat map. */
 int town_seen(int x, int y);

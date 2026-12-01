@@ -46,7 +46,7 @@ The game draws north towards the upper right of the screen, so numpad keys move 
 | `0xC7B970` (i16) | 0 title screen, 2 party creation, 10 outdoors, 20 town, 30 combat |
 | `0xC6C3EE` (i16) | 0 map, 1 look target, 2 talk target, 3 talking, 4 spell targets, 5 shop, 6 mage spells, 8 get items, 13 character info, 17 spell on a party member, 18 missile target, 20 priest spells, 21 file menu |
 | `0xC5CA94` (i32) | The party's age in turns, the game's clock |
-| `0x4BA2EC`, `0x4BA3EC` | The area name and the date shown under the map |
+| `0x4BA2EC`, `0x4BA3EC` | The area name and the date shown under the map; button help replaces them while the mouse is over a button, so `0x42E1D0` is the way to work them out |
 | `0xC64A78` (i16) | Current town; its strings are at `[0xC5CA88]`, 256 bytes each, string 0 the town name |
 | `0xC6DD7C` (i16) | Active party member |
 | `0xC89568` (i16) | Creature whose turn it is in combat; the turn order is `i16[120]` at `0xC0C218`, from slot `[0xC8AE6A]` |
@@ -80,7 +80,7 @@ Gold is the i16 at `0xC5CA98`, reputation the i16 at `0xC5CA9C`.
 
 ## 4. Items
 
-An item is 10 bytes: i16 type, x and y on the ground, charges, flags (1 identified, 2 not yours, 4 in a container, 8 cursed), a drawing offset, and an i16 enchantment.
+An item is 10 bytes: i16 type, x and y on the ground, charges (0 for a single item, otherwise the stack size or the uses left; the game only shows 2 and above), flags (1 identified, 2 not yours, 4 in a container, 8 cursed), a drawing offset, and an i16 enchantment.
 The game passes an item by value as three dwords.
 Item types are 500 records of `0x58` bytes at `[0xC69C88]`: +0 variety, +0x1A weight, +0x1E always identified, +0x26 name, +0x44 unidentified name.
 Each variety has one equipment slot.
@@ -104,6 +104,7 @@ Items on the ground of the current town are 300 records at `0xC01E28`.
 | `0xC430F0` | spell fields |
 
 Moving from tile A to its neighbour B in direction d is blocked when A's mask has bit d or B's mask has bit (d + 4) mod 8, or when a creature, a force barrier or a horse is on B.
+`0x452C00(A, B)` compares the heights (`0xC049E0`, or `0xC59EF8` outdoors): 1 for the same level or along a slope, 0 for a step up that can't be taken, 2 for a drop, which the game offers as a jump.
 `0x44F940(x | y << 8)` tells whether the party can see a tile.
 
 Terrain records are 80 bytes at `0xC751AE`; ids 240 to 255 in town come from `0xC8A7FA`.
@@ -114,8 +115,17 @@ Floor records are 22 bytes at `0xC7A1AE`; +2 = 1 means the floor can't be walked
 
 A 96 × 96 window of four 48 × 48 sections: terrain `0xC070D0`, floor `0xC40988`, explored `0xC19B70`, indexed x × 96 + y.
 The party's window position is at `0xC60564` and the window's corner section at `0xC60560`; world coordinates are corner × 48 + position.
-The loaded sections are at `0xBF3B78 + slot × 0x203C`, with their town entrances at +0x1C2C.
+The loaded sections are at `0xBF3B78 + slot × 0x203C`, with 8 town entrance rectangles at +0x1C2C and their town numbers at +0x1C6C.
+The party enters the town when a move ends inside a rectangle (`0x492270`), so every tile the party can step onto in it is an entrance, not only the one drawn as the entrance.
+Only the current town's name is in memory.
 Wandering groups are 30 records of `0x34` bytes at `0xC638E4`.
+
+### Boats and horses
+
+Boats are records of 10 bytes at `0xC64A7A` and horses at `0xC64BA8`; there is room for 30 of each, and the game uses 25.
+Each holds the town position (+0), the position in its section (+2), the section (+4), the town as an i16 (+6, below 0 outdoors), whether it exists (+8) and whether it belongs to someone else (+9).
+The i16 after each array, `0xC64BA6` for boats and `0xC64CD4` for horses, is the record the party is using, or −1.
+`0x4A6A20(loc)` and `0x4A6B80(loc)` return the boat or horses at a town or window position that the party isn't using, or −1.
 
 ## 6. Dialogs, conversations and targeting
 
@@ -128,8 +138,10 @@ The conversation is drawn in the main window while the screen is 3.
 The option nodes are at `0xC563A0` and the dialogue block at `[0xC69C84]`; `0xC6C464` and `0xC6C460` say which texts are shown.
 The keys `1` to `8` choose an option and Escape ends the conversation.
 
-Look, talk, missiles and spells put letters on their targets: 26 x, y pairs at `0xC67DE4`, entry i for the letter `a` + i.
-Look also takes a click on any space; `0x431640` gives a tile's rectangle in the view, and the game clicks at its left + 0x17, top + 0x18.
+Look, talk, missiles and spells list their targets as 50 x, y pairs at `0xC67DE4`, and put the letter `a` + i on entry i of the first 26.
+A letter key clicks the target's tile through the click handler `0x491680(x, y, 0, -1, 0, 0)`: `0x431640` gives the tile's rectangle in the view, and the click lands at its left + 0x17, top + 0x18.
+A click in these modes only counts inside the tile of an entry (`0x492420`), so open ground and water can't be looked at, and the entries after the 26th can only be clicked.
+In town, a click in a corner of the view scrolls it instead (`0x4973F0`).
 
 The message log is a ring of 70 lines of `0x48` bytes at `0xC3EC48`; the game writes the line `[0x4CC638]` next.
 

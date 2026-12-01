@@ -3,6 +3,8 @@
  * routines of its own for selling and identifying; they repeat the inline code
  * of its inventory click handler (0x49465B and 0x4945F8).
  */
+#include <stdio.h>
+
 #include "agent.h"
 #include "game.h"
 
@@ -59,10 +61,20 @@ static void run_sell(void)
 
 static void run_identify(void)
 {
-	if (pay_gold(GAME_I16(IDENTIFY_FEE), 0)) {
+	int fee = GAME_I16(IDENTIFY_FEE);
+
+	if (pay_gold(fee, 0)) {
+		struct game_item item;
+		char name[64], note[128];
+
 		play_sound(0x44);
 		set_identified((struct game_item *)item_slot(request.pc, request.slot), 1);
+		/* The game shows this in the conversation, not the log, so the result carries it. */
 		talk_message("You have an item identified.");
+		item = load_item(item_slot(request.pc, request.slot));
+		item_name(&item, name, sizeof(name));
+		snprintf(note, sizeof(note), "identified as %s for %d gold", name, fee);
+		call_note(note);
 	} else {
 		call_failed("not enough gold for the fee");
 	}

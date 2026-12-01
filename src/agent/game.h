@@ -181,16 +181,28 @@ enum terrain_special {
 #define TERRAIN_NAMES 0xBFE0
 #define TYPE_NAME_SIZE 20
 
-/* The area name and date shown under the map view. */
-#define AREA_NAME 0x4BA2ECu
-#define DATE_TEXT 0x4BA3ECu
+/*
+ * The lines under the map view hold the area name and the date, but the game
+ * also writes button help there while the mouse is over a button, so the
+ * agent works both out the way 0x42E1D0 does.
+ */
+/* 16 area rectangles of the current town (top, left, bottom, right as i16); area i is town string i + 1. */
+#define TOWN_AREA_RECTS 0xC89F5Au
+#define TOWN_AREA_COUNT 16
+/* i16: added to the day count to find the day of the year (280 days, 8 months of 35). */
+#define CALENDAR_OFFSET 0xC5CA9Au
+/* String resources: month names from 1560. */
+#define MONTH_NAMES 1560
 
 /*
  * Outdoors: a 96 x 96 window of four 48 x 48 sections, indexed x * 96 + y.
  * World position = corner * 48 + window position.
  */
 #define OUTDOOR_CORNER 0xC60560u
+/* x, y bytes: which section of the window the party is in, and its position in that section. */
+#define OUTDOOR_QUARTER 0xC60562u
 #define OUTDOOR_POSITION 0xC60564u
+#define OUTDOOR_SECTION_POSITION 0xC60566u
 #define OUTDOOR_SIZE 96
 #define OUTDOOR_TERRAIN 0xC070D0u
 #define OUTDOOR_FLOOR 0xC40988u
@@ -200,10 +212,32 @@ enum terrain_special {
 #define SECTION_SIZE 0x203C
 #define SECTION_TOWN_RECTS 0x1C2C
 #define SECTION_TOWN_NUMBERS 0x1C6C
+/* 8 area rectangles per section; an area counts when its right edge is above 0. */
+#define SECTION_AREA_RECTS 0x1F34
+#define SECTION_AREA_COUNT 8
+/* Per loaded section: its name and then the names of its 8 areas, 256 bytes each. */
+#define SECTION_STRINGS 0xC3B098u
+#define SECTION_STRINGS_SIZE 0x900
 /* Wandering groups: 30 records of 0x34 bytes; +0 exists, +4 4 monster types, +0xC 4 counts, +0x30 window position. */
 #define OUTDOOR_GROUPS 0xC638E4u
 #define OUTDOOR_GROUP_SIZE 0x34
 #define OUTDOOR_GROUP_COUNT 30
+
+/*
+ * Boats and horses: 30 records of 10 bytes each, of which the game uses 25.
+ * +0 town position, +2 position in its section, +4 section, +6 i16 town (below
+ * 0 outdoors), +8 exists, +9 not the party's. The i16 after each array is the
+ * record the party is in or riding, -1 for none.
+ */
+#define BOATS 0xC64A7Au
+#define HORSES 0xC64BA8u
+#define VEHICLE_SIZE 10
+#define VEHICLE_NOT_YOURS 9
+#define BOAT_IN_USE 0xC64BA6u
+#define HORSES_IN_USE 0xC64CD4u
+/* int16_t boat_at(loc), horses_at(loc): the record at a town or window position, -1 for none. Read only. */
+#define boat_at GAME_FUNCTION(0x4A6A20, int16_t, uint32_t)
+#define horses_at GAME_FUNCTION(0x4A6B80, int16_t, uint32_t)
 
 /* Combat: creature numbers in turn order, -1 unused, and the next slot. */
 #define TURN_ORDER 0xC0C218u
@@ -329,12 +363,24 @@ _Static_assert(sizeof(struct game_item) == 12, "an item is passed as three dword
 #define TALK_TEXT_2 0xC6C460u
 /* u8: the conversation was ended by the other side. */
 #define TALK_ENDED 0xC8B729u
+/* i16: the dialogue node being shown; node records are 32 bytes, with the node type at +0x14. */
+#define TALK_NODE 0x4B6AB8u
+#define TALK_NODES 0xC6711Cu
+#define TALK_NODE_SIZE 32
+#define TALK_NODE_TYPE 0x14
+/* The identification service, which shows the node's own text but marks it as not recordable (text id -1). */
+#define TALK_NODE_IDENTIFY 16
 /* Pointer to the town strings, 256 bytes each. */
 #define TOWN_STRINGS 0xC5CA88u
 
-/* Targets of look, talk, fire and spells: 50 (x, y) pairs, entry i for letter 'a' + i, x = 0xFF for none. */
+/*
+ * Targets of look, talk, fire and spells: 50 (x, y) pairs, x = 0xFF for none.
+ * Entry i below 26 has the letter 'a' + i. A click in look, talk or fire mode
+ * only counts inside the tile of an entry (0x492420).
+ */
 #define TARGETS 0xC67DE4u
-#define TARGET_COUNT 26
+#define TARGET_COUNT 50
+#define TARGET_LETTERS 26
 
 /* The get items window: i16[300] floor item indices (310 = none), shown 20 at a time from 12 * scroll. */
 #define GET_ITEMS_LIST 0xC00460u

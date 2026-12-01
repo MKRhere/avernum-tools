@@ -167,7 +167,8 @@ static void write_item_members(struct json_writer *out, const struct game_item *
 
 	json_key(out, "name");
 	write_item_name(out, item->type, identified);
-	if (item->charges > 1 || (item->charges && item_variety(item->type) == 9)) {
+	/* Single items have 0 charges; stacks, wands and food have 1 or more, though the game only shows 2 and above. */
+	if (item->charges) {
 		json_key(out, "charges");
 		json_write_int(out, item->charges);
 	}
@@ -279,6 +280,10 @@ static void write_party_member(struct json_writer *out, int pc, int detail)
 	json_write_int(out, field16(record, CREATURE_HP));
 	json_key(out, "hp_max");
 	json_write_int(out, field16(record, CREATURE_HP_MAX));
+	if (field16(record, CREATURE_STATUS) == 1 && field16(record, CREATURE_HP) <= 0) {
+		json_key(out, "at_deaths_door");
+		json_write_bool(out, 1);
+	}
 	json_key(out, "sp");
 	json_write_int(out, field16(record, CREATURE_SP));
 	json_key(out, "sp_max");
@@ -337,6 +342,11 @@ static void write_creature(struct json_writer *out, int index)
 	if (GAME_I16(MODE) == MODE_COMBAT) {
 		json_key(out, "action_points");
 		json_write_int(out, field16(record, CREATURE_ACTION_POINTS));
+	}
+	/* At 0 HP a creature is still standing; the next blow kills it. */
+	if (field16(record, CREATURE_HP) <= 0) {
+		json_key(out, "at_deaths_door");
+		json_write_bool(out, 1);
 	}
 	if (record[CREATURE_SUMMONED]) {
 		json_key(out, "summoned");
@@ -475,6 +485,32 @@ static void write_log_tail(struct json_writer *out, unsigned count)
 	write_log_lines(out, (log_position() + LOG_LINE_COUNT - count) % LOG_LINE_COUNT, count);
 }
 
+/* The date as the game shows it under the map, worked out the way 0x42E1D0 does: 5000 turns a day. */
+static void game_date(char *text, int size)
+{
+	int days = (int16_t)((int32_t)GAME_U32(PARTY_AGE) / 5000);
+	int day_of_year = (days + GAME_I16(CALENDAR_OFFSET)) % 280;
+	char month[64];
+
+	if (day_of_year < 0)
+		day_of_year += 280;
+	game_string(MONTH_NAMES + day_of_year / 35, month, sizeof(month));
+	snprintf(text, size, "%s %d, Year %d (Day %d)", month, day_of_year % 35 + 1, days / 280 + 833, days + 1);
+}
+
+/* Whether the party is in a boat or on horseback, in the game's words. */
+static void write_transport(struct json_writer *out)
+{
+	if (GAME_I16(BOAT_IN_USE) >= 0) {
+		json_key(out, "in_boat");
+		json_write_bool(out, 1);
+	}
+	if (GAME_I16(HORSES_IN_USE) >= 0) {
+		json_key(out, "on_horseback");
+		json_write_bool(out, 1);
+	}
+}
+
 void write_summary(struct json_writer *out)
 {
 	int mode = GAME_I16(MODE), screen = GAME_I16(SCREEN);
@@ -496,15 +532,26 @@ void write_summary(struct json_writer *out)
 	json_key(out, "turn");
 	json_write_int(out, (int32_t)GAME_U32(PARTY_AGE));
 	if (mode == MODE_OUTDOORS || mode == MODE_TOWN || mode == MODE_COMBAT) {
+		char area[256];
+
+		area_name(area, sizeof(area));
 		json_key(out, "area");
-		write_game_text(out, (const char *)AREA_NAME, 256);
+		json_write_string(out, area);
 	}
 	party_position(&x, &y);
 	json_key(out, "position");
 	write_position(out, x, y);
+	if (mode == MODE_OUTDOORS || mode == MODE_TOWN)
+		write_transport(out);
 	if (mode == MODE_COMBAT) {
+		int acting = GAME_I16(COMBAT_ACTIVE);
+
 		json_key(out, "acting");
-		json_write_int(out, GAME_I16(COMBAT_ACTIVE));
+		json_write_int(out, acting);
+		if (acting >= 0 && acting < CREATURE_COUNT) {
+			json_key(out, "action_points");
+			json_write_int(out, field16(creature(acting), CREATURE_ACTION_POINTS));
+		}
 	}
 	json_key(out, "party");
 	json_array_begin(out);
@@ -551,10 +598,14 @@ void write_state(struct json_writer *out, const struct json *request)
 	json_key(out, "turn");
 	json_write_int(out, (int32_t)GAME_U32(PARTY_AGE));
 	if (playing) {
+		char text[256];
+
+		game_date(text, sizeof(text));
 		json_key(out, "date");
-		write_game_text(out, (const char *)DATE_TEXT, 256);
+		json_write_string(out, text);
+		area_name(text, sizeof(text));
 		json_key(out, "area");
-		write_game_text(out, (const char *)AREA_NAME, 256);
+		json_write_string(out, text);
 	}
 	if (mode == MODE_TOWN || mode == MODE_COMBAT) {
 		json_key(out, "town");
@@ -566,6 +617,8 @@ void write_state(struct json_writer *out, const struct json *request)
 	}
 	json_key(out, "position");
 	write_position(out, x, y);
+	if (mode == MODE_OUTDOORS || mode == MODE_TOWN)
+		write_transport(out);
 	json_key(out, "gold");
 	json_write_int(out, GAME_I16(GOLD));
 	json_key(out, "reputation");
