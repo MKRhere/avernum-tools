@@ -398,15 +398,15 @@ static void release_dialog(struct surface *dialog)
 	*dialog = empty;
 }
 
-/* Shows the cursor that the game last set, at the scale of the game. */
-static void show_game_cursor(void)
+/* Shows a cursor that the game loaded, at the scale of the game. */
+static void show_cursor(HCURSOR game_loaded)
 {
 	int size = max(scaled(CURSOR_SIZE), 1);
-	HCURSOR cursor = game_cursor, stale = NULL;
+	HCURSOR cursor = game_loaded, stale = NULL;
 	int i;
 
 	for (i = 0; i < cursor_count; i++) {
-		if (cursors[i].cursor != game_cursor)
+		if (cursors[i].cursor != game_loaded)
 			continue;
 		if (cursors[i].size != size) {
 			stale = cursors[i].scaled;
@@ -421,6 +421,25 @@ static void show_game_cursor(void)
 	/* The copy at the previous scale may have been the cursor on screen until now. */
 	if (stale)
 		DestroyCursor(stale);
+}
+
+/* Shows the cursor that the game last set, at the scale of the game. */
+static void show_game_cursor(void)
+{
+	show_cursor(game_cursor);
+}
+
+/* The game's pointer, the sword: cursor resource 120, the one it sets first (0x409580). */
+#define POINTER_CURSOR 120
+
+static HCURSOR pointer_cursor(void)
+{
+	int i;
+
+	for (i = 0; i < cursor_count; i++)
+		if (IS_INTRESOURCE(cursors[i].name) && (UINT_PTR)cursors[i].name == POINTER_CURSOR)
+			return cursors[i].cursor;
+	return NULL;
 }
 
 /* Returns how much larger a window with the passed style is than its client area. */
@@ -926,11 +945,13 @@ static LRESULT CALLBACK map_window_proc(HWND window, UINT message, WPARAM wparam
 	case WM_MOUSEACTIVATE:
 		return MA_NOACTIVATE;
 	case WM_SETCURSOR:
-		if (game_cursor) {
-			show_game_cursor();
+		/* The pointer, whatever the game last set for the view under the map, such as the arrows for walking. */
+		if (pointer_cursor()) {
+			show_cursor(pointer_cursor());
 			return TRUE;
 		}
-		break;
+		SetCursor(LoadCursorA(NULL, (LPCSTR)IDC_ARROW));
+		return TRUE;
 	case WM_LBUTTONDOWN:
 	case WM_RBUTTONDOWN:
 		/* The button-up then reaches the main window, which keeps it from the game. */
