@@ -208,6 +208,8 @@ enum terrain_special {
 /* Combat: creature numbers in turn order, -1 unused, and the next slot. */
 #define TURN_ORDER 0xC0C218u
 #define TURN_NEXT 0xC8AE6Au
+/* i16: 1 for a combat in town, 0 for an outdoor combat, which loads its arena into the town layers. */
+#define COMBAT_IN_TOWN 0xC6C354u
 
 /* uint8_t can_see(loc): whether the party can see the tile; fills the game's visibility cache. */
 #define can_see_tile GAME_FUNCTION(0x44F940, uint8_t, uint32_t)

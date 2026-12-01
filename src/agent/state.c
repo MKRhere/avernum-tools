@@ -359,8 +359,7 @@ static void write_ground_items(struct json_writer *out, int center_x, int center
 			item.y < center_y - radius || item.y > center_y + radius)
 			continue;
 		/* What lies in a container shows up when it is searched; unexplored tiles are unknown. */
-		if ((item.flags & ITEM_CONTAINED) || item.x >= TOWN_SIZE || item.y >= TOWN_SIZE ||
-			!(GAME_BYTE(TOWN_FLAGS + item.x * TOWN_SIZE + item.y) & TOWN_FLAG_SEEN))
+		if ((item.flags & ITEM_CONTAINED) || !town_seen(item.x, item.y))
 			continue;
 		json_object_begin(out);
 		json_key(out, "position");
@@ -574,15 +573,16 @@ void write_state(struct json_writer *out, const struct json *request)
 
 		json_key(out, "acting");
 		json_write_int(out, GAME_I16(COMBAT_ACTIVE));
-		/* Who acts after the current creature this round. */
+		/* Who still acts this round after the current creature; the order is only built once a round starts. */
 		json_key(out, "turn_order");
 		json_array_begin(out);
-		for (slot = GAME_I16(TURN_NEXT); slot >= 0 && slot < CREATURE_COUNT; slot++) {
+		for (slot = GAME_I16(TURN_NEXT); GAME_I16(COMBAT_ACTIVE) >= 0 && slot >= 0 && slot < CREATURE_COUNT; slot++) {
 			int index = GAME_I16(TURN_ORDER + 2 * slot);
 
-			if (index < 0)
+			if (index < 0 || index >= CREATURE_COUNT)
 				break;
-			if (field16(creature(index), CREATURE_STATUS) == 1 && (index < PARTY_SIZE || creature_visible(index)))
+			if (index != GAME_I16(COMBAT_ACTIVE) && field16(creature(index), CREATURE_STATUS) == 1 &&
+				field16(creature(index), CREATURE_ACTION_POINTS) > 0 && (index < PARTY_SIZE || creature_visible(index)))
 				json_write_int(out, index);
 		}
 		json_array_end(out);

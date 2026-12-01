@@ -173,8 +173,11 @@ static int town_index(int x, int y)
 	return x * TOWN_SIZE + y;
 }
 
-static int town_seen(int x, int y)
+int town_seen(int x, int y)
 {
+	/* An outdoor combat arena isn't marked as explored, and the game shows all of it. */
+	if (GAME_I16(MODE) == MODE_COMBAT && !GAME_I16(COMBAT_IN_TOWN))
+		return town_inside(x, y);
 	return town_inside(x, y) && (GAME_BYTE(TOWN_FLAGS + town_index(x, y)) & TOWN_FLAG_SEEN);
 }
 

@@ -135,6 +135,8 @@ void write_spells(struct json_writer *out, int pc, int priest, int castable_only
 /* The party's position: the leader in town, the acting party member in combat, world coordinates outdoors. */
 void party_position(int *x, int *y);
 int creature_visible(int index);
+/* Whether the party has explored a tile of the town or combat map. */
+int town_seen(int x, int y);
 const char *attitude_name(int index);
 void write_map(struct json_writer *out, int radius);
 void write_outdoor_groups(struct json_writer *out, int radius);
