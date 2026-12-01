@@ -61,6 +61,7 @@ static struct {
 	/* get_items: names to take, or all. */
 	int all;
 	char names[8][64];
+	unsigned char exact[8];
 	int name_count;
 	/* choose */
 	int number;
@@ -455,17 +456,17 @@ static int cast_begin(struct action *action)
 
 /* get_items */
 
-/* Whether an item in the get items window has exactly this name. */
-static int window_has_exact(const char *wanted_name)
+/* Whether an item in the get items list, on any page of the window, has exactly this name. */
+static int list_has_exact(const char *wanted_name)
 {
-	int cell;
+	int entry;
 
-	for (cell = 0; cell < GET_ITEMS_CELLS; cell++) {
-		int index = get_items_cell(cell);
+	for (entry = 0; entry < GROUND_ITEM_COUNT; entry++) {
+		int index = GAME_I16(GET_ITEMS_LIST + 2 * entry);
 		struct game_item item;
 		char name[64];
 
-		if (index < 0)
+		if (index < 0 || index >= GROUND_ITEM_COUNT || GAME_I16(GROUND_ITEMS + index * ITEM_SIZE) <= 0)
 			continue;
 		item = load_item((const void *)(uintptr_t)(GROUND_ITEMS + index * ITEM_SIZE));
 		item_name(&item, name, sizeof(name));
@@ -475,7 +476,12 @@ static int window_has_exact(const char *wanted_name)
 	return 0;
 }
 
-/* A requested name takes items with exactly that name if there are any, otherwise items whose name contains it. */
+/*
+ * A requested name takes items with exactly that name if there were any when
+ * the window opened, otherwise items whose name contains it. Deciding once
+ * keeps "Leather Armor" from taking "Poor Leather Armor" after the exact one
+ * is picked up.
+ */
 static int wanted(const struct game_item *item)
 {
 	char name[64];
@@ -485,7 +491,7 @@ static int wanted(const struct game_item *item)
 		return 1;
 	item_name(item, name, sizeof(name));
 	for (i = 0; i < request.name_count; i++) {
-		if (window_has_exact(request.names[i]) ? _stricmp(name, request.names[i]) == 0 : contains(name, request.names[i]))
+		if (request.exact[i] ? _stricmp(name, request.names[i]) == 0 : contains(name, request.names[i]))
 			return 1;
 	}
 	return 0;
@@ -504,6 +510,13 @@ static enum step_result get_items_step(struct action *action)
 		return STEP_WAIT;
 	}
 	if (GAME_I16(SCREEN) == SCREEN_GET_ITEMS && top_dialog() < 0 && action->stage < 60) {
+		if (!action->values[2]) {
+			int i;
+
+			action->values[2] = 1;
+			for (i = 0; i < request.name_count; i++)
+				request.exact[i] = (unsigned char)list_has_exact(request.names[i]);
+		}
 		for (cell = 0; cell < GET_ITEMS_CELLS; cell++) {
 			int index = get_items_cell(cell);
 			struct game_item item;
