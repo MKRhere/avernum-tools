@@ -12,6 +12,7 @@ The agent relies on addresses in that executable, and checks that it is running 
 3. The window
 4. The MCP server
 5. Findings
+6. License
 
 ## 1. Parts
 
@@ -110,3 +111,7 @@ The agent runs requests at that point and hands the game queued keys one message
 
 `findings.md` describes the display code that `ddraw.dll` works with.
 `game-state.md` describes the game state and functions that the agent uses.
+
+## 6. License
+
+MIT; see `LICENSE`.
