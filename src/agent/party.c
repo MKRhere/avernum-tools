@@ -45,12 +45,14 @@ static void run_train(void)
 		request.changed++;
 	}
 	close_character_screen(0);
-	snprintf(message, sizeof(message), "Training: %s raised by %d level%s.", skill_name(request.skill),
-		request.changed, request.changed == 1 ? "" : "s");
-	add_message(message);
-	if (request.changed < request.levels)
-		call_failed(request.changed ? "only some levels could be bought (skill points, gold or the limit ran out)"
-			: "the skill can't be raised: not enough skill points or gold, or at its limit");
+	if (!request.changed) {
+		call_failed("the skill can't be raised here: not enough skill points or gold, at its limit, or not taught here");
+		return;
+	}
+	snprintf(message, sizeof(message), "%s raised by %d level%s%s", skill_name(request.skill), request.changed,
+		request.changed == 1 ? "" : "s",
+		request.changed < request.levels ? "; fewer than asked, as skill points, gold or the limit ran out" : "");
+	call_note(message);
 }
 
 int party_begin(struct action *action, const char *op)

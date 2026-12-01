@@ -85,6 +85,8 @@ int at_main_loop(void);
  */
 int begin_game_call(struct action *action, void (*run)(void));
 void call_failed(const char *message);
+/* Adds a note to an action that worked, for example one that did less than asked. */
+void call_note(const char *message);
 
 struct key {
 	UINT code;

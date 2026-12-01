@@ -91,9 +91,6 @@ Tiles the party hasn't explored are blank, and creatures appear only while the p
 
 ### Not yet tested in the game
 
-`train` calls the game's training routines the way the Character Info screen's buttons do, but hasn't been run against the game yet.
-Save before using it the first time.
-
 In combat, a missile that actually flies (the party had no ammunition), `use_item`, `give`, and party members dying or fleeing haven't been seen yet.
 
 ### How it works
