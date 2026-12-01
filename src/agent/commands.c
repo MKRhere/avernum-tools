@@ -168,7 +168,8 @@ static enum step_result target_step(struct action *action)
 		if (action->values[2] == 1)
 			fail(action, "that isn't one of the targets the game offered; the game only takes those (creatures, items and notable spaces in sight and range), not open ground or water");
 		else if (action->values[2] == 2)
-			fail(action, "the game didn't take the target; the log says why");
+			fail(action, "the game didn't take the target: it may be out of range or out of sight, or, for a missile, "
+				"there may be no ammunition. The log gives the game's reason when it shows one; \"Action canceled.\" is the agent leaving targeting");
 		break;
 	}
 	write_outcome(action);
