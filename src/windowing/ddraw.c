@@ -509,6 +509,16 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
 	if (!surface)
 		return CallWindowProcA(game_proc, window, message, wparam, lparam);
 
+	/*
+	 * F11 switches between the two window modes until the game next applies its
+	 * own setting. The game has no use for the key; keys go to a dialog while
+	 * one is open, so any of its windows takes it. Bit 30 marks auto-repeat.
+	 */
+	if (message == WM_KEYDOWN && wparam == VK_F11) {
+		if (!(lparam & (1 << 30)))
+			set_fullscreen(!fullscreen);
+		return 0;
+	}
 	if (message >= WM_MOUSEFIRST && message <= WM_MBUTTONDBLCLK) {
 		POINT point = {(short)LOWORD(lparam), (short)HIWORD(lparam)};
 

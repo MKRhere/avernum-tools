@@ -39,6 +39,7 @@ Everything is built for 32-bit x86, like the game.
 
 Copy `zig-out\bin\ddraw.dll` into the game folder, next to `Avernum 3.exe`.
 The game's "Avernum takes up full screen" setting then chooses between a borderless window that covers the monitor and a normal resizable one.
+F11 switches between the two while playing, until the game next applies its setting.
 
 The DLL also keeps the game going while its window isn't focused: sounds and music keep playing, and creatures' speech and AutoCombat carry on.
 It changes one byte of the game's code for each, and only where that code is what the DLL expects.
