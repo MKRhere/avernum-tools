@@ -1,0 +1,107 @@
+# Avernum 3 patch
+
+Tools for the Windows release of Avernum 3 (Spiderweb Software, 2002, GOG install): a resizable window, and an MCP server that lets a Claude session play the game.
+
+## Contents
+
+1. Parts
+2. Building
+3. The window
+4. The MCP server
+5. Findings
+
+## 1. Parts
+
+| Path | Output | What it is |
+|---|---|---|
+| `src/windowing` | `ddraw.dll` | Replaces the game's DirectDraw so that it runs in a scaled, resizable window. |
+| `src/agent` | `avernum3-agent.dll` | Runs inside the game. It answers requests from the MCP server on the game's own thread. |
+| `src/mcp` | `avernum3-mcp.exe` | The MCP server. It loads the agent into the running game and passes tool calls to it over a named pipe. |
+| `src/common` | – | JSON and pipe protocol code shared by the agent and the server. |
+
+The two DLLs are independent: the agent works with or without `ddraw.dll`.
+
+## 2. Building
+
+```powershell
+zig build
+```
+
+The three files go to `zig-out\bin`.
+Everything is built for 32-bit x86, like the game.
+`zig build -Doptimize=debug` builds with debug information.
+
+## 3. The window
+
+Copy `zig-out\bin\ddraw.dll` into the game folder, next to `Avernum 3.exe`.
+The game's "Avernum takes up full screen" setting then chooses between a borderless window that covers the monitor and a normal resizable one.
+
+## 4. The MCP server
+
+### Connecting
+
+Add the server to Claude Code:
+
+```powershell
+claude mcp add avernum3 -- "C:\Users\mkr\Documents\Code\mkr\avernum3-patch\zig-out\bin\avernum3-mcp.exe"
+```
+
+The server finds the running game by its window, or starts it with the `launch` tool.
+On its first tool call it loads the agent into the game.
+The game doesn't need to be in front, and nothing is written to the game folder.
+
+Windows keeps `avernum3-mcp.exe` locked while it runs, so reconnect the server after rebuilding it.
+The agent is loaded from a copy in `zig-out\bin\loaded`, so `zig build` can replace `avernum3-agent.dll` while the game runs; `reload_agent` then swaps the new build into the game.
+
+### Tools
+
+Positions are `[x, y]` on the map: x grows to the east and y to the south, so north is y − 1.
+The game draws north towards the upper right of the screen; the tools never use screen directions.
+
+Every action waits until the game is ready for input again and returns the mode, the party's position and condition, and the message log lines it caused.
+
+| Tool | What it does |
+|---|---|
+| `state` | Mode, screen, area, date, gold, the party (HP, SP, conditions, equipment, pack), visible creatures with their attitude, items on the ground, the map, and whatever the game is asking: a dialog, conversation, shop or targets. |
+| `move` | Walks one or more steps in a compass direction. Stops when blocked, when a door opens, when the mode or the combat turn changes, when a dialog or screen opens, or when a message appears. |
+| `talk`, `choose` | Starts a conversation with a creature; answers conversation options and dialog buttons by number or by part of their text. |
+| `look` | Looks at a creature or a tile, which also searches containers and reads signs next to the party. |
+| `get_items` | Picks up items in reach, all of them or by name, leaving others' property alone unless asked. |
+| `cast`, `fire` | Casts a mage or priest spell on creatures or a party member; fires a missile in combat. |
+| `equip`, `unequip`, `give`, `drop`, `use_item` | Inventory actions, through the game's own item routines. |
+| `select`, `switch_places`, `train` | Party actions. |
+| `buy`, `sell`, `identify`, `leave_shop` | Shop actions. |
+| `press` | Presses the game's keys, one at a time, without dropping any: `f` and `e` start and end combat, `d` parries, `w` waits, `r` rests, `escape` cancels. |
+| `click` | Clicks a point in the game's 800 × 600 coordinates. |
+| `wait` | Waits until the game is ready for input. |
+| `save`, `load` | Saves to the current file or a new one; loads a file. |
+| `screenshot` | A picture of the game window and its dialogs, for context. |
+| `launch` | Starts the game if it isn't running. |
+| `reload_agent` | Loads a new build of the agent into the running game. |
+
+Party members are numbered 0 to 3 in every tool, and on the map.
+Creatures are identified by the `id` the state gives them.
+
+### The map
+
+The state's map has north at the top, one character per tile, and a row label with y on each line; two ruler lines above give the tens and ones of x.
+Avernum 3 puts walls, doors and fences on the sides of tiles, and draws the near ones cut away; between two tiles the map shows `|` or `-` where movement between them is blocked.
+A `legend` lists the characters used, and `features` names the doors, signs and containers in view.
+Tiles the party hasn't explored are blank, and creatures appear only while the party can see them.
+
+### Not yet tested in the game
+
+`buy`, `sell`, `identify`, `leave_shop` and `train` call the game's shop and training routines the way its own buttons do, but haven't been run against the game yet.
+Save before using them the first time.
+
+### How it works
+
+The agent replaces the game's import of `GetMessageA`.
+The game calls it in its main loop and in its dialog loop, so the agent runs on the game's thread whenever the game waits for input.
+When the game's message queue is empty there, the game has finished with everything it was given.
+The agent runs requests at that point and hands the game queued keys one message at a time, so none is lost to the game's key-repeat limit or its input flushes.
+
+## 5. Findings
+
+`findings.md` describes the display code that `ddraw.dll` works with.
+`game-state.md` describes the game state and functions that the agent uses.

@@ -1,0 +1,152 @@
+# Avernum 3 game state
+
+Analysis of `Avernum 3.exe` from the GOG install, for the agent in `src/agent`.
+The addresses come from static analysis and were checked against the running game.
+`src/agent/game.h` holds the same addresses with the record layouts.
+
+## Contents
+
+1. Input
+2. Modes and screens
+3. Creatures and the party
+4. Items
+5. Maps
+6. Dialogs, conversations and targeting
+7. Game functions the agent calls
+
+## 1. Input
+
+The game reads input only through window messages.
+It doesn't call `GetKeyState`, `GetAsyncKeyState` or DirectInput.
+
+| Address | What |
+|---|---|
+| `0x4088B0` | `GetMessageA` in the main loop; the return address is `0x4088B6` |
+| `0x42401A` | `GetMessageA` in the modal dialog loop `0x423FD0` |
+| `0x438B00` | Polls `PeekMessageA` for a key or a click, and removes it |
+| `0x454EE0` | Removes every queued key and mouse message |
+
+Both loops call `TranslateAcceleratorA`, `TranslateMessage` and `DispatchMessageA`.
+The main window's `WM_KEYDOWN` handler only maps the numpad, the arrows, Escape and F1; letters, digits and punctuation act through `WM_CHAR`.
+A `WM_KEYDOWN` and a `WM_CHAR` for the same letter therefore deliver it twice.
+
+The `WM_KEYDOWN` handler ignores a key while the byte at `0xC8B73D` is set, and sets it after each key.
+`WM_TIMER` 3, a 50 ms timer that only fires when the queue is empty, clears it.
+Together with the two input flushes above, this is why quick or queued keys get lost.
+The agent clears the byte before each key it gives the game, and gives the next key only when the game is waiting for input again.
+
+Directions: north is y − 1, south y + 1, east x + 1, west x − 1.
+The arrow keys move north, south, east and west; numpad 6, 8, 2 and 4 move north-east, north-west, south-east and south-west.
+The game draws north towards the upper right of the screen, so numpad keys move by screen direction.
+
+## 2. Modes and screens
+
+| Address | Values |
+|---|---|
+| `0xC7B970` (i16) | 0 title screen, 2 party creation, 10 outdoors, 20 town, 30 combat |
+| `0xC6C3EE` (i16) | 0 map, 1 look target, 2 talk target, 3 talking, 4 spell targets, 5 shop, 6 mage spells, 8 get items, 13 character info, 17 spell on a party member, 18 missile target, 20 priest spells, 21 file menu |
+| `0xC5CA94` (i32) | The party's age in turns, the game's clock |
+| `0x4BA2EC`, `0x4BA3EC` | The area name and the date shown under the map |
+| `0xC64A78` (i16) | Current town; its strings are at `[0xC5CA88]`, 256 bytes each, string 0 the town name |
+| `0xC6DD7C` (i16) | Active party member |
+| `0xC89568` (i16) | Creature whose turn it is in combat; the turn order is `i16[120]` at `0xC0C218`, from slot `[0xC8AE6A]` |
+
+## 3. Creatures and the party
+
+120 records of `0x3D0` bytes at `0xC1BF70`.
+Records 0 to 3 are the party, 4 and 5 are unused, and 6 onwards are the creatures of the current town or combat.
+The save file stores these records as they are.
+
+| Offset | Field |
+|---|---|
+| `+0x000` | i16 status: 0 absent, 1 alive, 2 dead, 3 dust, 4 stone |
+| `+0x002` | name, `char[20]` |
+| `+0x016`, `+0x07A` | effective and trained skills, `i16[50]` |
+| `+0x0DE`, `+0x0E0` | maximum and current HP |
+| `+0x0E2`, `+0x0E4` | maximum and current SP |
+| `+0x0E8`, `+0x0EC`, `+0x0F0` | experience (i32), skill points, level |
+| `+0x0F2` | status effects, `i16[35]` (poisoned, blessed, hasted, webbed, …) |
+| `+0x138` | 32 items of 10 bytes: slots 0 to 12 equipped, 13 to 31 the pack |
+| `+0x278`, `+0x28C` | mage and priest spell levels, `u8[20]` |
+| `+0x2C4` | attitude: 10 and above hostile, 4 to 9 allied, below 4 friendly |
+| `+0x2CA` | dialogue; 0 or above means the creature talks |
+| `+0x2CE` | action points in combat |
+| `+0x2DA` | position, x and y bytes |
+| `+0x380`, `+0x3A8` | the two lines the creature says, `char[40]` |
+
+The party's leader is the first living party member.
+`0xC6C476` is the centre of the view and lags behind when members switch places.
+Gold is the i16 at `0xC5CA98`, reputation the i16 at `0xC5CA9C`.
+
+## 4. Items
+
+An item is 10 bytes: i16 type, x and y on the ground, charges, flags (1 identified, 2 not yours, 4 in a container, 8 cursed), a drawing offset, and an i16 enchantment.
+The game passes an item by value as three dwords.
+Item types are 500 records of `0x58` bytes at `[0xC69C88]`: +0 variety, +0x1A weight, +0x1E always identified, +0x26 name, +0x44 unidentified name.
+Each variety has one equipment slot.
+The pack is kept sorted without gaps, so pack slot numbers change after every change.
+Items on the ground of the current town are 300 records at `0xC01E28`.
+
+## 5. Maps
+
+### Town and combat
+
+64 × 64 bytes per layer, indexed x × 64 + y; the town size is `{64, 48, 32}[[0xC6C3DE]]`.
+
+| Address | Layer |
+|---|---|
+| `0xC029E0` | terrain |
+| `0xC039E0` | floor |
+| `0xC0B100` | movement mask: bit d set means side d blocks movement (0 north, 2 west, 4 south, 6 east, odd bits the corners); `0xFF` impassable |
+| `0xC57320` | sight mask, laid out like the movement mask |
+| `0xBFBC68` | 0x20 items here, 0x40 seen |
+| `0xC3DC30` | barriers, webs, crates, barrels, mirrors |
+| `0xC430F0` | spell fields |
+
+Moving from tile A to its neighbour B in direction d is blocked when A's mask has bit d or B's mask has bit (d + 4) mod 8, or when a creature, a force barrier or a horse is on B.
+`0x44F940(x | y << 8)` tells whether the party can see a tile.
+
+Terrain records are 80 bytes at `0xC751AE`; ids 240 to 255 in town come from `0xC8A7FA`.
++48 to +51 block the north, west, south and east sides, +52 to +55 block sight on them, +58 means the terrain covers the floor, and +74 is the special property: 11 container, 12 sign, 13 closed door, 15 and 16 locked doors, 17 switch or open door, 19 to 30 slopes and stairs, 34 bridge.
+Floor records are 22 bytes at `0xC7A1AE`; +2 = 1 means the floor can't be walked on (water, darkness, pits).
+
+### Outdoors
+
+A 96 × 96 window of four 48 × 48 sections: terrain `0xC070D0`, floor `0xC40988`, explored `0xC19B70`, indexed x × 96 + y.
+The party's window position is at `0xC60564` and the window's corner section at `0xC60560`; world coordinates are corner × 48 + position.
+The loaded sections are at `0xBF3B78 + slot × 0x203C`, with their town entrances at +0x1C2C.
+Wandering groups are 30 records of `0x34` bytes at `0xC638E4`.
+
+## 6. Dialogs, conversations and targeting
+
+The dialog engine is the one of Blades of Exile.
+A dialog slot (15 of them) is open while its i16 at `0xC6C32A` is 0 or above; the open dialog with the highest value takes the input.
+Its 500 items share arrays by template id: text at `0xC508C8` and `0xC67F80`, keys at `0xC5C31C`, rectangles at `0xBFE0F0`.
+Template buttons take their labels from `0x4B83A8`; the custom choice dialog (900), used for locked doors and special encounters, from string resources 300 onwards.
+
+The conversation is drawn in the main window while the screen is 3.
+The option nodes are at `0xC563A0` and the dialogue block at `[0xC69C84]`; `0xC6C464` and `0xC6C460` say which texts are shown.
+The keys `1` to `8` choose an option and Escape ends the conversation.
+
+Look, talk, missiles and spells put letters on their targets: 26 x, y pairs at `0xC67DE4`, entry i for the letter `a` + i.
+Look also takes a click on any space; `0x431640` gives a tile's rectangle in the view, and the game clicks at its left + 0x17, top + 0x18.
+
+The message log is a ring of 70 lines of `0x48` bytes at `0xC3EC48`; the game writes the line `[0x4CC638]` next.
+
+## 7. Game functions the agent calls
+
+All are cdecl.
+The agent calls them from its `GetMessageA` hook, at the main loop, as the game's own click handlers do.
+
+| Address | Function |
+|---|---|
+| `0x4257C0` | save the game (1 asks for a file name first) |
+| `0x424EC0` | load a game |
+| `0x443EC0`, `0x443CD0`, `0x442E80` | equip, take an item from a slot, add an item to a pack |
+| `0x444AC0`, `0x444490`, `0x480E90` | give, drop, use an item |
+| `0x417300`, `0x4170A0` | buy a shop entry, leave the shop |
+| `0x415F40`, `0x416BC0`, `0x416240` | open the character screen, raise a skill, close the screen |
+| `0x496690` | switch places (called once for each of the two members) |
+| `0x4A2A10` | set the active party member |
+
+After an action that takes time, the game's click handler runs the tail at `0x491C3D`, which the agent repeats in `after_action`.
