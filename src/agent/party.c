@@ -32,7 +32,7 @@ static void run_switch_places(void)
 
 static void run_train(void)
 {
-	char message[96];
+	char message[160];
 	int i;
 
 	request.changed = 0;
@@ -49,8 +49,10 @@ static void run_train(void)
 		call_failed("the skill can't be raised here: not enough skill points or gold, at its limit, or not taught here");
 		return;
 	}
-	snprintf(message, sizeof(message), "%s raised by %d level%s%s", skill_name(request.skill), request.changed,
-		request.changed == 1 ? "" : "s",
+	snprintf(message, sizeof(message), "%s raised by %d level%s to %d (%d with bonuses)%s", skill_name(request.skill),
+		request.changed, request.changed == 1 ? "" : "s",
+		GAME_I16((uintptr_t)creature(request.pc) + CREATURE_BASE_SKILLS + 2 * request.skill),
+		GAME_I16((uintptr_t)creature(request.pc) + CREATURE_SKILLS + 2 * request.skill),
 		request.changed < request.levels ? "; fewer than asked, as skill points, gold or the limit ran out" : "");
 	call_note(message);
 }

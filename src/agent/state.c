@@ -242,13 +242,14 @@ void write_conditions(struct json_writer *out, const uint8_t *record)
 		json_object_end(out);
 }
 
-static void write_skills(struct json_writer *out, const uint8_t *record)
+/* The effective levels at CREATURE_SKILLS add bonuses, such as those from the statistics; training raises the levels at CREATURE_BASE_SKILLS. */
+static void write_skills(struct json_writer *out, const uint8_t *record, int offset)
 {
 	int i;
 
 	json_object_begin(out);
 	for (i = 0; i < SKILL_COUNT; i++) {
-		int level = field16(record, CREATURE_SKILLS + 2 * i);
+		int level = field16(record, offset + 2 * i);
 
 		if (level) {
 			json_key(out, skill_names[i]);
@@ -311,7 +312,9 @@ static void write_party_member(struct json_writer *out, int pc, int detail)
 	}
 	if (detail > 1) {
 		json_key(out, "skills");
-		write_skills(out, record);
+		write_skills(out, record, CREATURE_SKILLS);
+		json_key(out, "trained_skills");
+		write_skills(out, record, CREATURE_BASE_SKILLS);
 		json_key(out, "mage_spells");
 		write_spells(out, pc, 0, 0);
 		json_key(out, "priest_spells");
