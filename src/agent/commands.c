@@ -578,7 +578,7 @@ static int get_items_begin(struct action *action)
 
 /* attack: in Avernum 3 a character attacks by moving into the creature. */
 
-static UINT direction_key(int dx, int dy)
+UINT direction_key(int dx, int dy)
 {
 	static const UINT keys[3][3] = {
 		/* dy = -1, 0, +1 for dx = -1 */

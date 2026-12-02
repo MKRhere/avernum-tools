@@ -144,6 +144,16 @@ void write_spells(struct json_writer *out, int pc, int priest, int castable_only
 /* The party's position: the leader in town, the acting party member in combat, world coordinates outdoors. */
 void map_offset(int *x, int *y);
 void party_position(int *x, int *y);
+/* Routes, in town positions or outdoor window positions (map.c). */
+int route_size(void);
+int route_seen(int x, int y);
+#define ROUTE_NEVER -1
+int route_cost(int x, int y);
+int closed_door_edge(int x, int y, int side);
+/* The key that moves the party by dx and dy, each -1, 0 or 1 (commands.c). */
+UINT direction_key(int dx, int dy);
+/* goto: walks the party to a position over explored ground (route.c). */
+int goto_begin(struct action *action);
 /* The name of the area the party is in, as the game shows it under the map. */
 void area_name(char *name, int size);
 int creature_visible(int index);

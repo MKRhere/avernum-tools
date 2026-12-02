@@ -114,6 +114,7 @@ While it tests a table, counter, bed or altar (terrain special 32), it clears th
 | `0xC430F0` | spell fields |
 
 Moving from tile A to its neighbour B in direction d is blocked when A's mask has bit d or B's mask has bit (d + 4) mod 8, or when a creature, a force barrier or a horse is on B.
+The game's own check is `0x453850(loc, side)`, "is entering loc through side blocked", with loc as x | y << 8 and the sides numbered 0 north, 1 north-west, 2 west, 3 south-west, 4 south, 5 south-east, 6 east, 7 north-east (as `0x453D80(loc, dir)` steps); side + 10 ignores creatures, and outdoors it uses the terrain records, water floors and wandering groups instead of the mask.
 `0x452C00(A, B)` compares the heights (`0xC049E0`, or `0xC59EF8` outdoors): 1 for the same level or along a slope, 0 for a step up that can't be taken, 2 for a drop, which the game offers as a jump.
 `0x44F940(x | y << 8)` tells whether the party can see a tile.
 

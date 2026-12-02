@@ -276,6 +276,20 @@ enum terrain_special {
 
 /* uint8_t can_see(loc): whether the party can see the tile; fills the game's visibility cache. */
 #define can_see_tile GAME_FUNCTION(0x44F940, uint8_t, uint32_t)
+/*
+ * int16_t height_step(from, to), locations as x | y << 8 (window positions
+ * outdoors): 1 for a step on the same level or along a slope, 0 for a step up
+ * that can't be taken, 2 for a drop. Reads only.
+ */
+#define height_step GAME_FUNCTION(0x452C00, int16_t, uint32_t, uint32_t)
+/*
+ * uint8_t step_blocked(loc, side): whether entering loc through its side
+ * (0 north, 1 north-west, 2 west, … 7 north-east) is blocked, by the town's
+ * movement mask or, outdoors, the terrain; side + 10 ignores creatures. The
+ * game's core move check (0x453850). Reads only.
+ */
+#define step_blocked GAME_FUNCTION(0x453850, uint8_t, uint32_t, int)
+#define SIDE_IGNORING_CREATURES 10
 
 /*
  * Surfaces: the game's offscreen bitmaps. A surface is a block of at least

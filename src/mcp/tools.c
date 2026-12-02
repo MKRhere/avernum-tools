@@ -61,6 +61,20 @@ static const struct tool tools[] = {
 		"\"required\":[\"direction\"]}",
 	},
 	{
+		"goto", "goto",
+		"Walks the party to a position in the current town, or in the loaded outdoor area, by the shortest route "
+		"over tiles it has explored, opening closed doors on the way. It keeps off damaging ground, spell fields, "
+		"objects, trapdoors, creatures and, outdoors, town entrances and wandering groups, unless the position is "
+		"one of them. It crosses a scripted-event tile (? on the map) only when the way around is about 30 steps "
+		"longer or there is none. It stops when it arrives, when the mode changes (combat, a town "
+		"entered), when a dialog or screen opens, when a message appears, or when the way is blocked; stopped says "
+		"which, and steps_left how far the position still is. Not in combat or in a boat.",
+		"{\"type\":\"object\",\"properties\":{\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},"
+		"\"minItems\":2,\"maxItems\":2,\"description\":\"[x, y] as the state gives positions.\"},"
+		"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":250,\"description\":\"The most steps to take. Default 100.\"}},"
+		"\"required\":[\"position\"]}",
+	},
+	{
 		"press", "keys",
 		"Presses keys in the game one at a time, waiting after each until the game is ready for input again, "
 		"so no key is dropped. Keys go to the open game dialog if there is one. Key names: one character "

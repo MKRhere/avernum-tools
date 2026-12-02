@@ -68,13 +68,6 @@ static const struct {
 
 #define LEGEND_COUNT (sizeof(legend) / sizeof(legend[0]))
 
-/*
- * int16_t height_step(from, to), locations as x | y << 8 (window positions
- * outdoors): 1 for a step on the same level or along a slope, 0 for a step up
- * that can't be taken, 2 for a drop. Reads only.
- */
-#define height_step GAME_FUNCTION(0x452C00, int16_t, uint32_t, uint32_t)
-
 /* What lies between a tile and its neighbour. */
 enum edge {
 	EDGE_NONE,
@@ -873,6 +866,74 @@ void write_map(struct json_writer *out, int radius)
 	json_key(out, "features");
 	write_features(out, &view);
 	json_object_end(out);
+}
+
+/* Routes, in town positions or outdoor window positions. */
+
+int route_size(void)
+{
+	return GAME_I16(MODE) == MODE_OUTDOORS ? OUTDOOR_SIZE : town_size();
+}
+
+int route_seen(int x, int y)
+{
+	return GAME_I16(MODE) == MODE_OUTDOORS ? outdoor_seen(x, y) : town_seen(x, y);
+}
+
+/*
+ * What a scripted event's tile costs a route, in steps: a route walks up to
+ * this many steps further to keep off one, but crosses it when there is no
+ * other way, since some events cover the only doorway into a part of a town.
+ */
+#define EVENT_COST 30
+
+/*
+ * What stepping onto a tile costs a route: 1, EVENT_COST for a scripted event,
+ * or ROUTE_NEVER for a tile to keep off unless the route ends there. Those are
+ * damaging ground; in town spell fields, objects, trapdoors and creatures;
+ * outdoors town entrances, which a step enters, and wandering groups, which
+ * start a fight.
+ */
+int route_cost(int x, int y)
+{
+	const uint8_t *terrain, *floor;
+	int index, i;
+
+	if (GAME_I16(MODE) == MODE_OUTDOORS) {
+		terrain = outdoor_terrain(x, y);
+		floor = floor_record(GAME_BYTE(OUTDOOR_FLOOR + x * OUTDOOR_SIZE + y));
+		if (town_entrance_at(x, y) >= 0 || outdoor_group_at(x, y) >= 0 || terrain_symbol(terrain, floor) == 'x')
+			return ROUTE_NEVER;
+		return 1;
+	}
+	index = town_index(x, y);
+	terrain = terrain_record(GAME_BYTE(TOWN_TERRAIN + index));
+	floor = floor_record(GAME_BYTE(TOWN_FLOOR + index));
+	i = creature_at(x, y);
+	/* Bit 0x01 of the objects only keeps monsters out. */
+	if (terrain_symbol(terrain, floor) == 'x' || (GAME_BYTE(TOWN_FIELDS + index) & 0xF6) ||
+		(GAME_BYTE(TOWN_OBJECTS + index) & 0xFE) || trapdoor(GAME_BYTE(TOWN_TERRAIN + index)) ||
+		(i >= 0 && creature_visible(i)))
+		return ROUTE_NEVER;
+	return town_trigger(x, y) ? EVENT_COST : 1;
+}
+
+static const uint8_t *route_terrain(int x, int y)
+{
+	if (GAME_I16(MODE) == MODE_OUTDOORS)
+		return outdoor_inside(x, y) ? outdoor_terrain(x, y) : NULL;
+	return town_inside(x, y) ? terrain_record(GAME_BYTE(TOWN_TERRAIN + town_index(x, y))) : NULL;
+}
+
+/* Whether the edge on a side of a tile (0 north, 2 west, 4 south, 6 east) is a closed door, which a step into it opens. */
+int closed_door_edge(int x, int y, int side)
+{
+	int nx = x + (side == SIDE_EAST) - (side == SIDE_WEST);
+	int ny = y + (side == SIDE_SOUTH) - (side == SIDE_NORTH);
+	const uint8_t *here = route_terrain(x, y), *there = route_terrain(nx, ny);
+
+	return (here && door_symbol(here) == 'D' && door_side(here) == side) ||
+		(there && door_symbol(there) == 'D' && door_side(there) == (side + 4) % 8);
 }
 
 void write_outdoor_groups(struct json_writer *out, int radius)

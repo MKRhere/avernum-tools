@@ -77,6 +77,7 @@ Every action waits until the game is ready for input again and returns the mode,
 |---|---|
 | `state` | Mode, screen, area, date, gold, reputation, the number of current quests, the party (HP, SP, conditions, equipment, pack; with `skills`, also skills with their bonuses and as trained, spells and abilities), visible creatures with their attitude, items on the ground, the map, and whatever the game is asking: a dialog, conversation, shop, targets, or the spell, ability or potion list with the keys that choose from it. |
 | `quests` | The party's current quests, as the character info screen lists them. |
+| `goto` | Walks to a position in the current town or the loaded outdoor area by the shortest route over explored tiles, opening doors and keeping off hazards, and off event tiles unless the way around is much longer. Stops like `move`, and says how far the position still is. |
 | `move` | Walks one or more steps in a compass direction. Stops when blocked, when a door opens, when the mode or the combat turn changes, when a dialog or screen opens, or when a message appears. |
 | `talk`, `choose` | Starts a conversation with a creature; answers conversation options and dialog buttons by number or by part of their text, and fills in a dialog's text box. |
 | `look` | Looks at a creature or a space the game offers as a target, which also searches containers and reads signs next to the party. The game doesn't look at open ground or water. |

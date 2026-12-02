@@ -1,0 +1,278 @@
+/*
+ * goto: walks the party to a position in the current town or the loaded
+ * outdoor area, over tiles it has explored.
+ *
+ * Before each step the agent plans the shortest route again, so creatures that
+ * moved and doors that opened are taken into account. The route keeps off
+ * scripted events where a short detour avoids them. A step is legal when the
+ * game's own move check allows it (step_blocked, ignoring creatures, and
+ * height_step); a closed door counts as open, since walking into it opens it.
+ * The walk stops as move does: when the mode changes, a dialog or screen opens,
+ * a message appears, or the party can't go on.
+ */
+#include <string.h>
+
+#include "agent.h"
+#include "game.h"
+
+#define MAX_SIZE OUTDOOR_SIZE
+/* A request has 60 seconds (agent.c); a step takes a fraction of a second. */
+#define DEFAULT_STEPS 100
+#define MAX_STEPS 250
+/* Steps in a row that didn't move the party before the walk gives up. */
+#define BLOCKED_TRIES 2
+
+/* By side, as the game numbers them: north, north-west, west, south-west, south, south-east, east, north-east. */
+static const int step_dx[8] = {0, -1, -1, -1, 0, 1, 1, 1};
+static const int step_dy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+
+#define MAX_TILES (MAX_SIZE * MAX_SIZE)
+
+static int16_t came_from[MAX_TILES];
+static int32_t cost[MAX_TILES];
+/* The tiles reached but not yet settled, as a binary heap ordered by cost, and each tile's place in it (-1 when not there). */
+static int16_t heap[MAX_TILES];
+static int16_t heap_place[MAX_TILES];
+static int heap_size;
+
+static void heap_set(int place, int tile)
+{
+	heap[place] = (int16_t)tile;
+	heap_place[tile] = (int16_t)place;
+}
+
+/* Moves a tile towards the top of the heap after its cost went down, or after it was added. */
+static void heap_rise(int tile)
+{
+	int place = heap_place[tile];
+
+	while (place > 0 && cost[heap[(place - 1) / 2]] > cost[tile]) {
+		heap_set(place, heap[(place - 1) / 2]);
+		place = (place - 1) / 2;
+	}
+	heap_set(place, tile);
+}
+
+/* Removes and returns the tile that costs least. */
+static int heap_pop(void)
+{
+	int top = heap[0], tile = heap[--heap_size], place = 0;
+
+	heap_place[top] = -1;
+	if (heap_size == 0)
+		return top;
+	for (;;) {
+		int child = place * 2 + 1;
+
+		if (child + 1 < heap_size && cost[heap[child + 1]] < cost[heap[child]])
+			child++;
+		if (child >= heap_size || cost[heap[child]] >= cost[tile])
+			break;
+		heap_set(place, heap[child]);
+		place = child;
+	}
+	heap_set(place, tile);
+	return top;
+}
+
+static uint32_t loc(int x, int y)
+{
+	return (uint32_t)x | (uint32_t)y << 8;
+}
+
+/* Whether the party may step from a tile to its neighbour on a side. */
+static int can_step(int x, int y, int side)
+{
+	int nx = x + step_dx[side], ny = y + step_dy[side];
+	uint32_t from = loc(x, y), to = loc(nx, ny);
+
+	/* A step up that is too high can't be taken, and a drop asks whether to jump. */
+	if (height_step(from, to) != 1)
+		return 0;
+	/* The destination's side that faces the tile the party comes from. */
+	if (!step_blocked(to, (side + 4) % 8 + SIDE_IGNORING_CREATURES))
+		return 1;
+	return side % 2 == 0 && closed_door_edge(x, y, side);
+}
+
+/*
+ * Plans the cheapest route over explored tiles, in town or outdoor window
+ * positions, with each tile costing what route_cost says. Returns its length
+ * in steps and the first step in dx and dy, or -1 if there is none.
+ */
+static int plan(int x, int y, int target_x, int target_y, int *dx, int *dy)
+{
+	int size = route_size(), length = 0;
+	int start = x * size + y, goal = target_x * size + target_y, tile;
+
+	if (size <= 0 || size > MAX_SIZE)
+		return -1;
+	for (tile = 0; tile < size * size; tile++) {
+		came_from[tile] = -1;
+		heap_place[tile] = -1;
+	}
+	came_from[start] = (int16_t)start;
+	cost[start] = 0;
+	heap_size = 1;
+	heap_set(0, start);
+	while (heap_size > 0) {
+		int current = heap_pop(), cx = current / size, cy = current % size, side;
+
+		if (current == goal)
+			break;
+		for (side = 0; side < 8; side++) {
+			int nx = cx + step_dx[side], ny = cy + step_dy[side], next = nx * size + ny, step;
+
+			/* A tile reached and no longer in the heap already has its cheapest route. */
+			if (nx < 0 || ny < 0 || nx >= size || ny >= size || (came_from[next] >= 0 && heap_place[next] < 0) ||
+				!route_seen(nx, ny))
+				continue;
+			step = next == goal ? 1 : route_cost(nx, ny);
+			if (step == ROUTE_NEVER || (came_from[next] >= 0 && cost[next] <= cost[current] + step) ||
+				!can_step(cx, cy, side))
+				continue;
+			came_from[next] = (int16_t)current;
+			cost[next] = cost[current] + step;
+			if (heap_place[next] < 0)
+				heap_set(heap_size++, next);
+			heap_rise(next);
+		}
+	}
+	if (came_from[goal] < 0)
+		return -1;
+	for (tile = goal; came_from[tile] != start; tile = came_from[tile])
+		length++;
+	*dx = tile / size - x;
+	*dy = tile % size - y;
+	return length + 1;
+}
+
+/* A town tile's terrain, to see a door open; -1 outdoors. */
+static int town_terrain(int x, int y)
+{
+	if (GAME_I16(MODE) == MODE_OUTDOORS || x < 0 || y < 0 || x >= TOWN_SIZE || y >= TOWN_SIZE)
+		return -1;
+	return GAME_BYTE(TOWN_TERRAIN + x * TOWN_SIZE + y);
+}
+
+/* The terrain of both tiles of a step; a door on the edge between them belongs to one of the two. */
+static int step_terrain(int x, int y, int dx, int dy)
+{
+	return town_terrain(x, y) << 8 | (town_terrain(x + dx, y + dy) & 0xFF);
+}
+
+/*
+ * values: 0 and 1 the target, 2 and 3 the position before the step (world
+ * positions outdoors), 4 the mode at the start, 5 the log line before the
+ * step, 6 steps in a row that didn't move the party, 7 and 8 the step, 9 the
+ * terrain of the step's two tiles before it.
+ */
+static enum step_result goto_step(struct action *action)
+{
+	const char *stopped = NULL;
+	int x, y, offset_x, offset_y, dx = 0, dy = 0, remaining = -1, door_opened = 0;
+
+	party_position(&x, &y);
+	if (action->stage > 0) {
+		if (x == action->values[2] && y == action->values[3]) {
+			/* A closed door turns into an open one and the party stays put; the next step goes through. */
+			door_opened = step_terrain(x, y, action->values[7], action->values[8]) != action->values[9];
+			if (!door_opened && ++action->values[6] >= BLOCKED_TRIES)
+				stopped = "blocked";
+		} else {
+			action->count++;
+			action->values[6] = 0;
+		}
+		if (!stopped && GAME_I16(MODE) != action->values[4])
+			stopped = "mode changed";
+		if (!stopped && top_dialog() >= 0)
+			stopped = "dialog opened";
+		if (!stopped && GAME_I16(SCREEN) != SCREEN_NORMAL)
+			stopped = "screen opened";
+		if (!stopped && !door_opened && log_has_news((unsigned)action->values[5]))
+			stopped = "message";
+	}
+	if (!stopped && x == action->values[0] && y == action->values[1])
+		stopped = "arrived";
+	if (!stopped && action->stage >= action->limit)
+		stopped = "step limit";
+	if (!stopped) {
+		map_offset(&offset_x, &offset_y);
+		remaining = plan(x - offset_x, y - offset_y, action->values[0] - offset_x, action->values[1] - offset_y, &dx, &dy);
+		if (remaining < 0)
+			stopped = "no route";
+	}
+	if (!stopped) {
+		action->values[2] = x;
+		action->values[3] = y;
+		action->values[5] = (int)log_position();
+		action->values[7] = dx;
+		action->values[8] = dy;
+		action->values[9] = step_terrain(x, y, dx, dy);
+		action->stage++;
+		input_key(direction_key(dx, dy), 0);
+		return STEP_WAIT;
+	}
+	json_key(action->out, "moved");
+	json_write_int(action->out, action->count);
+	json_key(action->out, "stopped");
+	json_write_string(action->out, stopped);
+	/* How far the target still is, when the walk ended early on a route. */
+	if (strcmp(stopped, "arrived") != 0 && strcmp(stopped, "no route") != 0 && top_dialog() < 0 &&
+		GAME_I16(MODE) == action->values[4]) {
+		map_offset(&offset_x, &offset_y);
+		remaining = plan(x - offset_x, y - offset_y, action->values[0] - offset_x, action->values[1] - offset_y, &dx, &dy);
+		if (remaining > 0) {
+			json_key(action->out, "steps_left");
+			json_write_int(action->out, remaining);
+		}
+	}
+	write_outcome(action);
+	return STEP_DONE;
+}
+
+int goto_begin(struct action *action)
+{
+	int position = json_get(action->request, 0, "position");
+	int mode = GAME_I16(MODE), x, y, offset_x, offset_y;
+
+	if (mode != MODE_OUTDOORS && mode != MODE_TOWN) {
+		fail(action, mode == MODE_COMBAT ? "goto doesn't work in combat; use move" : "no game is in progress");
+		return 0;
+	}
+	if (GAME_I16(SCREEN) != SCREEN_NORMAL || top_dialog() >= 0) {
+		fail(action, "a dialog or screen is open; answer or close it first");
+		return 0;
+	}
+	if (GAME_I16(BOAT_IN_USE) >= 0) {
+		fail(action, "goto doesn't steer boats; use move");
+		return 0;
+	}
+	if (json_type_of(action->request, position) != JSON_ARRAY || action->request->tokens[position].size != 2) {
+		fail(action, "position is required: [x, y] as the state gives positions");
+		return 0;
+	}
+	x = json_int(action->request, json_element(action->request, position, 0), -1);
+	y = json_int(action->request, json_element(action->request, position, 1), -1);
+	map_offset(&offset_x, &offset_y);
+	if (x - offset_x < 0 || y - offset_y < 0 || x - offset_x >= route_size() || y - offset_y >= route_size()) {
+		fail(action, mode == MODE_OUTDOORS ? "the position is outside the loaded outdoor area; go closer first" :
+			"the position is outside the town");
+		return 0;
+	}
+	if (!route_seen(x - offset_x, y - offset_y)) {
+		fail(action, "the party hasn't explored that position");
+		return 0;
+	}
+	action->values[0] = x;
+	action->values[1] = y;
+	action->values[4] = mode;
+	action->values[6] = 0;
+	action->limit = request_int(action, "steps", DEFAULT_STEPS);
+	if (action->limit < 1 || action->limit > MAX_STEPS) {
+		fail(action, "steps must be between 1 and 250");
+		return 0;
+	}
+	action->step = goto_step;
+	return 1;
+}
