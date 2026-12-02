@@ -190,6 +190,17 @@ enum terrain_special {
 	SPECIAL_BRIDGE = 34,
 };
 
+/*
+ * The current town's special-node rectangles: walking into one starts its
+ * scripted node (0x47FB10), such as a trapdoor's dialog. 60 rectangles of four
+ * i16 (top, left, bottom, right), inclusive, and their node numbers as bytes,
+ * 250 and above unused.
+ */
+#define TOWN_SPECIAL_RECTS 0xC895ACu
+#define TOWN_SPECIAL_NODES 0xC8978Cu
+#define TOWN_SPECIAL_COUNT 60
+#define TOWN_SPECIAL_UNUSED 250
+
 /* The "Road" terrains in the terrain table; 218 to 221, "Hill with Road", are slopes. */
 #define FIRST_ROAD 13
 #define LAST_ROAD 23

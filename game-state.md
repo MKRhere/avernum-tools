@@ -123,6 +123,8 @@ A door in a wall ("Wall w. Door", one terrain per side) blocks only the side it 
 The game's sight test stops at a solid wall tile, so such tiles never get the seen flag, although the game draws them.
 Floor records are 22 bytes at `0xC7A1AE`; +2 = 1 means the floor can't be walked on (water, darkness, pits).
 Terrains 13 to 23 are roads, and 218 to 221 roads on slopes.
+A trapdoor is one of a town's own terrains (240 to 255) named "Trapdoor", with no special property; walking onto it starts the special node of the rectangle on its tile.
+A town's special-node rectangles are 60 at `0xC895AC` (top, left, bottom, right as i16), with their node numbers as bytes at `0xC8978C`, 250 and above unused; entering one starts its node (`0x47FB10`).
 Terrain names are at `[0xC69C88] + 0xBFE0 + id × 20` and floor names at `[0xC69C88] + 0xD3E0 + id × 20`.
 
 ### Outdoors

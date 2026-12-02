@@ -46,6 +46,8 @@ static const struct {
 	{'C', "container: look at it to search"},
 	{'S', "sign: look at it to read"},
 	{'^', "slope or stairs"},
+	{'v', "trapdoor: walking onto it opens it"},
+	{'?', "walking here starts a scripted event, which may already have happened"},
 	{'B', "magic barrier"},
 	{'w', "web"},
 	{'c', "crate (pushable)"},
@@ -139,6 +141,41 @@ static void terrain_name(int id, char *name, int size)
 		length++;
 	}
 	name[length] = '\0';
+}
+
+/* A trapdoor has a terrain of its own, such as a town's terrain named "Trapdoor"; walking onto it runs a scripted node. */
+static int trapdoor(int id)
+{
+	char name[TYPE_NAME_SIZE + 1];
+
+	terrain_name(id, name, sizeof(name));
+	return lstrcmpiA(name, "Trapdoor") == 0;
+}
+
+/* The most tiles a special-node rectangle may cover to be marked; larger ones are mostly rooms with an entry message. */
+#define SMALL_TRIGGER_TILES 4
+
+static int inside_rect(int x, int y, const uint8_t *rect);
+
+/* Whether walking onto a town tile starts a scripted event: the tile is in a small special-node rectangle in use. */
+static int town_trigger(int x, int y)
+{
+	int i;
+
+	/* An outdoor combat arena has no special nodes of its own. */
+	if (GAME_I16(MODE) == MODE_OUTDOORS || (GAME_I16(MODE) == MODE_COMBAT && !GAME_I16(COMBAT_IN_TOWN)))
+		return 0;
+	for (i = 0; i < TOWN_SPECIAL_COUNT; i++) {
+		const uint8_t *rect = (const uint8_t *)(uintptr_t)(TOWN_SPECIAL_RECTS + (uint32_t)i * 8);
+		int top = read16(rect, 0), left = read16(rect, 2), bottom = read16(rect, 4), right = read16(rect, 6);
+
+		if (GAME_BYTE(TOWN_SPECIAL_NODES + i) >= TOWN_SPECIAL_UNUSED || right < left || bottom < top ||
+			(right - left + 1) * (bottom - top + 1) > SMALL_TRIGGER_TILES)
+			continue;
+		if (inside_rect(x, y, rect))
+			return 1;
+	}
+	return 0;
 }
 
 /* What to add to the game's own coordinates to get the ones the state reports: the window's corner outdoors, 0 elsewhere. */
@@ -437,6 +474,8 @@ static char town_tile(int x, int y)
 	symbol = door_side(terrain) >= 0 ? 0 : terrain_symbol(terrain, floor);
 	if (symbol && symbol != 'x')
 		return symbol;
+	if (trapdoor(GAME_BYTE(TOWN_TERRAIN + index)))
+		return 'v';
 	objects = GAME_BYTE(TOWN_OBJECTS + index);
 	fields = GAME_BYTE(TOWN_FIELDS + index);
 	if (objects & 0x0C)
@@ -463,6 +502,8 @@ static char town_tile(int x, int y)
 			return '~';
 		return '#';
 	}
+	if (town_trigger(x, y))
+		return '?';
 	return road(terrain) ? 'r' : '.';
 }
 
@@ -754,6 +795,15 @@ static void write_features(struct json_writer *out, const struct view *view)
 			} else {
 				id = GAME_BYTE(TOWN_TERRAIN + town_index(x, y));
 				symbol = terrain_symbol(terrain_record(id), floor_record(GAME_BYTE(TOWN_FLOOR + town_index(x, y))));
+				if (!symbol && trapdoor(id))
+					symbol = 'v';
+				if (!symbol && town_trigger(x, y)) {
+					write_feature_start(out, x, y, '?');
+					json_key(out, "name");
+					json_write_string(out, "scripted event");
+					json_object_end(out);
+					continue;
+				}
 			}
 			if (!symbol || symbol == '^' || symbol == 'x')
 				continue;

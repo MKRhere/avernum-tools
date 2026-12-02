@@ -108,6 +108,7 @@ A change of height that can't be walked, such as a ledge or the edge of a raised
 A door in a wall shows as `D`, `L` or `d` on that edge, and `features` gives the tile it belongs to and its side.
 Walls bordering explored ground show even when what lies beyond them is unexplored.
 Roads show as `r`, and water shows as `~` only where nothing solid stands in it.
+In towns, a trapdoor shows as `v`, and `?` marks a tile where walking in starts one of the town's scripted events; both are listed in `features`.
 A `legend` lists the characters used, and `features` names the doors, signs, containers, boats and horses in view.
 The state says `in_boat` or `on_horseback` while the party is using one.
 Tiles the party hasn't explored are blank, and creatures appear only while the party can see them.
