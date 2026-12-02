@@ -172,6 +172,8 @@ Mode 10 redraws it all and clears the 512-byte record of drawn tiles at `0xC388F
 While the panel shows the inventory, mode 10 only sets the byte at `0x4CA088`, which makes the next showing redraw it all.
 It changes no game state: its only writes are that record, the bytes `0x4CA088`, `0x4CA0CC` and `0x4CA0CD`, and six brushes and pens it creates once.
 
+The terrain area is drawn into the surface `[0xC69F54]` (512 by 392, first loaded from graphic 801) and copied to the window from there (`0x431CB3`); the part the terrain area shows is the RECT at `0x4B4304`, 8 to 504 by 8 to 384.
+
 The game's offscreen bitmaps are surfaces: blocks of at least `0x7C` bytes with the value at `0x4B5B48` at +4 and an `HBITMAP` at +8.
 `0x437130(source, rect, destination, rect, raster, kind)` copies between them (rectangles as four ints, raster 0 for a plain copy); with kind 1 the destination is the window, drawn through the DC at `0xC5C97C`.
 

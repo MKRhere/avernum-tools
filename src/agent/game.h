@@ -312,6 +312,13 @@ enum terrain_special {
 #define AUTOMAP_REDRAW 0x4CA088u
 /* u8[2], cleared by each redraw. */
 #define AUTOMAP_FLAGS 0x4CA0CCu
+/*
+ * The terrain area: the game draws it into this surface and copies it to the
+ * window. TERRAIN_VIEW is the RECT of the surface that the terrain area shows;
+ * a margin surrounds it.
+ */
+#define TERRAIN_SURFACE 0xC69F54u
+#define TERRAIN_VIEW 0x4B4304u
 /* The game draws the screen as 800 by 600 pixels. */
 #define SCREEN_WIDTH 800
 #define SCREEN_HEIGHT 600

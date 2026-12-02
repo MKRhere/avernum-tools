@@ -244,6 +244,14 @@ static const struct tool tools[] = {
 		"\"description\":\"Pixels per AutoMap pixel. Default 2.\"}}}",
 	},
 	{
+		"terrain", NULL,
+		"Returns the terrain area, the part of the screen that shows the party and what is around it, as the "
+		"game last drew it: 496 by 376 game pixels before scaling, without the rest of the window. Use it to "
+		"look closer than a screenshot shows. The text part gives the party's position and the area.",
+		"{\"type\":\"object\",\"properties\":{\"scale\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":4,"
+		"\"description\":\"Pixels per game pixel. Default 2.\"}}}",
+	},
+	{
 		"launch", NULL,
 		"Starts Avernum 3 if it isn't running.",
 		"{\"type\":\"object\",\"properties\":{\"executable\":{\"type\":\"string\","
@@ -368,13 +376,16 @@ static void screenshot(const struct json *json, int arguments, struct json_write
 	buffer_free(&png);
 }
 
-#define AUTOMAP_TOKENS 512
+#define PICTURE_TOKENS 512
 
-/* The agent returns the AutoMap's pixels with the party's summary; the picture goes out as PNG, the summary as text. */
-static void automap(const struct json *json, int arguments, struct json_writer *out)
+/*
+ * automap and terrain: the agent returns the picture's pixels with the party's
+ * summary; the picture goes out as PNG, the summary as text.
+ */
+static void picture(const char *op, const struct json *json, int arguments, struct json_writer *out)
 {
-	static struct json_token tokens[AUTOMAP_TOKENS];
-	struct buffer response = {0}, png = {0}, text = {0};
+	static struct json_token tokens[PICTURE_TOKENS];
+	struct buffer request = {0}, response = {0}, png = {0}, text = {0};
 	struct json reply;
 	char error[512];
 	int scale = json_int(json, json_get(json, arguments, "scale"), 2);
@@ -384,11 +395,14 @@ static void automap(const struct json *json, int arguments, struct json_writer *
 
 	if (scale < 1 || scale > 4)
 		scale = 2;
-	if (!game_request("{\"op\":\"automap\"}", &response, error, sizeof(error))) {
+	buffer_printf(&request, "{\"op\":\"%s\"}", op);
+	if (!game_request(request.data, &response, error, sizeof(error))) {
 		write_result(out, error, 1);
+		buffer_free(&request);
 		return;
 	}
-	if (json_parse(&reply, response.data, (int)response.length, tokens, AUTOMAP_TOKENS) < 0 ||
+	buffer_free(&request);
+	if (json_parse(&reply, response.data, (int)response.length, tokens, PICTURE_TOKENS) < 0 ||
 		(pixels = json_get(&reply, 0, "pixels")) < 0) {
 		write_result(out, response.data, 1);
 		goto done;
@@ -399,15 +413,17 @@ static void automap(const struct json *json, int arguments, struct json_writer *
 	bgr = malloc(length * 3 / 4 + 3);
 	if (width <= 0 || height <= 0 || !bgr ||
 		base64_decode(response.data + reply.tokens[pixels].start, length, bgr) != (size_t)width * height * 3) {
-		write_result(out, "the agent returned a malformed AutoMap", 1);
+		write_result(out, "the agent returned a malformed picture", 1);
 		goto done;
 	}
 	if (!pixels_png(width, height, bgr, scale, &png, error, sizeof(error))) {
 		write_result(out, error, 1);
 		goto done;
 	}
-	/* The text part: the response without the pixels, and the scale. */
-	buffer_printf(&text, "{\"tile_pixels\":%d", 4 * scale);
+	/* The text part: the response without the pixels, and the scale; the AutoMap draws 4 pixels per tile. */
+	buffer_printf(&text, "{\"scale\":%d", scale);
+	if (strcmp(op, "automap") == 0)
+		buffer_printf(&text, ",\"tile_pixels\":%d", 4 * scale);
 	for (member = 1; member < reply.count && member < reply.tokens[0].next; member = reply.tokens[member + 1].next) {
 		const struct json_token *key = &reply.tokens[member], *value = &reply.tokens[member + 1];
 		int quoted = value->type == JSON_STRING;
@@ -460,8 +476,8 @@ void call_tool(const struct json *json, int name, int arguments, struct json_wri
 			launch(json, arguments, out);
 		else if (strcmp(tools[i].name, "screenshot") == 0)
 			screenshot(json, arguments, out);
-		else if (strcmp(tools[i].name, "automap") == 0)
-			automap(json, arguments, out);
+		else if (strcmp(tools[i].name, "automap") == 0 || strcmp(tools[i].name, "terrain") == 0)
+			picture(tools[i].name, json, arguments, out);
 		else
 			reload_agent(out);
 		return;

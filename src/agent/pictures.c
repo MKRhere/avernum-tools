@@ -1,11 +1,14 @@
 /*
- * The AutoMap as the game draws it, without showing it.
+ * Pictures of the game, without changing what it shows.
  *
- * The game draws its AutoMap only while the inventory panel shows it. For one
- * full redraw the agent points the panel's surface and the window's DC at
+ * The AutoMap: the game draws it only while the inventory panel shows it. For
+ * one full redraw the agent points the panel's surface and the window's DC at
  * bitmaps of its own and marks the AutoMap as shown, then puts all of it back.
  * The game's surface, its window and its record of the tiles it has drawn stay
  * as they were, and nothing on screen changes.
+ *
+ * The terrain area: the game draws it into a surface of its own and copies
+ * that to the window, so the agent copies the surface as it was last drawn.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -32,7 +35,7 @@ static struct {
 	HBITMAP bitmap;
 	uint32_t *bits;
 	int width, height;
-} panel, screen;
+} panel, screen, terrain;
 
 /* Room beyond SURFACE_SIZE, left zero, in case the game reads further into a surface. */
 static uint8_t surface[4 * SURFACE_SIZE];
@@ -61,6 +64,30 @@ static void failed(const char *message)
 	lstrcpynA(result.error, message, sizeof(result.error));
 }
 
+/* Copies a rectangle of a 32-bit bitmap, stride pixels wide, into result. */
+static void keep_pixels(const uint32_t *bits, int stride, int left, int top, int width, int height)
+{
+	int x, y;
+
+	result.width = width;
+	result.height = height;
+	result.pixels = malloc((size_t)width * height * 3);
+	if (!result.pixels) {
+		failed("out of memory");
+		return;
+	}
+	for (y = 0; y < height; y++) {
+		for (x = 0; x < width; x++) {
+			uint32_t pixel = bits[(top + y) * stride + left + x];
+			unsigned char *out = result.pixels + ((size_t)y * width + x) * 3;
+
+			out[0] = (unsigned char)pixel;
+			out[1] = (unsigned char)(pixel >> 8);
+			out[2] = (unsigned char)(pixel >> 16);
+		}
+	}
+}
+
 /* Copies the part of the screen bitmap that the AutoMap drew into result. */
 static void crop(void)
 {
@@ -84,23 +111,7 @@ static void crop(void)
 		failed("the game drew no AutoMap");
 		return;
 	}
-	result.width = right - left + 1;
-	result.height = bottom - top + 1;
-	result.pixels = malloc((size_t)result.width * result.height * 3);
-	if (!result.pixels) {
-		failed("out of memory");
-		return;
-	}
-	for (y = 0; y < result.height; y++) {
-		for (x = 0; x < result.width; x++) {
-			uint32_t pixel = screen.bits[(top + y) * SCREEN_WIDTH + left + x];
-			unsigned char *out = result.pixels + ((size_t)y * result.width + x) * 3;
-
-			out[0] = (unsigned char)pixel;
-			out[1] = (unsigned char)(pixel >> 8);
-			out[2] = (unsigned char)(pixel >> 16);
-		}
-	}
+	keep_pixels(screen.bits, SCREEN_WIDTH, left, top, right - left + 1, bottom - top + 1);
 }
 
 static void run_automap(void *unused)
@@ -164,14 +175,52 @@ static void run_automap(void *unused)
 	crop();
 }
 
-static enum step_result automap_step(struct action *action)
+static void run_terrain(void *unused)
+{
+	uint8_t *game_surface = (uint8_t *)(uintptr_t)GAME_U32(TERRAIN_SURFACE);
+	BITMAP info;
+	RECT view;
+
+	(void)unused;
+	result.done = 1;
+	if (!game_surface || IsBadReadPtr(game_surface, SURFACE_SIZE) ||
+		!GetObjectA(*(HBITMAP *)(game_surface + SURFACE_BITMAP), sizeof(info), &info)) {
+		failed("the game's terrain surface isn't there");
+		return;
+	}
+	if (!make_bitmap(info.bmWidth, info.bmHeight, &terrain.bitmap, &terrain.bits, &terrain.width, &terrain.height)) {
+		failed("can't create the bitmap");
+		return;
+	}
+	/* The game's blit copies its surface into a surface like it that holds the agent's bitmap. */
+	memcpy(surface, game_surface, SURFACE_SIZE);
+	memcpy(surface + SURFACE_BITMAP, &terrain.bitmap, sizeof(terrain.bitmap));
+	blit(game_surface, 0, 0, info.bmWidth, info.bmHeight, surface, 0, 0, info.bmWidth, info.bmHeight, 0, 0);
+	GdiFlush();
+	/* The surface has a margin around the part that the terrain area shows. */
+	memcpy(&view, (const void *)(uintptr_t)TERRAIN_VIEW, sizeof(view));
+	view.left = max(view.left, 0);
+	view.top = max(view.top, 0);
+	view.right = min(view.right, info.bmWidth);
+	view.bottom = min(view.bottom, info.bmHeight);
+	if (view.right <= view.left || view.bottom <= view.top) {
+		failed("the terrain area's rectangle is empty");
+		return;
+	}
+	keep_pixels(terrain.bits, terrain.width, view.left, view.top, view.right - view.left, view.bottom - view.top);
+}
+
+/* The picture the current request takes: run_automap or run_terrain. */
+static void (*picture_run)(void *);
+
+static enum step_result picture_step(struct action *action)
 {
 	if (action->stage++ == 0) {
-		input_call(run_automap, NULL);
+		input_call(picture_run, NULL);
 		return STEP_WAIT;
 	}
 	if (!result.done) {
-		fail(action, "the game didn't draw the AutoMap");
+		fail(action, "the game didn't take the picture");
 	} else if (result.error[0]) {
 		fail(action, result.error);
 	} else {
@@ -194,7 +243,7 @@ static enum step_result automap_step(struct action *action)
 	return STEP_DONE;
 }
 
-int automap_begin(struct action *action)
+static int picture_begin(struct action *action, void (*run)(void *))
 {
 	int mode = GAME_I16(MODE);
 
@@ -211,6 +260,17 @@ int automap_begin(struct action *action)
 		return 0;
 	}
 	memset(&result, 0, sizeof(result));
-	action->step = automap_step;
+	picture_run = run;
+	action->step = picture_step;
 	return 1;
+}
+
+int automap_begin(struct action *action)
+{
+	return picture_begin(action, run_automap);
+}
+
+int terrain_begin(struct action *action)
+{
+	return picture_begin(action, run_terrain);
 }

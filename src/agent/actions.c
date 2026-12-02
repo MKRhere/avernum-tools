@@ -531,6 +531,8 @@ int action_begin(struct action *action)
 	}
 	if (strcmp(op, "automap") == 0)
 		return automap_begin(action);
+	if (strcmp(op, "terrain") == 0)
+		return terrain_begin(action);
 	if (strcmp(op, "wait") == 0) {
 		action->step = wait_step;
 		return 1;

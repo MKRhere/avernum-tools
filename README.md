@@ -91,6 +91,7 @@ Every action waits until the game is ready for input again and returns the mode,
 | `save`, `load` | Saves to the current file or a new one; loads a file. |
 | `screenshot` | A picture of the game window and its dialogs, for context. |
 | `automap` | The game's AutoMap as a picture, drawn by the game itself without showing it on screen. |
+| `terrain` | The terrain area, where the party is shown, as the game last drew it, at its own 496 × 376 size without the rest of the window. |
 | `launch` | Starts the game if it isn't running. |
 | `reload_agent` | Loads a new build of the agent into the running game. |
 

@@ -15,8 +15,6 @@
 #define tile_rect GAME_FUNCTION(0x431640, void, RECT *, uint32_t)
 /* Converts a point in the view to the main window, returning x in EAX and y in EDX. */
 #define view_to_window GAME_FUNCTION(0x4A64E0, uint64_t, int, int)
-/* RECT of the map view, in view coordinates. */
-#define TERRAIN_VIEW 0x4B4304u
 /* The game's click handler: a main window point, wParam, lParam (-1 for a click made from a key), 0, 0. */
 #define game_click GAME_FUNCTION(0x491680, void, int, int, int, int, int, int)
 
