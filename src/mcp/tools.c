@@ -38,7 +38,7 @@ static const struct tool tools[] = {
 		"world coordinates. The map's rows run north to south and are labelled with y; the two ruler lines "
 		"above give the tens and ones of x for each tile column. Each tile is one character; between two "
 		"tiles, '|' or '-' marks a wall, fence or closed side that blocks movement between them, and '+' "
-		"marks where walls meet. The legend names the characters used. Blank tiles are unexplored.",
+		"marks where walls meet. The legend names the characters used. ',' marks a tile the party hasn't explored.",
 		"{\"type\":\"object\",\"properties\":{\"radius\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":20,"
 		"\"description\":\"How many tiles around the party the map and lists cover. Default 7.\"},"
 		"\"skills\":{\"type\":\"boolean\",\"description\":\"Also list each party member's skills and spells.\"},"

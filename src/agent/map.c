@@ -5,8 +5,8 @@
  * filling whole tiles, and draws the near ones cut away. The drawing
  * therefore has a character for each tile and, between tiles, '|' or '-'
  * where movement from one tile to the other is blocked. Tiles the party
- * hasn't explored are blank, and creatures appear only where the party can
- * see them.
+ * hasn't explored show as UNEXPLORED, and creatures appear only where the
+ * party can see them.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +17,8 @@
 #define MAX_RADIUS 20
 #define MAX_TILES (2 * MAX_RADIUS + 1)
 #define LINE_SIZE (8 + 2 * MAX_TILES + 2)
+/* Not a blank, which reads the same as the spacing between tiles and as nothing being there. */
+#define UNEXPLORED ','
 
 /* Directions as the game numbers them: 0 north, 2 west, 4 south, 6 east. */
 enum {
@@ -60,6 +62,7 @@ static const struct {
 	{'#', "impassable: solid wall, rock, boulder, darkness or pit"},
 	{'r', "road"},
 	{'.', "open ground"},
+	{UNEXPLORED, "unexplored: the party hasn't seen this tile"},
 	{'|', "wall or fence between two tiles"},
 	{'-', "wall or fence between two tiles"},
 	{':', "ledge between two tiles: the higher side can't be reached from the lower, and walking off the higher side asks whether to jump"},
@@ -445,7 +448,7 @@ static char town_tile(int x, int y)
 	char symbol;
 
 	if (!town_seen(x, y))
-		return town_wall_in_view(x, y) ? '#' : ' ';
+		return town_wall_in_view(x, y) ? '#' : UNEXPLORED;
 	for (i = 0; i < PARTY_SIZE; i++) {
 		const uint8_t *record = creature(i);
 
@@ -575,7 +578,7 @@ static char outdoor_tile(int x, int y)
 	char symbol;
 
 	if (!outdoor_seen(x, y))
-		return ' ';
+		return UNEXPLORED;
 	if (x == GAME_BYTE(OUTDOOR_POSITION) && y == GAME_BYTE(OUTDOOR_POSITION + 1))
 		return '@';
 	if (outdoor_group_at(x, y) >= 0)

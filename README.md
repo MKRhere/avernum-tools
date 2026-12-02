@@ -113,7 +113,7 @@ Roads show as `r`, and water shows as `~` only where nothing solid stands in it.
 In towns, a trapdoor shows as `v`, and `?` marks a tile where walking in starts one of the town's scripted events; both are listed in `features`.
 A `legend` lists the characters used, and `features` names the doors, signs, containers, boats and horses in view.
 The state says `in_boat` or `on_horseback` while the party is using one.
-Tiles the party hasn't explored are blank, and creatures appear only while the party can see them.
+Tiles the party hasn't explored show as `,`, and creatures appear only while the party can see them.
 
 ### Not yet tested in the game
 
