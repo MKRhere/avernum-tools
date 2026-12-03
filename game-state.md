@@ -166,6 +166,10 @@ In town, a click in a corner of the view scrolls it instead (`0x4973F0`).
 
 The message log is a ring of 70 lines of `0x48` bytes at `0xC3EC48`; the game writes the line `[0x4CC638]` next.
 
+The lists scroll with five scrollbar controls, children of the main window: the message log `[0xC5C780]`, the inventory `[0xC5C524]`, the shop `[0xC66E0C]`, and the Character Info screen's list in the middle `[0xC69FC0]` and list at the lower right `[0xC67E84]`.
+The lower right list shows the traits or the spells, by the screen's tab.
+They send the main window `WM_VSCROLL`, which moves the list and redraws it; a click on them through the game's click handler does nothing.
+
 ### The AutoMap
 
 The inventory panel shows either the inventory or the AutoMap; the i16 at `0xC6C310` is 1 for the AutoMap.

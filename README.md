@@ -88,6 +88,7 @@ Every action waits until the game is ready for input again and returns the mode,
 | `buy`, `sell`, `identify`, `leave_shop` | Shop actions. |
 | `press` | Presses the game's keys, one at a time, without dropping any: `f` and `e` start and end combat, `d` parries, `w` waits, `r` rests, `escape` cancels. |
 | `click` | Clicks a point in the game's 800 × 600 coordinates. |
+| `scroll` | Scrolls the list at a point, as the mouse wheel does: the message log, the inventory, a shop, or a list on the Character Info screen. |
 | `wait` | Waits until the game is ready for input. |
 | `save`, `load` | Saves to the current file or a new one; loads a file. |
 | `screenshot` | A picture of the game window and its dialogs, for context. |

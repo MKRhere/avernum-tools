@@ -334,6 +334,124 @@ static int click_begin(struct action *action)
 	return 1;
 }
 
+/*
+ * scroll: the game's lists scroll with scrollbar controls, children of the
+ * main window that send it WM_VSCROLL. A click goes to the main window, not
+ * to them, so scroll sends WM_VSCROLL itself, as ddraw.dll does for the
+ * mouse wheel.
+ */
+
+/* The message log, the inventory, the shop, and the Character Info screen's list in the middle and list at the lower right. */
+static const uint32_t scrollbar_handles[] = {0xC5C780u, 0xC5C524u, 0xC66E0Cu, 0xC69FC0u, 0xC67E84u};
+
+static struct {
+	HWND scrollbar;
+	int lines;
+} scroll_request;
+
+#define SCROLLBAR_COUNT (sizeof(scrollbar_handles) / sizeof(scrollbar_handles[0]))
+
+/* A scrollbar that is shown, with its rectangle in the main window's real client coordinates; NULL if it is hidden. */
+static HWND visible_scrollbar(size_t index, RECT *rect)
+{
+	HWND scrollbar = (HWND)(uintptr_t)GAME_U32(scrollbar_handles[index]);
+
+	if (!scrollbar || !IsWindowVisible(scrollbar) || !GetWindowRect(scrollbar, rect))
+		return NULL;
+	MapWindowPoints(NULL, main_window(), (POINT *)rect, 2);
+	return scrollbar;
+}
+
+/* As ddraw.dll picks the list under the mouse wheel: the nearest visible scrollbar at or right of the point whose height spans it. */
+static HWND scrollbar_at(POINT point)
+{
+	HWND best = NULL;
+	int best_distance = 0;
+	size_t i;
+
+	for (i = 0; i < SCROLLBAR_COUNT; i++) {
+		RECT rect;
+		HWND scrollbar = visible_scrollbar(i, &rect);
+		int distance;
+
+		if (!scrollbar || point.y < rect.top || point.y >= rect.bottom || point.x >= rect.right)
+			continue;
+		distance = rect.left > point.x ? rect.left - point.x : 0;
+		if (!best || distance < best_distance) {
+			best = scrollbar;
+			best_distance = distance;
+		}
+	}
+	return best;
+}
+
+/* The error for a point that misses every list says where the visible scrollbars are, in game coordinates. */
+static void scrollbar_places(char *text, int size)
+{
+	const char *separator = "; the visible scrollbars are at ";
+	int length = snprintf(text, size, "no list with a scrollbar is at that point");
+	size_t i;
+
+	for (i = 0; i < SCROLLBAR_COUNT && length < size; i++) {
+		RECT rect;
+		POINT top_left, bottom_right;
+
+		if (!visible_scrollbar(i, &rect))
+			continue;
+		top_left = game_point(main_window(), (POINT){rect.left, rect.top});
+		bottom_right = game_point(main_window(), (POINT){rect.right, rect.bottom});
+		length += snprintf(text + length, size - length, "%sx %ld to %ld, y %ld to %ld", separator, top_left.x,
+			bottom_right.x - 1, top_left.y, bottom_right.y - 1);
+		separator = "; ";
+	}
+}
+
+static void write_scroll_position(struct json_writer *out)
+{
+	int first = 0, last = 0;
+
+	GetScrollRange(scroll_request.scrollbar, SB_CTL, &first, &last);
+	json_key(out, "scroll");
+	json_object_begin(out);
+	json_key(out, "position");
+	json_write_int(out, GetScrollPos(scroll_request.scrollbar, SB_CTL));
+	json_key(out, "max");
+	json_write_int(out, last);
+	json_object_end(out);
+}
+
+static void run_scroll(void)
+{
+	WPARAM code = scroll_request.lines > 0 ? SB_LINEDOWN : SB_LINEUP;
+	int count = scroll_request.lines > 0 ? scroll_request.lines : -scroll_request.lines;
+
+	while (count-- > 0)
+		SendMessageA(main_window(), WM_VSCROLL, code, (LPARAM)scroll_request.scrollbar);
+	call_write(write_scroll_position);
+}
+
+static int scroll_begin(struct action *action)
+{
+	int x = request_int(action, "x", -1), y = request_int(action, "y", -1);
+
+	scroll_request.lines = request_int(action, "lines", 0);
+	if (x < 0 || y < 0) {
+		fail(action, "x and y are required: a point on the list or its scrollbar, in the coordinates click takes");
+		return 0;
+	}
+	if (scroll_request.lines == 0 || scroll_request.lines < -100 || scroll_request.lines > 100) {
+		fail(action, "lines must be between -100 and 100, and not 0");
+		return 0;
+	}
+	scroll_request.scrollbar = scrollbar_at(real_point(main_window(), x, y));
+	if (!scroll_request.scrollbar) {
+		scrollbar_places(action->text, sizeof(action->text));
+		fail(action, action->text);
+		return 0;
+	}
+	return begin_game_call(action, run_scroll);
+}
+
 /* save and load */
 
 /* The game's functions, called on the game's thread. A file dialog answer that the game didn't ask for is dropped afterwards. */
@@ -553,6 +671,8 @@ int action_begin(struct action *action)
 		return move_begin(action);
 	if (strcmp(op, "click") == 0)
 		return click_begin(action);
+	if (strcmp(op, "scroll") == 0)
+		return scroll_begin(action);
 	if (strcmp(op, "save") == 0)
 		return save_begin(action);
 	if (strcmp(op, "load") == 0)

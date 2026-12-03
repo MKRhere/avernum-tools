@@ -297,7 +297,7 @@ static int is_extended_key(UINT key)
  * it scales the game, so this finds the real point that the game's
  * ScreenToClient turns into the game point.
  */
-static POINT real_point(HWND window, int x, int y)
+POINT real_point(HWND window, int x, int y)
 {
 	screen_to_client_function convert = *(screen_to_client_function *)import_slot("USER32.dll", "ScreenToClient");
 	RECT client;
@@ -327,6 +327,15 @@ static POINT real_point(HWND window, int x, int y)
 			result.x = low;
 	}
 	return result;
+}
+
+POINT game_point(HWND window, POINT real)
+{
+	screen_to_client_function convert = *(screen_to_client_function *)import_slot("USER32.dll", "ScreenToClient");
+
+	ClientToScreen(window, &real);
+	convert(window, &real);
+	return real;
 }
 
 enum take_result {

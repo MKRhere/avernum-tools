@@ -22,6 +22,9 @@ void input_key(UINT virtual_key, int modifiers);
 void input_char(unsigned char character);
 /* x and y are in the game's coordinates in the window's client area (800 x 600 for the main window). */
 void input_click(HWND window, int x, int y, int right);
+/* Converts between game and real coordinates in a window's client area, which differ when ddraw.dll scales the game. */
+POINT real_point(HWND window, int x, int y);
+POINT game_point(HWND window, POINT real);
 /*
  * Queues a call of a game function, made when the game next waits for input.
  * If the function opens a dialog, the game waits for input inside the call;

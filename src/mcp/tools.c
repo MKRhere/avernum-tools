@@ -149,6 +149,16 @@ static const struct tool tools[] = {
 		"\"button\":{\"type\":\"string\",\"enum\":[\"left\",\"right\"]}},\"required\":[\"x\",\"y\"]}",
 	},
 	{
+		"scroll", "scroll",
+		"Scrolls a list as the mouse wheel does: the message log, the inventory, a shop, or a list on the "
+		"Character Info screen. Clicking a scrollbar doesn't scroll. x and y are a point on the list's rows or on "
+		"its scrollbar, in the coordinates click takes. The result's scroll has the list's new position (0 at the "
+		"top) and its maximum.",
+		"{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\",\"minimum\":0},"
+		"\"y\":{\"type\":\"integer\",\"minimum\":0},\"lines\":{\"type\":\"integer\",\"minimum\":-100,"
+		"\"maximum\":100,\"description\":\"Rows to move; positive scrolls down.\"}},\"required\":[\"x\",\"y\",\"lines\"]}",
+	},
+	{
 		"wait", "wait",
 		"Waits until the game is ready for input, then returns the mode, the position and the message log "
 		"lines written since the call started.",
