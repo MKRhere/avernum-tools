@@ -93,6 +93,8 @@ The game passes an item by value as three dwords.
 Item types are 500 records of `0x58` bytes at `[0xC69C88]`: +0 variety, +0x1A weight, +0x1E always identified, +0x26 name, +0x44 unidentified name.
 Each variety has one equipment slot.
 The pack is kept sorted without gaps, so pack slot numbers change after every change.
+While a shop that buys items is open, the inventory page `[0xC6C352]` is 5, and the inventory (`0x4A2AB0`) draws a sell button beside each identified, uncursed pack item, with the price `0x4A3D00(item)` returns.
+That price depends on the item, the party's Barter and the shop, not on which party member carries the item.
 Items on the ground of the current town are 300 records at `0xC01E28`.
 Get items (`0x444FE0`) offers an item when a living party member is next to it, or within 5 tiles while no hostile creature is in view (`0x454650`), and the path to it is clear (`0x44FCC0(from, to, 1, 1)`).
 While it tests a table, counter, bed or altar (terrain special 32), it clears that tile's movement mask, since items lie on them.
@@ -190,6 +192,7 @@ The agent calls them from its `GetMessageA` hook, at the main loop, as the game'
 | `0x443EC0`, `0x443CD0`, `0x442E80` | equip, take an item from a slot, add an item to a pack |
 | `0x444AC0`, `0x444490`, `0x480E90` | give, drop, use an item |
 | `0x417300`, `0x4170A0` | buy a shop entry, leave the shop |
+| `0x4A3D00` | what the open shop pays for an item |
 | `0x415F40`, `0x416BC0`, `0x416240` | open the character screen, raise a skill, close the screen |
 | `0x496690` | switch places (called once for each of the two members) |
 | `0x4A2A10` | set the active party member |

@@ -428,6 +428,7 @@ static struct {
 	int failed;
 	char error[160];
 	char note[160];
+	void (*write)(struct json_writer *out);
 } game_call;
 
 void call_failed(const char *message)
@@ -439,6 +440,11 @@ void call_failed(const char *message)
 void call_note(const char *message)
 {
 	lstrcpynA(game_call.note, message, sizeof(game_call.note));
+}
+
+void call_write(void (*write)(struct json_writer *out))
+{
+	game_call.write = write;
 }
 
 static void make_game_call(void *unused)
@@ -472,6 +478,8 @@ static enum step_result game_call_step(struct action *action)
 		json_key(action->out, "note");
 		json_write_string(action->out, game_call.note);
 	}
+	if (game_call.write)
+		game_call.write(action->out);
 	write_outcome(action);
 	return STEP_DONE;
 }

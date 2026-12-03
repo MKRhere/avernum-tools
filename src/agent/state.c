@@ -188,6 +188,8 @@ static void write_item_members(struct json_writer *out, const struct game_item *
 
 static void write_items(struct json_writer *out, int pc, int first, int last)
 {
+	/* Shops only buy from the pack, where the inventory shows a price beside each item the shop buys. */
+	int prices = first >= FIRST_PACK_SLOT && shop_buys_items();
 	int slot;
 
 	json_array_begin(out);
@@ -200,9 +202,21 @@ static void write_items(struct json_writer *out, int pc, int first, int last)
 		json_key(out, "slot");
 		json_write_int(out, slot);
 		write_item_members(out, &item);
+		if (prices && item_sellable(&item)) {
+			json_key(out, "sell_price");
+			json_write_int(out, sell_price(item));
+		} else if (prices) {
+			json_key(out, "sellable");
+			json_write_bool(out, 0);
+		}
 		json_object_end(out);
 	}
 	json_array_end(out);
+}
+
+void write_pack(struct json_writer *out, int pc)
+{
+	write_items(out, pc, FIRST_PACK_SLOT, CREATURE_ITEM_COUNT - 1);
 }
 
 /* Status effects, with the manual's names; a negative value is the opposite effect. */
@@ -308,7 +322,7 @@ static void write_party_member(struct json_writer *out, int pc, int detail)
 		json_key(out, "equipped");
 		write_items(out, pc, 0, FIRST_PACK_SLOT - 1);
 		json_key(out, "pack");
-		write_items(out, pc, FIRST_PACK_SLOT, CREATURE_ITEM_COUNT - 1);
+		write_pack(out, pc);
 	}
 	if (detail > 1) {
 		json_key(out, "skills");

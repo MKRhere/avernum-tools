@@ -19,6 +19,27 @@ static struct {
 	int slot;
 } request;
 
+int shop_buys_items(void)
+{
+	int page = GAME_I16(INVENTORY_PAGE);
+
+	return GAME_I16(SCREEN) == SCREEN_SHOP && page >= 3 && page <= 5;
+}
+
+/* As the inventory draws its sell button (0x4A2AB0): only for identified items that aren't cursed. */
+int item_sellable(const struct game_item *item)
+{
+	return item->type > 0 && (item->flags & ITEM_IDENTIFIED) && !(item->flags & ITEM_CURSED);
+}
+
+static void write_seller_pack(struct json_writer *out)
+{
+	json_key(out, "pc");
+	json_write_int(out, request.pc);
+	json_key(out, "pack");
+	write_pack(out, request.pc);
+}
+
 static void show_shopper(int pc)
 {
 	if (pc >= 0 && pc != GAME_I16(ACTIVE_PC)) {
@@ -62,6 +83,8 @@ static void run_sell(void)
 	shop_draw(0);
 	draw_party();
 	draw_inventory(GAME_I16(INVENTORY_PAGE), 0);
+	/* The pack closes up behind the sold item, so the slots after it change. */
+	call_write(write_seller_pack);
 }
 
 static void run_identify(void)
@@ -155,7 +178,7 @@ int shop_begin(struct action *action, const char *op)
 		return begin_game_call(action, run_buy);
 	}
 	/* sell */
-	if (GAME_I16(INVENTORY_PAGE) < 3 || GAME_I16(INVENTORY_PAGE) > 5) {
+	if (!shop_buys_items()) {
 		fail(action, "this shop doesn't buy items");
 		return 0;
 	}

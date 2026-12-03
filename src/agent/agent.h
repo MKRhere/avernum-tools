@@ -87,6 +87,8 @@ int begin_game_call(struct action *action, void (*run)(void));
 void call_failed(const char *message);
 /* Adds a note to an action that worked, for example one that did less than asked. */
 void call_note(const char *message);
+/* Adds to the action's result whatever write writes, after the call returns. */
+void call_write(void (*write)(struct json_writer *out));
 
 struct key {
 	UINT code;
@@ -170,10 +172,16 @@ int item_identified(const struct game_item *item);
 void write_item_name(struct json_writer *out, int type, int identified);
 /* Copies an item's name as the player sees it. */
 void item_name(const struct game_item *item, char *name, int size);
+/* A party member's pack items, with what the open shop pays for each. */
+void write_pack(struct json_writer *out, int pc);
 
 /* inventory.c, shop.c, party.c */
 int inventory_begin(struct action *action, const char *op);
 int shop_begin(struct action *action, const char *op);
+/* Whether a shop is open that buys items from the party. */
+int shop_buys_items(void);
+/* Whether a shop that buys items would buy this one. */
+int item_sellable(const struct game_item *item);
 int party_begin(struct action *action, const char *op);
 /* Lets time pass after an action, as the game's click handler does. */
 void after_action(void);
