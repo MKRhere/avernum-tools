@@ -800,10 +800,6 @@ void write_state(struct json_writer *out, const struct json *request)
 		json_key(out, "groups");
 		write_outdoor_groups(out, radius);
 	}
-	if (playing) {
-		json_key(out, "map");
-		write_map(out, radius);
-	}
 	if (screen == SCREEN_SHOP) {
 		json_key(out, "shop");
 		write_shop(out);

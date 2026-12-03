@@ -33,16 +33,35 @@ static const struct tool tools[] = {
 		"Returns the game state as JSON: mode (outdoors, town, combat), screen, area, date, gold, reputation, "
 		"the number of current quests (the quests tool lists them), the party "
 		"(HP, SP, conditions, equipped items and pack), the creatures the party can see with their attitude, "
-		"items on the ground, a map, the open dialog, conversation, shop or targets, and the latest log lines. "
-		"Positions are [x, y]: x grows to the east and y to the south, so north is y - 1; outdoors they are "
-		"world coordinates. The map's rows run north to south and are labelled with y; the two ruler lines "
-		"above give the tens and ones of x for each tile column. Each tile is one character; between two "
-		"tiles, '|' or '-' marks a wall, fence or closed side that blocks movement between them, and '+' "
-		"marks where walls meet. The legend names the characters used. ',' marks a tile the party hasn't explored.",
+		"items on the ground, the open dialog, conversation, shop or targets, and the latest log lines. The map "
+		"tool draws the map. Positions are [x, y]: x grows to the east and y to the south, so north is y - 1; "
+		"outdoors they are world coordinates.",
 		"{\"type\":\"object\",\"properties\":{\"radius\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":20,"
-		"\"description\":\"How many tiles around the party the map and lists cover. Default 7.\"},"
+		"\"description\":\"How many tiles around the party the creature and item lists cover. Default 7.\"},"
 		"\"skills\":{\"type\":\"boolean\",\"description\":\"Also list each party member's skills and spells.\"},"
 		"\"log_lines\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":69,\"description\":\"Default 12.\"}}}",
+	},
+	{
+		"map", "map",
+		"Draws the map around the party as text, with north at the top, and lists the features in view. "
+		"Positions are [x, y] as in the state; position is the party's. The rows run north to south and are "
+		"labelled with y; the ruler lines above give the digits of x for each tile column. Each tile is one "
+		"character, and the character between two tiles says what separates them. The map stops at the edges "
+		"of the town or of the loaded outdoor area, and creatures show only while the party can see them.\n"
+		"Tiles: 0 to 3 party members; @ the party outdoors; E hostile creature; A allied creature; N other "
+		"creature; G wandering group; T town or dungeon entrance; b boat and h horses (walk onto them to use "
+		"them); ! switch or lever; C container (look at it to search); S sign (look at it to read); ^ slope or "
+		"stairs; v trapdoor (walking onto it opens it); X edge of the town or dungeon (walking onto it leaves); "
+		"? scripted event, which may already have happened; B magic barrier; w web; c crate and o barrel (both "
+		"pushable); m mirror; f spell field; x damaging ground; * items on the ground; ~ water; # impassable "
+		"(wall, rock, boulder, darkness or pit); r road; . open ground; , unexplored.\n"
+		"Between tiles: | and - a wall or fence; D closed door (walk through it to open it); L locked door; d "
+		"open door; : and = a ledge, whose higher side can't be reached from the lower, while walking off the "
+		"higher side asks whether to jump; + where walls meet. A door's entry in features gives the tile it "
+		"belongs to and its side.\n"
+		"features names the doors, signs, containers, boats, horses, town entrances and scripted events in view.",
+		"{\"type\":\"object\",\"properties\":{\"radius\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":20,"
+		"\"description\":\"How many tiles around the party. Default 7.\"}}}",
 	},
 	{
 		"quests", "quests",

@@ -76,6 +76,12 @@ static enum step_result spells_step(struct action *action)
 	return STEP_DONE;
 }
 
+static enum step_result map_step(struct action *action)
+{
+	write_map(action->out, action->values[0]);
+	return STEP_DONE;
+}
+
 /* keys */
 
 static const struct {
@@ -659,6 +665,21 @@ int action_begin(struct action *action)
 	}
 	if (strcmp(op, "quests") == 0) {
 		action->step = quests_step;
+		return 1;
+	}
+	if (strcmp(op, "map") == 0) {
+		int mode = GAME_I16(MODE);
+
+		if (mode != MODE_OUTDOORS && mode != MODE_TOWN && mode != MODE_COMBAT) {
+			fail(action, "no game is in progress");
+			return 0;
+		}
+		action->values[0] = request_int(action, "radius", 7);
+		if (action->values[0] < 1 || action->values[0] > 20) {
+			fail(action, "radius must be between 1 and 20");
+			return 0;
+		}
+		action->step = map_step;
 		return 1;
 	}
 	if (strcmp(op, "spells") == 0) {

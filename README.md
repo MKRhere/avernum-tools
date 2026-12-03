@@ -75,7 +75,8 @@ Every action waits until the game is ready for input again and returns the mode,
 
 | Tool | What it does |
 |---|---|
-| `state` | Mode, screen, area, date, gold, reputation, the number of current quests, the party (HP, SP, conditions, equipment, pack; with `skills`, also skills with their bonuses and as trained, spells and abilities), visible creatures with their attitude, items on the ground, the map, and whatever the game is asking: a dialog, conversation, shop, targets, or the spell, ability or potion list with the keys that choose from it. |
+| `state` | Mode, screen, area, date, gold, reputation, the number of current quests, the party (HP, SP, conditions, equipment, pack; with `skills`, also skills with their bonuses and as trained, spells and abilities), visible creatures with their attitude, items on the ground, and whatever the game is asking: a dialog, conversation, shop, targets, or the spell, ability or potion list with the keys that choose from it. |
+| `map` | The map around the party as text, and the doors, signs, containers and other features in view. |
 | `quests` | The party's current quests, as the character info screen lists them. |
 | `spells` | Every mage and priest spell for one party member, as the character info screen shows them: the level known, the skill needed, when it can be cast, and the description. |
 | `goto` | Walks to a position in the current town or the loaded outdoor area by the shortest route over explored tiles, opening doors and keeping off hazards, and off event tiles unless the way around is much longer. Stops like `move`, and says how far the position still is. |
@@ -107,7 +108,8 @@ A spell entry in a shop has the level the shopper knows the spell at, `known_lev
 
 ### The map
 
-The state's map has north at the top, one character per tile, and a row label with y on each line; the ruler lines above give the digits of x for each column.
+The `map` tool draws the map with north at the top, one character per tile, and a row label with y on each line; the ruler lines above give the digits of x for each column.
+It is a tool of its own so that `state`, which is called often, stays short.
 The map stops at the edges of the town.
 Avernum 3 puts walls, doors and fences on the sides of tiles, and draws the near ones cut away; between two tiles the map shows `|` or `-` where movement between them is blocked.
 A change of height that can't be walked, such as a ledge or the edge of a raised floor, shows as `:` or `=` between the tiles.
@@ -116,7 +118,7 @@ Walls bordering explored ground show even when what lies beyond them is unexplor
 Roads show as `r`, and water shows as `~` only where nothing solid stands in it.
 In towns, a trapdoor shows as `v`, and `?` marks a tile where walking in starts one of the town's scripted events; both are listed in `features`.
 `X` marks the edge of a town or dungeon, where a step leaves it; `goto` keeps off it unless it is the target.
-A `legend` lists the characters used, and `features` names the doors, signs, containers, boats and horses in view.
+The `map` tool's description is the legend of all the characters, so a map result doesn't repeat it; `features` names the doors, signs, containers, boats and horses in view.
 The state says `in_boat` or `on_horseback` while the party is using one.
 Tiles the party hasn't explored show as `,`, and creatures appear only while the party can see them.
 

@@ -167,6 +167,7 @@ int creature_visible(int index);
 /* Whether the party has explored a tile of the town or combat map. */
 int town_seen(int x, int y);
 const char *attitude_name(int index);
+/* The map tool's result: the party's position, the map's rows and the features in view. */
 void write_map(struct json_writer *out, int radius);
 void write_outdoor_groups(struct json_writer *out, int radius);
 

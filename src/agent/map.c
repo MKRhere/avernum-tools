@@ -1,5 +1,6 @@
 /*
- * The map around the party as text, with north at the top.
+ * The map around the party as text, with north at the top. The map tool's
+ * description in the server (tools.c) is the legend of its characters.
  *
  * Avernum 3 puts walls, doors and fences on the sides of tiles rather than
  * filling whole tiles, and draws the near ones cut away. The drawing
@@ -27,50 +28,6 @@ enum {
 	SIDE_SOUTH = 4,
 	SIDE_EAST = 6,
 };
-
-static const struct {
-	char symbol;
-	const char *meaning;
-} legend[] = {
-	{'0', "party member 0 (1, 2, 3 likewise)"},
-	{'@', "the party"},
-	{'E', "hostile creature"},
-	{'A', "allied creature"},
-	{'N', "other creature"},
-	{'G', "wandering group"},
-	{'T', "town or dungeon entrance"},
-	{'b', "boat: walk onto it to board it"},
-	{'h', "horses: walk onto them to ride"},
-	{'D', "closed door, drawn on the edge between two tiles when it is in a wall: walk through it to open it"},
-	{'L', "locked door, drawn on the edge between two tiles when it is in a wall"},
-	{'d', "open door, drawn on the edge between two tiles when it is in a wall"},
-	{'!', "switch or lever"},
-	{'C', "container: look at it to search"},
-	{'S', "sign: look at it to read"},
-	{'^', "slope or stairs"},
-	{'v', "trapdoor: walking onto it opens it"},
-	{'X', "edge of the town or dungeon: walking onto it leaves"},
-	{'?', "walking here starts a scripted event, which may already have happened"},
-	{'B', "magic barrier"},
-	{'w', "web"},
-	{'c', "crate (pushable)"},
-	{'o', "barrel (pushable)"},
-	{'m', "mirror"},
-	{'f', "spell field"},
-	{'x', "damaging ground"},
-	{'*', "items on the ground"},
-	{'~', "water"},
-	{'#', "impassable: solid wall, rock, boulder, darkness or pit"},
-	{'r', "road"},
-	{'.', "open ground"},
-	{UNEXPLORED, "unexplored: the party hasn't seen this tile"},
-	{'|', "wall or fence between two tiles"},
-	{'-', "wall or fence between two tiles"},
-	{':', "ledge between two tiles: the higher side can't be reached from the lower, and walking off the higher side asks whether to jump"},
-	{'=', "ledge between two tiles: the higher side can't be reached from the lower, and walking off the higher side asks whether to jump"},
-};
-
-#define LEGEND_COUNT (sizeof(legend) / sizeof(legend[0]))
 
 /* What lies between a tile and its neighbour. */
 enum edge {
@@ -697,18 +654,7 @@ static char edge_symbol(const struct view *view, int x, int y, int side)
 	}
 }
 
-static void mark_used(unsigned char *used, char symbol)
-{
-	size_t i;
-
-	if (symbol >= '0' && symbol <= '3')
-		symbol = '0';
-	for (i = 0; i < LEGEND_COUNT; i++)
-		if (legend[i].symbol == symbol)
-			used[i] = 1;
-}
-
-static void write_rows(struct json_writer *out, const struct view *view, unsigned char *used)
+static void write_rows(struct json_writer *out, const struct view *view)
 {
 	char line[LINE_SIZE];
 	int row, column, length, place;
@@ -737,8 +683,6 @@ static void write_rows(struct json_writer *out, const struct view *view, unsigne
 
 			line[length++] = between;
 			line[length++] = symbol;
-			mark_used(used, symbol);
-			mark_used(used, between);
 		}
 		line[length] = '\0';
 		json_write_string(out, line);
@@ -754,7 +698,6 @@ static void write_rows(struct json_writer *out, const struct view *view, unsigne
 
 			line[length++] = corner ? '+' : ' ';
 			line[length++] = below;
-			mark_used(used, below);
 		}
 		while (length > 0 && line[length - 1] == ' ')
 			length--;
@@ -849,8 +792,6 @@ static void write_features(struct json_writer *out, const struct view *view)
 void write_map(struct json_writer *out, int radius)
 {
 	struct view view;
-	unsigned char used[LEGEND_COUNT] = {0};
-	size_t i;
 	int x, y, size, right, bottom;
 
 	if (radius > MAX_RADIUS)
@@ -868,25 +809,17 @@ void write_map(struct json_writer *out, int radius)
 	view.columns = right - view.left + 1;
 	view.rows = bottom - view.top + 1;
 
-	json_object_begin(out);
+	json_key(out, "position");
+	json_array_begin(out);
+	json_write_int(out, x);
+	json_write_int(out, y);
+	json_array_end(out);
 	json_key(out, "rows");
 	json_array_begin(out);
-	write_rows(out, &view, used);
+	write_rows(out, &view);
 	json_array_end(out);
-	json_key(out, "legend");
-	json_object_begin(out);
-	for (i = 0; i < LEGEND_COUNT; i++) {
-		char symbol[2] = {legend[i].symbol, '\0'};
-
-		if (!used[i])
-			continue;
-		json_key(out, symbol);
-		json_write_string(out, legend[i].meaning);
-	}
-	json_object_end(out);
 	json_key(out, "features");
 	write_features(out, &view);
-	json_object_end(out);
 }
 
 /* Routes, in town positions or outdoor window positions. */
