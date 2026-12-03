@@ -26,6 +26,8 @@ struct tool {
 #define SLOT_PROPERTY "\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":31," \
 	"\"description\":\"Item slot from the state: 0 to 12 equipped, 13 to 31 in the pack. Pack slots shift after every change.\"}"
 #define ITEM_ARGUMENTS "{\"type\":\"object\",\"properties\":{" PC_PROPERTY "," SLOT_PROPERTY "},\"required\":[\"pc\",\"slot\"]}"
+#define COUNT_PROPERTY "\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100," \
+	"\"description\":\"How many of a stack to move; the rest stay in the slot. Default: the whole slot.\"}"
 
 static const struct tool tools[] = {
 	{
@@ -203,17 +205,18 @@ static const struct tool tools[] = {
 	},
 	{
 		"give", "give",
-		"Gives an item to another party member. In combat the two must stand next to each other, and it costs "
-		"an action point.",
+		"Gives an item to another party member, or part of a stack. In combat the two must stand next to each "
+		"other, and it costs an action point. For a stack, the result's note says how many moved.",
 		"{\"type\":\"object\",\"properties\":{" PC_PROPERTY "," SLOT_PROPERTY ",\"to\":{\"type\":\"integer\","
-		"\"minimum\":0,\"maximum\":3,\"description\":\"The party member who receives the item.\"}},"
+		"\"minimum\":0,\"maximum\":3,\"description\":\"The party member who receives the item.\"}," COUNT_PROPERTY "},"
 		"\"required\":[\"pc\",\"slot\",\"to\"]}",
 	},
 	{
 		"drop", "drop",
-		"Drops an item on the party member's tile, in town or combat. Refused outdoors, where the game destroys "
-		"dropped items.",
-		ITEM_ARGUMENTS,
+		"Drops an item, or part of a stack, on the party member's tile, in town or combat. Refused outdoors, "
+		"where the game destroys dropped items. For a stack, the result's note says how many moved.",
+		"{\"type\":\"object\",\"properties\":{" PC_PROPERTY "," SLOT_PROPERTY "," COUNT_PROPERTY "},"
+		"\"required\":[\"pc\",\"slot\"]}",
 	},
 	{
 		"use_item", "use",

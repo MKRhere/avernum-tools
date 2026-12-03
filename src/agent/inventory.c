@@ -77,11 +77,78 @@ static struct {
 	int pc;
 	int slot;
 	int to;
+	/* For give and drop: how many of a stack to move; 0 moves the whole slot. */
+	int count;
 } request;
 
 static struct game_item cursor_item(void)
 {
 	return load_item((const void *)(uintptr_t)CURSOR_ITEM);
+}
+
+/* A stack the game splits with its How many? dialog (0x447210): more than one, and not a wand, whose charges are uses. */
+static int is_stack(const struct game_item *item)
+{
+	return item->charges > 1 && item_variety(item->type) != 9;
+}
+
+static int moves_part(const struct game_item *item)
+{
+	return request.count > 0 && request.count < item->charges;
+}
+
+/*
+ * Takes what give or drop moves out of the slot: the whole slot, or part of a
+ * stack, which leaves the rest in the slot as the game's dialog does (0x447407).
+ */
+static struct game_item take_from_slot(void)
+{
+	uint8_t *slot = item_slot(request.pc, request.slot);
+	struct game_item item = load_item(slot);
+
+	if (moves_part(&item)) {
+		struct game_item rest = item;
+
+		rest.charges = (uint8_t)(item.charges - request.count);
+		store_item(slot, &rest);
+		item.charges = (uint8_t)request.count;
+	} else {
+		take_item(request.pc, request.slot, 0);
+	}
+	return item;
+}
+
+/* Puts back what take_from_slot took, when the game refused to move it. */
+static void put_back(const struct game_item *before, struct game_item item)
+{
+	uint8_t *slot = item_slot(request.pc, request.slot);
+
+	if (moves_part(before)) {
+		struct game_item rest = load_item(slot);
+
+		rest.charges = (uint8_t)(rest.charges + item.charges);
+		store_item(slot, &rest);
+	} else if (request.slot < FIRST_PACK_SLOT) {
+		store_item(slot, &item);
+	} else {
+		give_item_to_pc(request.pc, item, 0, 1);
+	}
+}
+
+/* The game logs who got an item, but not how many of a stack moved. */
+static void note_moved(const char *verb, const struct game_item *before, const struct game_item *moved)
+{
+	char name[64], note[160];
+
+	if (!is_stack(before))
+		return;
+	item_name(moved, name, sizeof(name));
+	if (moved->charges < before->charges)
+		snprintf(note, sizeof(note), "%s %d of the %d %s; %d stay in slot %d", verb, moved->charges, before->charges,
+			name, before->charges - moved->charges, request.slot);
+	else
+		snprintf(note, sizeof(note), "%s all %d %s", verb, moved->charges, name);
+	call_note(note);
 }
 
 static void redraw_inventory(void)
@@ -127,14 +194,13 @@ static void run_unequip(void)
 
 static void run_give(void)
 {
-	struct game_item item = load_item(item_slot(request.pc, request.slot));
+	struct game_item before = load_item(item_slot(request.pc, request.slot));
+	struct game_item item = take_from_slot();
 
-	take_item(request.pc, request.slot, 0);
-	if (!give_item(request.pc, request.to, item)) {
-		if (request.slot < FIRST_PACK_SLOT)
-			store_item(item_slot(request.pc, request.slot), &item);
-		else
-			give_item_to_pc(request.pc, item, 0, 1);
+	if (give_item(request.pc, request.to, item)) {
+		note_moved("gave", &before, &item);
+	} else {
+		put_back(&before, item);
 		call_failed("the item wasn't given (see the log)");
 	}
 	redraw_inventory();
@@ -146,11 +212,12 @@ static void run_give(void)
 
 static void run_drop(void)
 {
-	struct game_item item = load_item(item_slot(request.pc, request.slot));
+	struct game_item before = load_item(item_slot(request.pc, request.slot));
 	const uint8_t *position = creature(request.pc) + CREATURE_POSITION;
+	struct game_item item = take_from_slot();
 
-	take_item(request.pc, request.slot, 0);
 	drop_item(request.pc, item, (uint32_t)position[0] | (uint32_t)position[1] << 8);
+	note_moved("dropped", &before, &item);
 	if (is_combat()) {
 		spend_ap(request.pc, 1);
 		after_action();
@@ -184,6 +251,7 @@ int inventory_begin(struct action *action, const char *op)
 	request.pc = request_int(action, "pc", -1);
 	request.slot = request_int(action, "slot", -1);
 	request.to = request_int(action, "to", -1);
+	request.count = request_int(action, "count", 0);
 	if (!check_pc(action, request.pc))
 		return 0;
 	if (request.slot < 0 || request.slot >= CREATURE_ITEM_COUNT) {
@@ -217,6 +285,21 @@ int inventory_begin(struct action *action, const char *op)
 		}
 	}
 	variety = item_variety(item.type);
+	if (request.count != 0) {
+		if (request.count < 1) {
+			fail(action, "count must be 1 or more");
+			return 0;
+		}
+		if (!is_stack(&item) && request.count > 1) {
+			fail(action, "the item isn't a stack, so it moves as one; leave count out");
+			return 0;
+		}
+		if (is_stack(&item) && request.count > item.charges) {
+			snprintf(action->text, sizeof(action->text), "the stack holds only %d", item.charges);
+			fail(action, action->text);
+			return 0;
+		}
+	}
 	if (mode == MODE_COMBAT && strcmp(op, "give") != 0 && request.pc != GAME_I16(COMBAT_ACTIVE)) {
 		fail(action, "in combat only the party member whose turn it is can do this");
 		return 0;

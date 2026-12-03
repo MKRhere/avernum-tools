@@ -93,6 +93,8 @@ The game passes an item by value as three dwords.
 Item types are 500 records of `0x58` bytes at `[0xC69C88]`: +0 variety, +0x1A weight, +0x1E always identified, +0x26 name, +0x44 unidentified name.
 Each variety has one equipment slot.
 The pack is kept sorted without gaps, so pack slot numbers change after every change.
+A stack is an item with charges above 1 that isn't a wand (variety 9), whose charges are uses.
+Picking one up with Control held (`0x447210`) asks how many to take, lowers the slot's charges by that much (`0x447407`), and removes the slot only when all of it goes; the agent splits a stack the same way for `give` and `drop`.
 While a shop that buys items is open, the inventory page `[0xC6C352]` is 5, and the inventory (`0x4A2AB0`) draws a sell button beside each identified, uncursed pack item, with the price `0x4A3D00(item)` returns.
 That price depends on the item, the party's Barter and the shop, not on which party member carries the item.
 Items on the ground of the current town are 300 records at `0xC01E28`.
