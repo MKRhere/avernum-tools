@@ -103,7 +103,7 @@ While it tests a table, counter, bed or altar (terrain special 32), it clears th
 
 ### Town and combat
 
-64 × 64 bytes per layer, indexed x × 64 + y; the town size is `{64, 48, 32}[[0xC6C3DE]]`.
+64 × 64 bytes per layer, indexed x × 64 + y; the town size is the i16 at `0x4B42C0` + 2 × `[0xC6C3DE]`, from {64, 48, 32, 48, 28}.
 
 | Address | Layer |
 |---|---|
@@ -145,6 +145,12 @@ Boats are records of 10 bytes at `0xC64A7A` and horses at `0xC64BA8`; there is r
 Each holds the town position (+0), the position in its section (+2), the section (+4), the town as an i16 (+6, below 0 outdoors), whether it exists (+8) and whether it belongs to someone else (+9).
 The i16 after each array, `0xC64BA6` for boats and `0xC64CD4` for horses, is the record the party is using, or −1.
 `0x4A6A20(loc)` and `0x4A6B80(loc)` return the boat or horses at a town or window position that the party isn't using, or −1.
+
+### Leaving a town
+
+The town proper is the rectangle at `0xC897F8`: i16 top, left, bottom, right.
+`0x44F830(loc)` says a tile is out of town when it lies on that rectangle's edge or outside it; when a town loads, creatures and items out of town are removed.
+After a step in town mode, the click handler (`0x4921EC`) leaves the town through `0x49AC90` when the party stands out of town and not on the map's outer edge; it doesn't ask first.
 
 ## 6. Dialogs, conversations and targeting
 

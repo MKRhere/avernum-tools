@@ -165,8 +165,10 @@
 #define TOWN_FLOOR 0xC039E0u
 #define TOWN_LIGHT 0xC059E0u
 
-/* i16: index into {64, 48, 32}, the size of the current town. */
+/* i16: the current town's index into TOWN_SIZES, i16 {64, 48, 32, 48, 28}, as 0x4552A0 reads them. */
 #define TOWN_SIZE_INDEX 0xC6C3DEu
+#define TOWN_SIZES 0x4B42C0u
+#define TOWN_SIZE_COUNT 5
 /* Movement mask: bit d set means side d of the tile blocks movement; 0xFF is impassable. */
 #define TOWN_MOVEMENT 0xC0B100u
 /* Bits 0x10 a creature, 0x20 items, 0x40 seen, 0x80 seen fully. */
@@ -206,6 +208,9 @@ enum terrain_special {
 	SPECIAL_LAST_SLOPE = 30,
 	SPECIAL_BRIDGE = 34,
 };
+
+/* i16 top, left, bottom, right: the town proper. A tile on its edge or outside it is out of town (0x44F830). */
+#define TOWN_RECT 0xC897F8u
 
 /*
  * The current town's special-node rectangles: walking into one starts its

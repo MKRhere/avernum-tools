@@ -49,6 +49,7 @@ static const struct {
 	{'S', "sign: look at it to read"},
 	{'^', "slope or stairs"},
 	{'v', "trapdoor: walking onto it opens it"},
+	{'X', "edge of the town or dungeon: walking onto it leaves"},
 	{'?', "walking here starts a scripted event, which may already have happened"},
 	{'B', "magic barrier"},
 	{'w', "web"},
@@ -88,10 +89,9 @@ static int16_t read16(const uint8_t *record, int offset)
 
 int town_size(void)
 {
-	static const int sizes[] = {64, 48, 32};
 	int index = GAME_I16(TOWN_SIZE_INDEX);
 
-	return index >= 0 && index < 3 ? sizes[index] : TOWN_SIZE;
+	return index >= 0 && index < TOWN_SIZE_COUNT ? GAME_I16(TOWN_SIZES + 2 * index) : TOWN_SIZE;
 }
 
 const uint8_t *terrain_record(int id)
@@ -152,6 +152,22 @@ static int trapdoor(int id)
 #define SMALL_TRIGGER_TILES 4
 
 static int inside_rect(int x, int y, const uint8_t *rect);
+
+/*
+ * Whether walking onto a town tile leaves the town, as the click handler
+ * decides after a step (0x4921EC): the tile is out of town but not on the
+ * map's outer edge.
+ */
+static int town_exit(int x, int y)
+{
+	int size = town_size();
+	int top = GAME_I16(TOWN_RECT), left = GAME_I16(TOWN_RECT + 2);
+	int bottom = GAME_I16(TOWN_RECT + 4), right = GAME_I16(TOWN_RECT + 6);
+
+	if (GAME_I16(MODE) != MODE_TOWN || x <= 0 || y <= 0 || x >= size - 1 || y >= size - 1)
+		return 0;
+	return x <= left || x >= right || y <= top || y >= bottom;
+}
 
 /* Whether walking onto a town tile starts a scripted event: the tile is in a small special-node rectangle in use. */
 static int town_trigger(int x, int y)
@@ -488,6 +504,8 @@ static char town_tile(int x, int y)
 		return 'f';
 	if (symbol)
 		return symbol;
+	if (town_exit(x, y) && !town_impassable(x, y))
+		return 'X';
 	if (GAME_BYTE(TOWN_FLAGS + index) & TOWN_FLAG_ITEMS)
 		return '*';
 	if (town_impassable(x, y)) {
@@ -893,9 +911,9 @@ int route_seen(int x, int y)
 /*
  * What stepping onto a tile costs a route: 1, EVENT_COST for a scripted event,
  * or ROUTE_NEVER for a tile to keep off unless the route ends there. Those are
- * damaging ground; in town spell fields, objects, trapdoors and creatures;
- * outdoors town entrances, which a step enters, and wandering groups, which
- * start a fight.
+ * damaging ground; in town spell fields, objects, trapdoors, creatures and the
+ * town's edge, which a step leaves by; outdoors town entrances, which a step
+ * enters, and wandering groups, which start a fight.
  */
 int route_cost(int x, int y)
 {
@@ -916,7 +934,7 @@ int route_cost(int x, int y)
 	/* Bit 0x01 of the objects only keeps monsters out. */
 	if (terrain_symbol(terrain, floor) == 'x' || (GAME_BYTE(TOWN_FIELDS + index) & 0xF6) ||
 		(GAME_BYTE(TOWN_OBJECTS + index) & 0xFE) || trapdoor(GAME_BYTE(TOWN_TERRAIN + index)) ||
-		(i >= 0 && creature_visible(i)))
+		(i >= 0 && creature_visible(i)) || town_exit(x, y))
 		return ROUTE_NEVER;
 	return town_trigger(x, y) ? EVENT_COST : 1;
 }

@@ -71,8 +71,8 @@ static const struct tool tools[] = {
 		"goto", "goto",
 		"Walks the party to a position in the current town, or in the loaded outdoor area, by the shortest route "
 		"over tiles it has explored, opening closed doors on the way. It keeps off damaging ground, spell fields, "
-		"objects, trapdoors, creatures and, outdoors, town entrances and wandering groups, unless the position is "
-		"one of them. It crosses a scripted-event tile (? on the map) only when the way around is about 30 steps "
+		"objects, trapdoors, creatures, the town's edge (X on the map, which leaves the town) and, outdoors, town "
+		"entrances and wandering groups, unless the position is one of them. It crosses a scripted-event tile (? on the map) only when the way around is about 30 steps "
 		"longer or there is none. It stops when it arrives, when the mode changes (combat, a town "
 		"entered), when a dialog or screen opens, when a message appears, or when the way is blocked; stopped says "
 		"which, and steps_left how far the position still is. Not in combat or in a boat.",
