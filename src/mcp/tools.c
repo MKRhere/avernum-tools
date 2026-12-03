@@ -50,6 +50,13 @@ static const struct tool tools[] = {
 		NO_ARGUMENTS,
 	},
 	{
+		"spells", "spells",
+		"Lists every mage and priest spell as the character info screen shows them for a party member: the "
+		"level the member knows it at (0 if not known, otherwise 1 to 3), the Mage Spells or Priest Spells skill needed to "
+		"cast it, when it can be cast, and its description.",
+		"{\"type\":\"object\",\"properties\":{" PC_PROPERTY "},\"required\":[\"pc\"]}",
+	},
+	{
 		"move", "move",
 		"Moves the party one or more steps in a compass direction: n (y - 1), s (y + 1), e (x + 1), w (x - 1), "
 		"or a diagonal. Each step waits until the game has finished with it. Stops early when the party is "
@@ -217,7 +224,9 @@ static const struct tool tools[] = {
 	{
 		"buy", "buy",
 		"Buys an entry from the open shop (items, spells, recipes, training or healing). The state lists the "
-		"entries with their prices when a shop is open.",
+		"entries with their prices when a shop is open; a spell entry also has the level the shopper knows the "
+		"spell at. After buying a spell, the result says which level the shopper learned, or that the shop "
+		"didn't sell it.",
 		"{\"type\":\"object\",\"properties\":{\"entry\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":29},"
 		"\"pc\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3,\"description\":\"Who buys. Default: the "
 		"active party member. Changing the shopper can change the entries.\"}},\"required\":[\"entry\"]}",

@@ -132,9 +132,26 @@
 #define CREATURE_ITEM_COUNT 32
 /* Slots 0..12 are equipped, one per body position; 13..31 are the pack, kept sorted and without gaps. */
 #define FIRST_PACK_SLOT 13
-/* u8[20] each: spell levels, 0 = unknown. */
+/* u8[20] each: spell levels, 0 = unknown, up to 3. */
 #define CREATURE_MAGE_SPELLS 0x278
 #define CREATURE_PRIEST_SPELLS 0x28C
+#define SPELL_COUNT 20
+
+/*
+ * Spells as the Character Info screen describes them (0x462160). u8[20] by
+ * spell: the Mage Spells or Priest Spells skill needed to cast it, and which
+ * of the strings SPELL_PLACES + 0..5 says where it can be cast.
+ */
+#define MAGE_SPELL_SKILLS 0x4C85F8u
+#define PRIEST_SPELL_SKILLS 0x4C860Cu
+#define MAGE_SPELL_PLACES 0x4C8620u
+#define PRIEST_SPELL_PLACES 0x4C8634u
+/* String resources: spell names and descriptions, mage from 1801 and 1841, priest from 2101 and 2141. */
+#define MAGE_SPELL_NAMES 1801
+#define MAGE_SPELL_DESCRIPTIONS 1841
+#define PRIEST_SPELL_NAMES 2101
+#define PRIEST_SPELL_DESCRIPTIONS 2141
+#define SPELL_PLACES 1864
 /* i16: action points in combat. */
 #define CREATURE_ACTION_POINTS 0x2CE
 #define CREATURE_POSITION 0x2DA

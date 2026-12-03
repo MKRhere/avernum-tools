@@ -144,6 +144,8 @@ int can_cast_now(int pc, int priest, int spell);
 void write_abilities(struct json_writer *out, int pc);
 void write_recipes(struct json_writer *out, int pc);
 void write_spells(struct json_writer *out, int pc, int priest, int castable_only);
+/* All of a party member's mage and priest spells with their levels and descriptions, as the Character Info screen shows them. */
+void write_spell_info(struct json_writer *out, int pc);
 
 /* map.c */
 /* The party's position: the leader in town, the acting party member in combat, world coordinates outdoors. */
@@ -183,6 +185,8 @@ int inventory_begin(struct action *action, const char *op);
 int shop_begin(struct action *action, const char *op);
 /* Whether a shop is open that buys items from the party. */
 int shop_buys_items(void);
+/* The level a party member knows the spell of a shop entry at, or -1 if the entry isn't a spell. */
+int shop_spell_level(int pc, int code);
 /* Whether a shop that buys items would buy this one. */
 int item_sellable(const struct game_item *item);
 int party_begin(struct action *action, const char *op);

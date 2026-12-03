@@ -41,6 +41,17 @@ int game_string(int id, char *text, int size)
 	return length;
 }
 
+/* The game's texts write quotation marks as '_' and line breaks as '|'. */
+static void plain_text(char *text)
+{
+	for (; *text; text++) {
+		if (*text == '_')
+			*text = '"';
+		else if (*text == '|')
+			*text = '\n';
+	}
+}
+
 int top_dialog(void)
 {
 	int best = -1, best_order = -1, slot;
@@ -311,17 +322,7 @@ static void write_talk_text(struct json_writer *out, int id, int second)
 	length = lstrlenA(text);
 	while (length > 0 && text[length - 1] == ' ')
 		text[--length] = '\0';
-	{
-		char *c;
-
-		/* The game's texts write quotation marks as '_' and line breaks as '|'. */
-		for (c = text; *c; c++) {
-			if (*c == '_')
-				*c = '"';
-			else if (*c == '|')
-				*c = '\n';
-		}
-	}
+	plain_text(text);
 	if (length)
 		json_write_string(out, text);
 }
@@ -524,7 +525,7 @@ void write_get_items(struct json_writer *out)
 
 void spell_name(int priest, int spell, char *name, int size)
 {
-	game_string((priest ? 2101 : 1801) + spell, name, size);
+	game_string((priest ? PRIEST_SPELL_NAMES : MAGE_SPELL_NAMES) + spell, name, size);
 }
 
 /* Whether a party member can cast a spell now: known, enough SP and skill, allowed here. Reads only. */
@@ -567,6 +568,50 @@ void write_spells(struct json_writer *out, int pc, int priest, int castable_only
 		json_object_end(out);
 	}
 	json_array_end(out);
+}
+
+/* One circle of spells as the Character Info screen lists them, every spell with the level known, and describes them. */
+static void write_spell_circle(struct json_writer *out, int pc, int priest)
+{
+	const uint8_t *levels = creature(pc) + (priest ? CREATURE_PRIEST_SPELLS : CREATURE_MAGE_SPELLS);
+	int spell;
+
+	json_array_begin(out);
+	for (spell = 0; spell < SPELL_COUNT; spell++) {
+		char text[512];
+		int length;
+
+		json_object_begin(out);
+		json_key(out, "spell");
+		spell_name(priest, spell, text, sizeof(text));
+		json_write_string(out, text);
+		json_key(out, "level");
+		json_write_int(out, levels[spell]);
+		json_key(out, "min_skill");
+		json_write_int(out, GAME_BYTE((priest ? PRIEST_SPELL_SKILLS : MAGE_SPELL_SKILLS) + spell));
+		json_key(out, "when");
+		game_string(SPELL_PLACES + GAME_BYTE((priest ? PRIEST_SPELL_PLACES : MAGE_SPELL_PLACES) + spell), text,
+			sizeof(text));
+		json_write_string(out, text);
+		json_key(out, "description");
+		length = game_string((priest ? PRIEST_SPELL_DESCRIPTIONS : MAGE_SPELL_DESCRIPTIONS) + spell, text, sizeof(text));
+		plain_text(text);
+		while (length > 0 && (text[length - 1] == '\n' || text[length - 1] == ' '))
+			text[--length] = '\0';
+		json_write_string(out, text);
+		json_object_end(out);
+	}
+	json_array_end(out);
+}
+
+void write_spell_info(struct json_writer *out, int pc)
+{
+	json_key(out, "pc");
+	json_write_int(out, pc);
+	json_key(out, "mage_spells");
+	write_spell_circle(out, pc, 0);
+	json_key(out, "priest_spells");
+	write_spell_circle(out, pc, 1);
 }
 
 /*

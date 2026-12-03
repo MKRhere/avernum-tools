@@ -19,6 +19,14 @@ static struct {
 	int slot;
 } request;
 
+/* Spell entries are 800 + n for mage spells and 900 + n for priest spells. */
+int shop_spell_level(int pc, int code)
+{
+	if (code < 800 || code >= 1000 || code % 100 >= SPELL_COUNT)
+		return -1;
+	return creature(pc)[(code >= 900 ? CREATURE_PRIEST_SPELLS : CREATURE_MAGE_SPELLS) + code % 100];
+}
+
 int shop_buys_items(void)
 {
 	int page = GAME_I16(INVENTORY_PAGE);
@@ -51,7 +59,7 @@ static void show_shopper(int pc)
 
 static void run_buy(void)
 {
-	int code, cost;
+	int code, cost, level;
 
 	show_shopper(request.pc);
 	code = GAME_I16(SHOP_ENTRIES + 2 * request.entry);
@@ -60,7 +68,24 @@ static void run_buy(void)
 		call_failed("there is no such entry for this shopper");
 		return;
 	}
+	level = shop_spell_level(GAME_I16(ACTIVE_PC), code);
 	shop_buy(code, request.entry, cost);
+	/* The game says how a spell purchase went only in the shop window. */
+	if (level >= 0) {
+		char name[64], note[128];
+		int now = shop_spell_level(GAME_I16(ACTIVE_PC), code);
+
+		spell_name(code >= 900, code % 100, name, sizeof(name));
+		if (now > level) {
+			snprintf(note, sizeof(note), "learned %s at level %d", name, now);
+			call_note(note);
+		} else if (GAME_I16(GOLD) < cost) {
+			call_failed("not enough gold");
+		} else {
+			snprintf(note, sizeof(note), "the shop didn't sell %s; the shopper still knows it at level %d", name, now);
+			call_failed(note);
+		}
+	}
 }
 
 static void run_sell(void)

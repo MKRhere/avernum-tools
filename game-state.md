@@ -168,6 +168,9 @@ The message log is a ring of 70 lines of `0x48` bytes at `0xC3EC48`; the game wr
 
 The lists scroll with five scrollbar controls, children of the main window: the message log `[0xC5C780]`, the inventory `[0xC5C524]`, the shop `[0xC66E0C]`, and the Character Info screen's list in the middle `[0xC69FC0]` and list at the lower right `[0xC67E84]`.
 The lower right list shows the traits or the spells, by the screen's tab.
+Its spell tabs list all 20 spells of a circle, and the description `0x462160` shows for a spell is built from string resources and tables.
+Mage spell n has its name at string 1801 + n and its description at 1841 + n; for priest spells they are 2101 + n and 2141 + n.
+The bytes at `0x4C85F8` (mage) and `0x4C860C` (priest) give the Mage Spells or Priest Spells skill needed to cast it, and those at `0x4C8620` and `0x4C8634` pick which of the strings 1864 to 1869 says when it can be cast.
 They send the main window `WM_VSCROLL`, which moves the list and redraws it; a click on them through the game's click handler does nothing.
 
 ### The AutoMap
@@ -197,6 +200,11 @@ The agent calls them from its `GetMessageA` hook, at the main loop, as the game'
 | `0x444AC0`, `0x444490`, `0x480E90` | give, drop, use an item |
 | `0x417300`, `0x4170A0` | buy a shop entry, leave the shop |
 | `0x4A3D00` | what the open shop pays for an item |
+
+A shop lists mage spell n as entry code 800 + n and priest spell n as 900 + n.
+Spells go up to level 3.
+`0x417300` raises a spell from level 0 to 1 or from 1 to 2, and at level 2 or above it refuses with a message in the shop window only; the list (`0x418200`) prices such a spell at 0, and the shop shows "Can't learn spell better here." (`0x463870`).
+The agent doesn't apply this rule itself: `buy` reports the level the shopper has after the game's routine returns.
 | `0x415F40`, `0x416BC0`, `0x416240` | open the character screen, raise a skill, close the screen |
 | `0x496690` | switch places (called once for each of the two members) |
 | `0x4A2A10` | set the active party member |

@@ -77,6 +77,7 @@ Every action waits until the game is ready for input again and returns the mode,
 |---|---|
 | `state` | Mode, screen, area, date, gold, reputation, the number of current quests, the party (HP, SP, conditions, equipment, pack; with `skills`, also skills with their bonuses and as trained, spells and abilities), visible creatures with their attitude, items on the ground, the map, and whatever the game is asking: a dialog, conversation, shop, targets, or the spell, ability or potion list with the keys that choose from it. |
 | `quests` | The party's current quests, as the character info screen lists them. |
+| `spells` | Every mage and priest spell for one party member, as the character info screen shows them: the level known, the skill needed, when it can be cast, and the description. |
 | `goto` | Walks to a position in the current town or the loaded outdoor area by the shortest route over explored tiles, opening doors and keeping off hazards, and off event tiles unless the way around is much longer. Stops like `move`, and says how far the position still is. |
 | `move` | Walks one or more steps in a compass direction. Stops when blocked, when a door opens, when the mode or the combat turn changes, when a dialog or screen opens, or when a message appears. |
 | `talk`, `choose` | Starts a conversation with a creature; answers conversation options and dialog buttons by number or by part of their text, and fills in a dialog's text box. |
@@ -102,6 +103,7 @@ Creatures are identified by the `id` the state gives them.
 A creature or party member at 0 HP is at death's door, as the game puts it: still standing, and the next hit kills it.
 An item on the ground has `in_reach: false` when `get_items` won't offer it from where the party stands.
 While a shop that buys items is open, each pack item has the `sell_price` the shop pays for its whole stack, or `sellable: false`, and `sell` returns the seller's pack after the sale.
+A spell entry in a shop has the level the shopper knows the spell at, `known_level`, and `buy` says which level a spell purchase gave.
 
 ### The map
 

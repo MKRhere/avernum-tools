@@ -70,6 +70,12 @@ static enum step_result quests_step(struct action *action)
 	return STEP_DONE;
 }
 
+static enum step_result spells_step(struct action *action)
+{
+	write_spell_info(action->out, action->values[0]);
+	return STEP_DONE;
+}
+
 /* keys */
 
 static const struct {
@@ -653,6 +659,13 @@ int action_begin(struct action *action)
 	}
 	if (strcmp(op, "quests") == 0) {
 		action->step = quests_step;
+		return 1;
+	}
+	if (strcmp(op, "spells") == 0) {
+		action->values[0] = request_int(action, "pc", -1);
+		if (!check_pc(action, action->values[0]))
+			return 0;
+		action->step = spells_step;
 		return 1;
 	}
 	if (strcmp(op, "automap") == 0)
