@@ -572,6 +572,14 @@ static inline const uint8_t *item_type(int type)
 #define shop_draw GAME_FUNCTION(0x463870, void, int)
 #define end_shop GAME_FUNCTION(0x4170A0, void, void)
 #define sell_price GAME_FUNCTION(0x4A3D00, int16_t, struct game_item)
+/*
+ * Weights in tenths of a pound: what a party member carries in all 32 slots,
+ * what they can carry (3500, less below Strength 10), and one item, a stack
+ * counting each of its charges. The inventory shows pounds, rounded down.
+ */
+#define carried_weight GAME_FUNCTION(0x4438B0, int16_t, int)
+#define weight_capacity GAME_FUNCTION(0x443860, int16_t, int)
+#define item_weight GAME_FUNCTION(0x443920, int16_t, struct game_item)
 #define shop_take_item GAME_FUNCTION(0x418060, void, int)
 #define pay_gold GAME_FUNCTION(0x443AB0, uint8_t, int, int)
 #define set_identified GAME_FUNCTION(0x4422C0, void, struct game_item *, int)

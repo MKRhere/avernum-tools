@@ -208,6 +208,7 @@ The agent calls them from its `GetMessageA` hook, at the main loop, as the game'
 | `0x444AC0`, `0x444490`, `0x480E90` | give, drop, use an item |
 | `0x417300`, `0x4170A0` | buy a shop entry, leave the shop |
 | `0x4A3D00` | what the open shop pays for an item |
+| `0x4438B0`, `0x443860`, `0x443920` | the weight a party member carries, the most they can carry, and an item's weight, all in tenths of a pound |
 
 A shop lists mage spell n as entry code 800 + n and priest spell n as 900 + n.
 Spells go up to level 3.

@@ -160,10 +160,23 @@ void write_item_name(struct json_writer *out, int type, int identified)
 		write_game_text(out, (const char *)record + ITEM_TYPE_UNIDENTIFIED_NAME, ITEM_TYPE_UNIDENTIFIED_NAME_SIZE);
 }
 
+/* A weight in pounds from the game's tenths, with the tenth only when it isn't 0. */
+static void write_pounds(struct json_writer *out, int tenths)
+{
+	char text[16];
+
+	if (tenths % 10)
+		snprintf(text, sizeof(text), "%d.%d", tenths / 10, tenths % 10);
+	else
+		snprintf(text, sizeof(text), "%d", tenths / 10);
+	json_write_raw(out, text);
+}
+
 /* Writes the members describing an item. */
 static void write_item_members(struct json_writer *out, const struct game_item *item)
 {
 	int identified = item_identified(item);
+	int weight = item_weight(*item);
 
 	json_key(out, "name");
 	write_item_name(out, item->type, identified);
@@ -171,6 +184,10 @@ static void write_item_members(struct json_writer *out, const struct game_item *
 	if (item->charges) {
 		json_key(out, "charges");
 		json_write_int(out, item->charges);
+	}
+	if (weight > 0) {
+		json_key(out, "weight");
+		write_pounds(out, weight);
 	}
 	if (!identified) {
 		json_key(out, "identified");
@@ -319,6 +336,14 @@ static void write_party_member(struct json_writer *out, int pc, int detail)
 		json_write_int(out, field32(record, CREATURE_EXPERIENCE));
 		json_key(out, "skill_points");
 		json_write_int(out, field16(record, CREATURE_SKILL_POINTS));
+		json_key(out, "weight");
+		write_pounds(out, carried_weight(pc));
+		json_key(out, "weight_max");
+		write_pounds(out, weight_capacity(pc));
+		if (carried_weight(pc) > weight_capacity(pc)) {
+			json_key(out, "overloaded");
+			json_write_bool(out, 1);
+		}
 		json_key(out, "equipped");
 		write_items(out, pc, 0, FIRST_PACK_SLOT - 1);
 		json_key(out, "pack");

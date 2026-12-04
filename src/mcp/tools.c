@@ -34,7 +34,8 @@ static const struct tool tools[] = {
 		"state", "state",
 		"Returns the game state as JSON: mode (outdoors, town, combat), screen, area, date, gold, reputation, "
 		"the number of current quests (the quests tool lists them), the party "
-		"(HP, SP, conditions, equipped items and pack), the creatures the party can see with their attitude, "
+		"(HP, SP, conditions, equipped items and pack; weight and weight_max in pounds, with overloaded when "
+		"over the limit, and each item's weight), the creatures the party can see with their attitude, "
 		"items on the ground, the open dialog, conversation, shop or targets, and the latest log lines. The map "
 		"tool draws the map. Positions are [x, y]: x grows to the east and y to the south, so north is y - 1; "
 		"outdoors they are world coordinates.",
