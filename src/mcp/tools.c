@@ -69,7 +69,11 @@ static const struct tool tools[] = {
 		"open door; : and = a ledge, whose higher side can't be reached from the lower, while walking off the "
 		"higher side asks whether to jump; + where walls meet. A door's entry in features gives the tile it "
 		"belongs to and its side.\n"
-		"features names the doors, signs, containers, boats, horses, town entrances and scripted events in view.",
+		"features names the doors, signs, containers, boats, horses, town entrances and scripted events in view.\n"
+		"In a town or dungeon, explored says how much of it the party has seen: walkable_tiles counts the tiles "
+		"of the town proper (inside the X edge) that aren't impassable, and seen how many of those the party has "
+		"seen. Solid rock and darkness aren't counted; well below 100 percent, much of the town is still "
+		"unexplored.",
 		"{\"type\":\"object\",\"properties\":{\"radius\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":20,"
 		"\"description\":\"How many tiles around the party. Default 7.\"}}}",
 	},

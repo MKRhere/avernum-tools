@@ -11,6 +11,7 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "agent.h"
 #include "game.h"
@@ -789,6 +790,8 @@ static void write_features(struct json_writer *out, const struct view *view)
 	json_array_end(out);
 }
 
+static void write_exploration(struct json_writer *out);
+
 void write_map(struct json_writer *out, int radius)
 {
 	struct view view;
@@ -820,6 +823,8 @@ void write_map(struct json_writer *out, int radius)
 	json_array_end(out);
 	json_key(out, "features");
 	write_features(out, &view);
+	if (GAME_I16(MODE) == MODE_TOWN)
+		write_exploration(out);
 }
 
 /* Routes, in town positions or outdoor window positions. */
@@ -888,6 +893,41 @@ int closed_door_edge(int x, int y, int side)
 
 	return (here && door_symbol(here) == 'D' && door_side(here) == side) ||
 		(there && door_symbol(there) == 'D' && door_side(there) == (side + 4) % 8);
+}
+
+/*
+ * How much of the town the party has seen: the walkable tiles of the town
+ * proper, by the same test the map uses for #, and how many of them the party
+ * has seen. The count reads the whole town, unseen parts included, but gives
+ * away nothing about where the unseen ground lies. Unreachable void is
+ * Darkness, an impassable floor, so it isn't counted.
+ */
+static void write_exploration(struct json_writer *out)
+{
+	int size = town_size(), walkable = 0, seen = 0, x, y;
+	int top = GAME_I16(TOWN_RECT), left = GAME_I16(TOWN_RECT + 2);
+	int bottom = GAME_I16(TOWN_RECT + 4), right = GAME_I16(TOWN_RECT + 6);
+
+	for (x = left + 1; x < right && x < size; x++) {
+		for (y = top + 1; y < bottom && y < size; y++) {
+			if (town_impassable(x, y))
+				continue;
+			walkable++;
+			if (town_seen(x, y))
+				seen++;
+		}
+	}
+	if (!walkable)
+		return;
+	json_key(out, "explored");
+	json_object_begin(out);
+	json_key(out, "walkable_tiles");
+	json_write_int(out, walkable);
+	json_key(out, "seen");
+	json_write_int(out, seen);
+	json_key(out, "percent");
+	json_write_int(out, seen * 100 / walkable);
+	json_object_end(out);
 }
 
 /* A wandering group as an object: its world position and its creatures, such as "3 Goblin". */
