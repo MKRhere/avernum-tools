@@ -5,42 +5,29 @@ Tools for Spiderweb Software's Avernum games: a resizable window, and an MCP ser
 So far only Avernum 3 has been worked on: the Windows release from 2002, as GOG sells it.
 The agent relies on addresses in that executable, and checks that it is running in that exact build before it changes anything.
 
+To build the tools from source, see [DEVELOPMENT.md](https://github.com/MKRhere/avernum-tools/blob/master/DEVELOPMENT.md).
+
 ## Contents
 
-1. Parts
-2. Building
-3. The window
-4. The MCP server
-5. Findings
-6. License
+1. Files
+2. The window
+3. The MCP server
+4. License
 
-## 1. Parts
+## 1. Files
 
-| Path | Output | What it is |
-|---|---|---|
-| `src/windowing` | `ddraw.dll` | Replaces the game's DirectDraw so that it runs in a scaled, resizable window. |
-| `src/agent` | `avernum3-agent.dll` | Runs inside the game. It answers requests from the MCP server on the game's own thread. |
-| `src/mcp` | `avernum3-mcp.exe` | The MCP server. It loads the agent into the running game and passes tool calls to it over a named pipe. |
-| `src/common` | – | JSON and pipe protocol code shared by the agent and the server. |
+| File | What it is |
+|---|---|
+| `ddraw.dll` | Replaces the game's DirectDraw so that it runs in a scaled, resizable window. |
+| `avernum3-mcp.exe` | The MCP server. It loads the agent into the running game and passes tool calls to it. |
+| `avernum3-agent.dll` | Runs inside the game. It answers requests from the MCP server on the game's own thread. |
 
-The two DLLs are independent: the agent works with or without `ddraw.dll`.
+The window and the MCP server are independent: each works without the other.
+Keep `avernum3-mcp.exe` and `avernum3-agent.dll` together in a folder you can write to, because the server copies the agent into a `loaded` folder next to it before loading it into the game.
 
-## 2. Building
+## 2. The window
 
-```powershell
-zig build
-```
-
-The build needs Zig 0.17.0.
-The three files go to `zig-out\bin`.
-Everything is built for 32-bit x86, like the game.
-`zig build -Doptimize=debug` builds with debug information.
-
-GitHub Actions builds the three files for every push to `master` and every pull request (`.github/workflows/build.yml`), and keeps them as the run's `avernum-tools` artifact.
-
-## 3. The window
-
-Copy `zig-out\bin\ddraw.dll` into the game folder, next to `Avernum 3.exe`.
+Copy `ddraw.dll` into the game folder, next to `Avernum 3.exe`.
 The game's "Avernum takes up full screen" setting then chooses between a borderless window that covers the monitor and a normal resizable one.
 F11 switches between the two while playing, until the game next applies its setting.
 The mouse wheel scrolls the list under the pointer: the message log, the inventory, a shop, or a list on the character info screen.
@@ -49,14 +36,14 @@ Tab shows the game's AutoMap enlarged over the game, drawn by the game itself; T
 The DLL also keeps the game going while its window isn't focused: sounds and music keep playing, and creatures' speech and AutoCombat carry on.
 It changes one byte of the game's code for each, and only where that code is what the DLL expects.
 
-## 4. The MCP server
+## 3. The MCP server
 
 ### Connecting
 
-Add the server to Claude Code, from the folder of this repository:
+Add the server to Claude Code, from the folder that holds `avernum3-mcp.exe`:
 
 ```powershell
-claude mcp add --scope user avernum3 -- "$PWD\zig-out\bin\avernum3-mcp.exe"
+claude mcp add --scope user avernum3 -- "$PWD\avernum3-mcp.exe"
 ```
 
 With `--scope user` the server is available in every project.
@@ -66,8 +53,8 @@ The server finds the running game by its window, or starts it with the `launch` 
 On its first tool call it loads the agent into the game.
 The game doesn't need to be in front, and nothing is written to the game folder.
 
-Windows keeps `avernum3-mcp.exe` locked while it runs, so reconnect the server after rebuilding it.
-The agent is loaded from a copy in `zig-out\bin\loaded`, so `zig build` can replace `avernum3-agent.dll` while the game runs; `reload_agent` then swaps the new build into the game.
+Windows keeps `avernum3-mcp.exe` locked while it runs, so disconnect the server before replacing it with a new version, and reconnect it afterwards.
+`reload_agent` then swaps the new agent into a game that is already running.
 
 ### Tools
 
@@ -142,29 +129,6 @@ In a town or dungeon, `explored` gives the number of walkable tiles in the town 
 A tile is walkable unless the map would draw it as `#` or `~`; the void between a dungeon's caves is Darkness, an impassable floor, so it isn't counted.
 The count reads the whole town's terrain but gives only the numbers, so it shows how much is left without showing where.
 
-### Not yet tested in the game
-
-In combat, a missile that actually flies (the party had no ammunition), `use_item`, `give`, and party members dying or fleeing haven't been seen yet.
-
-### How it works
-
-The agent replaces the game's import of `GetMessageA`.
-The game calls it in its main loop and in its dialog loop, so the agent runs on the game's thread whenever the game waits for input.
-When the game's message queue is empty there, the game has finished with everything it was given.
-The agent runs requests at that point and hands the game queued keys one message at a time, so none is lost to the game's key-repeat limit or its input flushes.
-
-The agent also replaces one function in the game's code, the wrapper that passes a conversation's text to the drawing code.
-The game builds some answers in code and keeps them nowhere else, so the agent copies them on the way.
-Unloading the agent puts the original code back.
-
-For `automap`, the agent has the game redraw its AutoMap once into bitmaps of the agent's own, by pointing the game's panel surface and window DC at them for the length of the call.
-It then puts back everything the drawing touches, so the screen and the game's own AutoMap stay as they were.
-
-## 5. Findings
-
-`findings.md` describes the display code that `ddraw.dll` works with.
-`game-state.md` describes the game state and functions that the agent uses.
-
-## 6. License
+## 4. License
 
 MIT; see `LICENSE`.

@@ -4,6 +4,8 @@
 //! - avernum3-agent.dll: runs inside the game; avernum3-mcp.exe loads it into the game process.
 //! - avernum3-mcp.exe: the MCP server, which talks to the agent over a named pipe.
 //!
+//! README.md and LICENSE go next to them, so that zig-out/bin can be handed out as it is.
+//!
 //! The game is a 32-bit program, so everything is built for x86. The MCP server
 //! is 32-bit as well, so that it can pass the 32-bit LoadLibraryA to the game.
 const std = @import("std");
@@ -65,6 +67,9 @@ pub fn build(b: *std.Build) void {
 	server.root_module.linkSystemLibrary("gdi32", .{});
 	server.root_module.linkSystemLibrary("ole32", .{});
 	install(b, server);
+
+	b.installBinFile("README.md", "README.md");
+	b.installBinFile("LICENSE", "LICENSE");
 }
 
 fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Module {
