@@ -96,7 +96,7 @@ static const struct tool tools[] = {
 		"blocked, when the mode changes (for example when combat starts) or when a dialog opens. In town mode "
 		"it doesn't take a step while enemies are in sight (stopped: enemies in sight), unless ignore_enemies "
 		"is true. Returns the number of steps taken, why it stopped, the enemies in sight (left out when there "
-		"are none), the new position and the new message log lines.",
+		"are none), in town explored as the map tool gives it, the new position and the new message log lines.",
 		"{\"type\":\"object\",\"properties\":{"
 		"\"direction\":{\"type\":\"string\",\"enum\":[\"n\",\"ne\",\"e\",\"se\",\"s\",\"sw\",\"w\",\"nw\"]},"
 		"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":64,\"description\":\"Default 1.\"}," IGNORE_ENEMIES_PROPERTY "},"
@@ -112,7 +112,7 @@ static const struct tool tools[] = {
 		"entered), when a dialog or screen opens, in town when enemies are in sight (before the first step too, "
 		"unless ignore_enemies is true), when a message appears, or when the way is blocked; stopped says which, and "
 		"steps_left how far the position still is. enemies lists the enemies in sight, and is left out when there "
-		"are none. Not in combat or in a boat.",
+		"are none; in town, explored is as the map tool gives it. Not in combat or in a boat.",
 		"{\"type\":\"object\",\"properties\":{\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},"
 		"\"minItems\":2,\"maxItems\":2,\"description\":\"[x, y] as the state gives positions.\"},"
 		"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":250,\"description\":\"The most steps to take. Default 100.\"},"
@@ -323,7 +323,8 @@ static const struct tool tools[] = {
 		"automap", NULL,
 		"Returns the game's AutoMap as a picture, drawn by the game itself without showing it on screen: the "
 		"explored part of the town, or of the outdoors around the party, 4 pixels per tile before scaling. "
-		"The text part gives the party's position and the area.",
+		"The text part gives the party's position and the area, and in a town or dungeon explored, as the map "
+		"tool gives it.",
 		"{\"type\":\"object\",\"properties\":{\"scale\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":4,"
 		"\"description\":\"Pixels per AutoMap pixel. Default 2.\"}}}",
 	},

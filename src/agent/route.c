@@ -304,6 +304,7 @@ static enum step_result goto_step(struct action *action)
 	}
 	if (GAME_I16(MODE) != MODE_COMBAT)
 		write_enemies(action->out);
+	write_exploration(action->out);
 	write_outcome(action);
 	return STEP_DONE;
 }

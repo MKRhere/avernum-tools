@@ -790,8 +790,6 @@ static void write_features(struct json_writer *out, const struct view *view)
 	json_array_end(out);
 }
 
-static void write_exploration(struct json_writer *out);
-
 void write_map(struct json_writer *out, int radius)
 {
 	struct view view;
@@ -823,8 +821,7 @@ void write_map(struct json_writer *out, int radius)
 	json_array_end(out);
 	json_key(out, "features");
 	write_features(out, &view);
-	if (GAME_I16(MODE) == MODE_TOWN)
-		write_exploration(out);
+	write_exploration(out);
 }
 
 /* Routes, in town positions or outdoor window positions. */
@@ -902,12 +899,14 @@ int closed_door_edge(int x, int y, int side)
  * away nothing about where the unseen ground lies. Unreachable void is
  * Darkness, an impassable floor, so it isn't counted.
  */
-static void write_exploration(struct json_writer *out)
+void write_exploration(struct json_writer *out)
 {
 	int size = town_size(), walkable = 0, seen = 0, x, y;
 	int top = GAME_I16(TOWN_RECT), left = GAME_I16(TOWN_RECT + 2);
 	int bottom = GAME_I16(TOWN_RECT + 4), right = GAME_I16(TOWN_RECT + 6);
 
+	if (GAME_I16(MODE) != MODE_TOWN)
+		return;
 	for (x = left + 1; x < right && x < size; x++) {
 		for (y = top + 1; y < bottom && y < size; y++) {
 			if (town_impassable(x, y))

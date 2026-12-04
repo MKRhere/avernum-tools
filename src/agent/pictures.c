@@ -236,6 +236,8 @@ static enum step_result picture_step(struct action *action)
 		json_key(action->out, "pixels");
 		json_write_raw(action->out, encoded.data);
 		buffer_free(&encoded);
+		if (picture_run == run_automap)
+			write_exploration(action->out);
 		write_summary(action->out);
 	}
 	free(result.pixels);

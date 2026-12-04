@@ -173,6 +173,8 @@ int town_seen(int x, int y);
 const char *attitude_name(int index);
 /* The map tool's result: the party's position, the map's rows and the features in view. */
 void write_map(struct json_writer *out, int radius);
+/* In town mode, the explored member: the town's walkable tiles and how many the party has seen. */
+void write_exploration(struct json_writer *out);
 void write_outdoor_groups(struct json_writer *out, int radius);
 /* Hostile creatures the party can see, or wandering groups the outdoor view shows. */
 int enemies_in_sight(void);

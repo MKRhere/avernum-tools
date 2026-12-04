@@ -129,7 +129,7 @@ In towns, a trapdoor shows as `v`, and `?` marks a tile where walking in starts 
 The `map` tool's description is the legend of all the characters, so a map result doesn't repeat it; `features` names the doors, signs, containers, boats and horses in view.
 The state says `in_boat` or `on_horseback` while the party is using one.
 Tiles the party hasn't explored show as `,`, and creatures appear only while the party can see them.
-In a town or dungeon, `explored` gives the number of walkable tiles in the town proper and how many of those the party has seen.
+In a town or dungeon, `explored` gives the number of walkable tiles in the town proper and how many of those the party has seen; `map`, `automap`, `move` and `goto` all include it.
 A tile is walkable unless the map would draw it as `#` or `~`; the void between a dungeon's caves is Darkness, an impassable floor, so it isn't counted.
 The count reads the whole town's terrain but gives only the numbers, so it shows how much is left without showing where.
 
