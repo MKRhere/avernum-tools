@@ -261,7 +261,7 @@ int creature_visible(int index)
 {
 	const uint8_t *record = creature(index);
 
-	return read16(record, CREATURE_STATUS) == 1 && read16(record, CREATURE_KIND) != KIND_UNSEEN &&
+	return read16(record, CREATURE_STATUS) == 1 && read16(record, CREATURE_KIND) != KIND_INVISIBLE &&
 		can_see_tile((uint32_t)record[CREATURE_POSITION] | (uint32_t)record[CREATURE_POSITION + 1] << 8);
 }
 
@@ -1040,14 +1040,33 @@ static int reaches_party(int index)
 	return 0;
 }
 
+/* Invisible creatures are never visible, so they count only once they can go for the party. */
 int is_enemy(int index)
 {
 	const uint8_t *record = creature(index);
 
 	if (index < FIRST_TOWN_CREATURE || read16(record, CREATURE_STATUS) != 1 ||
-		read16(record, CREATURE_KIND) == KIND_UNSEEN || read16(record, CREATURE_ATTITUDE) < ATTITUDE_HOSTILE)
+		read16(record, CREATURE_ATTITUDE) < ATTITUDE_HOSTILE)
 		return 0;
 	return creature_visible(index) || reaches_party(index);
+}
+
+/*
+ * An enemy a walk in town stops for: one on screen, within the view's reach,
+ * or one that can go for the party. This leaves time to start combat before
+ * the enemy has a free attack. One in a forcecage can't attack until the cage
+ * wears off.
+ */
+static int threatens(int index)
+{
+	const uint8_t *record = creature(index);
+	int x, y;
+
+	if (!is_enemy(index) || read16(record, CREATURE_FORCECAGE) > 0)
+		return 0;
+	party_position(&x, &y);
+	return reaches_party(index) || (abs(record[CREATURE_POSITION] - x) <= view_reach() &&
+		abs(record[CREATURE_POSITION + 1] - y) <= view_reach());
 }
 
 int enemies_near(void)
@@ -1127,14 +1146,22 @@ int attack_instead_of_defending(char *text, int size)
 }
 
 /*
- * Only town mode stops a walk, since there an enemy near can attack the party
- * while it moves. Outdoors combat starts only when a group meets the party, so
+ * Only town mode stops a walk, for an enemy that threatens the party, since
+ * there it can attack while the party moves. Outdoors combat starts only when
+ * a group meets the party, so
  * the result lists the groups in sight but the walk goes on; stopping there
  * too would only teach the caller to always pass ignore_enemies.
  */
 int stops_for_enemies(const struct action *action)
 {
-	return GAME_I16(MODE) == MODE_TOWN && !action->values[IGNORE_ENEMIES] && enemies_near();
+	int i;
+
+	if (GAME_I16(MODE) != MODE_TOWN || action->values[IGNORE_ENEMIES])
+		return 0;
+	for (i = FIRST_TOWN_CREATURE; i < CREATURE_COUNT; i++)
+		if (threatens(i))
+			return 1;
+	return 0;
 }
 
 void write_enemies(struct json_writer *out)
@@ -1183,8 +1210,11 @@ void write_enemies(struct json_writer *out)
 				json_key(out, "in_forcecage");
 				json_write_bool(out, 1);
 			}
-			/* It can go for the party but the game doesn't draw it or offer it as a target; light helps. */
-			if (!creature_visible(i)) {
+			/* It can go for the party but the game doesn't draw it or offer it as a target. */
+			if (read16(record, CREATURE_KIND) == KIND_INVISIBLE) {
+				json_key(out, "invisible");
+				json_write_bool(out, 1);
+			} else if (!creature_visible(i)) {
 				json_key(out, "in_dark");
 				json_write_bool(out, 1);
 			}

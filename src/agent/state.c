@@ -378,7 +378,10 @@ static void write_creature(struct json_writer *out, int index)
 	json_key(out, "position");
 	write_position(out, record[CREATURE_POSITION], record[CREATURE_POSITION + 1]);
 	/* An enemy that can go for the party but that the game doesn't draw. */
-	if (!creature_visible(index)) {
+	if (field16(record, CREATURE_KIND) == KIND_INVISIBLE) {
+		json_key(out, "invisible");
+		json_write_bool(out, 1);
+	} else if (!creature_visible(index)) {
 		json_key(out, "in_dark");
 		json_write_bool(out, 1);
 	}

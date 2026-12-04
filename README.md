@@ -99,12 +99,13 @@ Every action waits until the game is ready for input again and returns the mode,
 | `launch` | Starts the game if it isn't running. |
 | `reload_agent` | Loads a new build of the agent into the running game. |
 
-In town mode, `move` and `goto` don't take a step while an enemy is near, since it can attack while the party walks, unless `ignore_enemies` is true.
+In town mode, `move` and `goto` don't take a step while an enemy is on screen (within the view's reach) or can go for the party, unless `ignore_enemies` is true.
+That leaves time to start combat before the enemy gets a free attack; an enemy in a forcecage doesn't stop the walk, since it can't attack.
 Outdoors combat starts only when a wandering group meets the party, so the walk goes on there.
 Their results, and every result in combat, list the enemies under `enemies`.
-In town and combat an enemy is a hostile creature the party can see, or one that can go for the party by the monsters' own rule: within 7 tiles of a party member on a clear line, lit or not.
+In town and combat an enemy is a hostile creature the party can see, or one that can go for the party by the monsters' own rule: within 7 tiles of a party member on a clear line, lit or not, invisible ones included.
 Outdoors it is a wandering group the view shows, within its reach of the party and on a tile the game would draw creatures on.
-A creature's entry has its `distance` from the party, or from the acting party member in combat, and `walk_distance`, the steps to a tile next to it around walls and other creatures; `in_forcecage` marks one that can't be attacked or fired at, and `in_dark` one in the dark, which the game doesn't draw or offer as a target.
+A creature's entry has its `distance` from the party, or from the acting party member in combat, and `walk_distance`, the steps to a tile next to it around walls and other creatures; `in_forcecage` marks one that can't be attacked or fired at, `in_dark` one in the dark, which the game doesn't draw or offer as a target, and `invisible` one the game never draws or offers as a target, such as a Black shade, though it attacks.
 
 The state lists the creatures and items the game's view shows: within 8 tiles of the party, or 9 in town and 10 outdoors with the game's larger view.
 It also lists every enemy, wherever it is; `map` draws as far as the view reaches unless given a `radius`.

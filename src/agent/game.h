@@ -388,12 +388,12 @@ enum terrain_special {
 #define STATUS_EFFECT_COUNT 35
 #define CREATURE_ATTITUDE 0x2C4
 /*
- * i16: the creature's kind, copied from its type. The game never draws a
- * creature of kind 24 (0x432682), and Look and target lists leave it out
- * (0x482650).
+ * i16: the creature's kind, copied from its type. Kind 24 is invisible, such
+ * as a Black shade: the game never draws it (0x432682), and Look and target
+ * lists leave it out (0x482650), but it fights like any other creature.
  */
 #define CREATURE_KIND 0x2C0
-#define KIND_UNSEEN 24
+#define KIND_INVISIBLE 24
 /* i16: the creature's dialogue; 0 or more (and not summoned) means it can be talked to. */
 #define CREATURE_DIALOGUE 0x2CA
 #define CREATURE_SUMMONED 0x2E0

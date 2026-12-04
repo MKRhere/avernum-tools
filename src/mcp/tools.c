@@ -28,15 +28,19 @@ struct tool {
 #define ITEM_ARGUMENTS "{\"type\":\"object\",\"properties\":{" PC_PROPERTY "," SLOT_PROPERTY "},\"required\":[\"pc\",\"slot\"]}"
 /* What counts as an enemy in enemies lists, by the monsters' own rule for what they go for. */
 #define ENEMIES_MEANING "each hostile creature the party can see, or that can go for the party (within 7 tiles of a " \
-	"party member on a clear line, light or not)"
+	"party member on a clear line, light or not, invisible ones included)"
+/* When a walk in town stops for enemies. */
+#define ENEMY_STOP "an enemy is on screen (within the view's reach) or can go for the party, other than one in a " \
+	"forcecage"
 /* Appended to the descriptions of the combat actions. */
 #define COMBAT_TURNS " The last action in a party member's turn succeeds even without enough action points for it. " \
 	"In combat, enemies in the result lists " ENEMIES_MEANING " with its distance from the acting party member " \
-	"and walk_distance, the steps to a tile next to it (left out when there is no way there); in_forcecage " \
-	"marks one that can't be attacked or fired at, and in_dark one the game doesn't draw or offer as a target " \
-	"until there is light."
+	"and walk_distance, the steps to a tile next to it (left out when there is no way there). in_forcecage " \
+	"marks one that can't be attacked or fired at, and can't attack either; in_dark one the game doesn't draw or " \
+	"offer as a target until there is light; invisible one the game never draws or offers as a target, though " \
+	"it attacks."
 #define IGNORE_ENEMIES_PROPERTY "\"ignore_enemies\":{\"type\":\"boolean\",\"description\":\"Walk on in town while " \
-	"enemies are near. Default false: in town mode, the walk stops before any step while an enemy is near.\"}"
+	"enemies threaten the party. Default false: in town mode, the walk stops before any step while " ENEMY_STOP ".\"}"
 #define COUNT_PROPERTY "\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100," \
 	"\"description\":\"How many of a stack to move; the rest stay in the slot. Default: the whole slot.\"}"
 
@@ -50,7 +54,8 @@ static const struct tool tools[] = {
 		"items on the ground in view, the open dialog, conversation, shop or targets, and the latest log lines. "
 		"The view reaches 8 tiles from the party, or 9 in town and 10 outdoors with the game's larger view. "
 		"Every enemy that can go for the party is listed too, even beyond the view; one standing in the dark, "
-		"which the game doesn't draw, has in_dark. The map tool draws the map. Positions are [x, y]: x grows to "
+		"which the game doesn't draw, has in_dark, and an invisible one, which the game never draws or offers as "
+		"a target though it attacks, has invisible. The map tool draws the map. Positions are [x, y]: x grows to "
 		"the east and y to the south, so north is y - 1; outdoors they are world coordinates.",
 		"{\"type\":\"object\",\"properties\":{"
 		"\"skills\":{\"type\":\"boolean\",\"description\":\"Also list each party member's skills and spells.\"},"
@@ -100,7 +105,7 @@ static const struct tool tools[] = {
 		"Moves the party one or more steps in a compass direction: n (y - 1), s (y + 1), e (x + 1), w (x - 1), "
 		"or a diagonal. Each step waits until the game has finished with it. Stops early when the party is "
 		"blocked, when the mode changes (for example when combat starts) or when a dialog opens. In town mode "
-		"it doesn't take a step while an enemy is near (stopped: enemies near), unless ignore_enemies is true. "
+		"it doesn't take a step while " ENEMY_STOP " (stopped: enemies near), unless ignore_enemies is true. "
 		"Returns the number of steps taken, why it stopped, the enemies (" ENEMIES_MEANING ", or outdoors the "
 		"wandering groups the view shows; left out when there are none), in town explored as the map tool gives it, the new position and the new message log "
 		"lines.",
@@ -116,7 +121,7 @@ static const struct tool tools[] = {
 		"objects, trapdoors, creatures, the town's edge (X on the map, which leaves the town) and, outdoors, town "
 		"entrances and wandering groups, unless the position is one of them. It crosses a scripted-event tile (? on the map) only when the way around is about 30 steps "
 		"longer or there is none. It stops when it arrives, when the mode changes (combat, a town "
-		"entered), when a dialog or screen opens, in town when an enemy is near (before the first step too, "
+		"entered), when a dialog or screen opens, in town when " ENEMY_STOP " (before the first step too, "
 		"unless ignore_enemies is true), when a message appears, or when the way is blocked; stopped says which, and "
 		"steps_left how far the position still is. enemies lists " ENEMIES_MEANING ", or outdoors the "
 		"wandering groups the view shows, and is left out when there are none; in town, explored is as the map tool gives it. Not in combat or in a boat.",

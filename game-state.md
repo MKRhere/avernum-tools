@@ -220,7 +220,9 @@ Each creature's turn in town chooses what to go for with `0x40C700`: every livin
 Light plays no part, so a monster in the dark can go for the party while the view doesn't draw it.
 In an outdoor combat (`0x424300`) there is no distance limit.
 The terrain view draws tiles up to 8 from the party, or 9 in town and combat and 10 outdoors with the larger view, which the i16 at `0x4B4300` selects (`0x42F1D4`); it draws creatures only on tiles whose sight value (`0x44FA00`) is above 2.
-A creature's kind is the i16 at +0x2C0, copied from its type; the game never draws a creature of kind 24 (`0x432682`), and Look, target lists and the creature details at a tile (`0x4A4FE6`) all leave it out, so the agent treats it as never seen.
+A creature's kind is the i16 at +0x2C0, copied from its type.
+Kind 24 is invisible, such as a Black shade: the game never draws it (`0x432682`), and Look, target lists and the creature details at a tile (`0x4A4FE6`) all leave it out, but it fights like any other creature.
+The agent never shows it on the map, and lists it as an enemy, marked invisible, once it can go for the party.
 
 A shop lists mage spell n as entry code 800 + n and priest spell n as 900 + n.
 Spells go up to level 3.
