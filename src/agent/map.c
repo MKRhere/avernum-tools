@@ -260,7 +260,7 @@ int creature_visible(int index)
 {
 	const uint8_t *record = creature(index);
 
-	return read16(record, CREATURE_STATUS) == 1 &&
+	return read16(record, CREATURE_STATUS) == 1 && read16(record, CREATURE_KIND) != KIND_UNSEEN &&
 		can_see_tile((uint32_t)record[CREATURE_POSITION] | (uint32_t)record[CREATURE_POSITION + 1] << 8);
 }
 
@@ -1045,8 +1045,9 @@ int attack_instead_of_defending(char *text, int size)
 				(const char *)enemy + CREATURE_NAME, i);
 			return 1;
 		}
-		/* As the fire command offers targets: within range, with a clear line of fire. */
-		if (missile && ranged < 0 && tile_distance(from, to) <= MISSILE_RANGE && clear_path(from, to, 1, 0) == 1)
+		/* As the fire command offers targets: within range, with a clear line of fire, and not in a forcecage. */
+		if (missile && ranged < 0 && tile_distance(from, to) <= MISSILE_RANGE && clear_path(from, to, 1, 0) == 1 &&
+			read16(enemy, CREATURE_FORCECAGE) == 0)
 			ranged = i;
 	}
 	if (ranged < 0)

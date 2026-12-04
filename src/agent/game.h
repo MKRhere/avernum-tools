@@ -387,6 +387,13 @@ enum terrain_special {
 #define CREATURE_STATUS_EFFECTS 0x0F2
 #define STATUS_EFFECT_COUNT 35
 #define CREATURE_ATTITUDE 0x2C4
+/*
+ * i16: the creature's kind, copied from its type. The game never draws a
+ * creature of kind 24 (0x432682), and Look and target lists leave it out
+ * (0x482650).
+ */
+#define CREATURE_KIND 0x2C0
+#define KIND_UNSEEN 24
 /* i16: the creature's dialogue; 0 or more (and not summoned) means it can be talked to. */
 #define CREATURE_DIALOGUE 0x2CA
 #define CREATURE_SUMMONED 0x2E0
@@ -560,7 +567,10 @@ static inline const uint8_t *item_type(int type)
  */
 #define MISSILE_SLOT 2
 #define AMMUNITION_SLOT 12
-/* The fire command offers targets within this tile_distance, with clear_path(from, to, 1, 0) between (0x482650). */
+/*
+ * The fire command offers targets within this tile_distance, with
+ * clear_path(from, to, 1, 0) between them, and not in a forcecage (0x482650).
+ */
 #define MISSILE_RANGE 8
 #define VARIETY_BOW 6
 #define VARIETY_CROSSBOW 22

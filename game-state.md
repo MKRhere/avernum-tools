@@ -213,7 +213,8 @@ The agent calls them from its `GetMessageA` hook, at the main loop, as the game'
 
 Spending action points (`0x47D570`) subtracts the cost and stops at 0, so a party member with any points left can still attack or cast as the last action of the turn.
 Firing (`0x494780`, `0x40A770`) needs a missile weapon in slot 2; a bow (variety 6) also needs ammunition in slot 12 that isn't bolts (24), and a crossbow (22) ammunition that isn't arrows (23).
-The fire command offers as targets (`0x482650`, called with range 8) the creatures within `tile_distance` 8 on tiles with a sight value above 2 and a clear line of fire, `0x44FCC0(from, to, 1, 0)`; it also leaves out creatures whose i16 at +0x2C0 is 0x18, which isn't identified yet.
+The fire command offers as targets (`0x482650`, called with range 8) the creatures within `tile_distance` 8 on tiles with a sight value above 2 and a clear line of fire, `0x44FCC0(from, to, 1, 0)`, leaving out creatures in a forcecage (+0x12C above 0) and creatures of kind 24.
+A creature's kind is the i16 at +0x2C0, copied from its type; the game never draws a creature of kind 24 (`0x432682`), and Look, target lists and the creature details at a tile (`0x4A4FE6`) all leave it out, so the agent treats it as never seen.
 
 A shop lists mage spell n as entry code 800 + n and priest spell n as 900 + n.
 Spells go up to level 3.
