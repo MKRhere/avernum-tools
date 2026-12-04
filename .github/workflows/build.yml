@@ -1,0 +1,23 @@
+name: Build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    # Zig cross-compiles to the game's 32-bit Windows target, so a Linux runner is enough.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+      - run: zig build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: avernum-tools
+          path: zig-out/bin/
+          if-no-files-found: error

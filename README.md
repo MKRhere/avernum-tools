@@ -31,9 +31,12 @@ The two DLLs are independent: the agent works with or without `ddraw.dll`.
 zig build
 ```
 
+The build needs Zig 0.17.0.
 The three files go to `zig-out\bin`.
 Everything is built for 32-bit x86, like the game.
 `zig build -Doptimize=debug` builds with debug information.
+
+GitHub Actions builds the three files for every push to `master` and every pull request (`.github/workflows/build.yml`), and keeps them as the run's `avernum-tools` artifact.
 
 ## 3. The window
 
