@@ -266,7 +266,7 @@ static enum step_result goto_step(struct action *action)
 		stopped = "arrived";
 	/* Before every step, the first included, so that a walk doesn't carry on blindly past enemies. */
 	if (!stopped && stops_for_enemies(action))
-		stopped = "enemies in sight";
+		stopped = "enemies near";
 	if (!stopped && action->stage > 0 && !door_opened && log_has_news((unsigned)action->values[5]))
 		stopped = "message";
 	if (!stopped && action->stage >= action->limit)

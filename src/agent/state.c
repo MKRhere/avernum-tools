@@ -377,6 +377,11 @@ static void write_creature(struct json_writer *out, int index)
 	json_write_string(out, attitude_name(index));
 	json_key(out, "position");
 	write_position(out, record[CREATURE_POSITION], record[CREATURE_POSITION + 1]);
+	/* An enemy that can go for the party but that the game doesn't draw. */
+	if (!creature_visible(index)) {
+		json_key(out, "in_dark");
+		json_write_bool(out, 1);
+	}
 	json_key(out, "hp");
 	json_write_int(out, field16(record, CREATURE_HP));
 	json_key(out, "hp_max");
@@ -717,16 +722,12 @@ void write_summary(struct json_writer *out)
 
 void write_state(struct json_writer *out, const struct json *request)
 {
-	int radius = json_int(request, json_get(request, 0, "radius"), 7);
 	int skills = json_bool(request, json_get(request, 0, "skills"), 0);
 	int mode = GAME_I16(MODE), screen = GAME_I16(SCREEN);
 	int playing = mode == MODE_OUTDOORS || mode == MODE_TOWN || mode == MODE_COMBAT;
+	/* The lists cover what the game's view shows, not a size the caller picks. */
+	int reach = view_reach();
 	int x, y, i;
-
-	if (radius < 1)
-		radius = 1;
-	if (radius > 20)
-		radius = 20;
 	party_position(&x, &y);
 
 	json_key(out, "mode");
@@ -809,17 +810,18 @@ void write_state(struct json_writer *out, const struct json *request)
 				continue;
 			dx = record[CREATURE_POSITION] - x;
 			dy = record[CREATURE_POSITION + 1] - y;
-			if (dx < -radius || dx > radius || dy < -radius || dy > radius || !creature_visible(i))
+			/* Enemies are listed wherever they are, including those in the dark that can go for the party. */
+			if (!is_enemy(i) && (dx < -reach || dx > reach || dy < -reach || dy > reach || !creature_visible(i)))
 				continue;
 			write_creature(out, i);
 		}
 		json_array_end(out);
 		json_key(out, "items");
-		write_ground_items(out, x, y, radius);
+		write_ground_items(out, x, y, reach);
 	}
 	if (mode == MODE_OUTDOORS) {
 		json_key(out, "groups");
-		write_outdoor_groups(out, radius);
+		write_outdoor_groups(out);
 	}
 	if (screen == SCREEN_SHOP) {
 		json_key(out, "shop");

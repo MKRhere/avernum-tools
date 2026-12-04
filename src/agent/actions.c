@@ -330,7 +330,7 @@ static enum step_result move_step(struct action *action)
 	}
 	/* Before every step, the first included, so that a walk doesn't carry on blindly past enemies. */
 	if (!stopped && action->stage < action->limit && stops_for_enemies(action))
-		stopped = "enemies in sight";
+		stopped = "enemies near";
 	/* Something happened worth a look before walking on: a message other than the step itself. */
 	if (!stopped && action->stage > 0 && log_has_news((unsigned)action->values[5]) && action->stage < action->limit)
 		stopped = "message";
@@ -748,7 +748,8 @@ int action_begin(struct action *action)
 			fail(action, "no game is in progress");
 			return 0;
 		}
-		action->values[0] = request_int(action, "radius", 7);
+		/* By default the map covers what the game's view shows. */
+		action->values[0] = request_int(action, "radius", view_reach());
 		if (action->values[0] < 1 || action->values[0] > 20) {
 			fail(action, "radius must be between 1 and 20");
 			return 0;

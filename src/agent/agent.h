@@ -175,12 +175,19 @@ const char *attitude_name(int index);
 void write_map(struct json_writer *out, int radius);
 /* In town mode, the explored member: the town's walkable tiles and how many the party has seen. */
 void write_exploration(struct json_writer *out);
-void write_outdoor_groups(struct json_writer *out, int radius);
-/* Hostile creatures the party can see, or wandering groups the outdoor view shows. */
-int enemies_in_sight(void);
+void write_outdoor_groups(struct json_writer *out);
+/*
+ * Whether any enemy is near: a hostile creature the party can see or that can
+ * go for the party, or outdoors a wandering group the view shows.
+ */
+int enemies_near(void);
+/* A hostile creature the party can see, or that can go for the party by the monsters' rule. */
+int is_enemy(int index);
+/* How far the game's view reaches from the party, by its view size setting. */
+int view_reach(void);
 /* The value slot where move and goto keep ignore_enemies. */
 #define IGNORE_ENEMIES 15
-/* Whether a walk in town mode stops for enemies in sight, unless the request set ignore_enemies. */
+/* Whether a walk in town mode stops for enemies near, unless the request set ignore_enemies. */
 int stops_for_enemies(const struct action *action);
 /* The enemies member of a combat, move or goto result, left out when no enemy is in sight. */
 void write_enemies(struct json_writer *out);

@@ -99,10 +99,15 @@ Every action waits until the game is ready for input again and returns the mode,
 | `launch` | Starts the game if it isn't running. |
 | `reload_agent` | Loads a new build of the agent into the running game. |
 
-In town mode, `move` and `goto` don't take a step while enemies are in sight, since they can attack while the party walks, unless `ignore_enemies` is true.
+In town mode, `move` and `goto` don't take a step while an enemy is near, since it can attack while the party walks, unless `ignore_enemies` is true.
 Outdoors combat starts only when a wandering group meets the party, so the walk goes on there.
-Their results, and every result in combat, list the enemies in sight under `enemies`: in town and combat the hostile creatures the party can see, and outdoors the wandering groups the view shows, within its reach of the party and on a tile the game would draw creatures on.
-A creature's entry has its `distance` from the party, or from the acting party member in combat, and `walk_distance`, the steps to a tile next to it around walls and other creatures; `in_forcecage` marks one that can't be attacked or fired at.
+Their results, and every result in combat, list the enemies under `enemies`.
+In town and combat an enemy is a hostile creature the party can see, or one that can go for the party by the monsters' own rule: within 7 tiles of a party member on a clear line, lit or not.
+Outdoors it is a wandering group the view shows, within its reach of the party and on a tile the game would draw creatures on.
+A creature's entry has its `distance` from the party, or from the acting party member in combat, and `walk_distance`, the steps to a tile next to it around walls and other creatures; `in_forcecage` marks one that can't be attacked or fired at, and `in_dark` one in the dark, which the game doesn't draw or offer as a target.
+
+The state lists the creatures and items the game's view shows: within 8 tiles of the party, or 9 in town and 10 outdoors with the game's larger view.
+It also lists every enemy, wherever it is; `map` draws as far as the view reaches unless given a `radius`.
 The last action in a party member's turn succeeds even without enough action points for it.
 
 Party members are numbered 0 to 3 in every tool, and on the map.

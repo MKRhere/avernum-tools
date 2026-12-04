@@ -958,45 +958,50 @@ static void write_group(struct json_writer *out, int i)
 	json_object_end(out);
 }
 
-void write_outdoor_groups(struct json_writer *out, int radius)
+static int group_in_sight(int i);
+
+/* The wandering groups the outdoor view shows. */
+void write_outdoor_groups(struct json_writer *out)
 {
-	int x, y, i;
-	int offset_x = (int8_t)GAME_BYTE(OUTDOOR_CORNER) * 48, offset_y = (int8_t)GAME_BYTE(OUTDOOR_CORNER + 1) * 48;
+	int i;
 
-	party_position(&x, &y);
 	json_array_begin(out);
-	for (i = 0; i < OUTDOOR_GROUP_COUNT; i++) {
-		uint32_t group = OUTDOOR_GROUPS + (uint32_t)i * OUTDOOR_GROUP_SIZE;
-		int gx = offset_x + GAME_BYTE(group + 0x30), gy = offset_y + GAME_BYTE(group + 0x31);
-
-		if (!GAME_BYTE(group) || gx < x - radius || gx > x + radius || gy < y - radius || gy > y + radius)
-			continue;
-		if (outdoor_seen(gx - offset_x, gy - offset_y))
+	for (i = 0; i < OUTDOOR_GROUP_COUNT; i++)
+		if (group_in_sight(i))
 			write_group(out, i);
-	}
 	json_array_end(out);
 }
 
 /*
- * Enemies in sight. Outdoors these are wandering groups the view draws: within
- * its reach of the party, on a tile whose sight value lets it draw creatures
+ * Enemies. Outdoors these are wandering groups the view draws: within its
+ * reach of the party, on a tile whose sight value lets it draw creatures
  * (0x4307B0). In town and combat they are hostile creatures the party can see,
- * the ones the map shows as E.
+ * the ones the map shows as E, and hostile creatures that can go for the party
+ * by the monsters' own rule, which needs no light: those can stand in the dark,
+ * where the game doesn't draw them.
  */
 
 /* The game's sight value of a tile, filled on demand: above 1 the view draws the tile, above 2 the creatures on it. */
 #define tile_sight GAME_FUNCTION(0x44FA00, uint8_t, int, int)
-/* i16: set for the larger view, which reaches 10 tiles from the party outdoors instead of 8 (0x42F1D4). */
+/* i16: set for the larger view, which reaches 9 tiles from the party in town and combat, and 10 outdoors (0x42F1D4). */
 #define LARGE_VIEW 0x4B4300u
+/* How far a creature looks for something to go for, outside an outdoor combat (0x40C700). */
+#define TARGET_RANGE 7
+
+int view_reach(void)
+{
+	if (!GAME_I16(LARGE_VIEW))
+		return 8;
+	return GAME_I16(MODE) == MODE_OUTDOORS ? 10 : 9;
+}
 
 static int group_in_sight(int i)
 {
 	uint32_t group = OUTDOOR_GROUPS + (uint32_t)i * OUTDOOR_GROUP_SIZE;
 	int x = GAME_BYTE(group + 0x30), y = GAME_BYTE(group + 0x31);
-	int reach = GAME_I16(LARGE_VIEW) ? 10 : 8;
 
-	return GAME_BYTE(group) == 1 && abs(x - GAME_BYTE(OUTDOOR_POSITION)) <= reach &&
-		abs(y - GAME_BYTE(OUTDOOR_POSITION + 1)) <= reach && tile_sight(x, y) > 2;
+	return GAME_BYTE(group) == 1 && abs(x - GAME_BYTE(OUTDOOR_POSITION)) <= view_reach() &&
+		abs(y - GAME_BYTE(OUTDOOR_POSITION + 1)) <= view_reach() && tile_sight(x, y) > 2;
 }
 
 static uint32_t loc(int x, int y)
@@ -1012,12 +1017,40 @@ static int acting_pc(void)
 	return pc >= 0 && pc < PARTY_SIZE ? pc : -1;
 }
 
-static int enemy_in_sight(int index)
+/*
+ * As creatures choose what to go for (0x40C700): a party member within
+ * TARGET_RANGE, or at any distance in an outdoor combat, on a clear line,
+ * whether lit or not.
+ */
+static int reaches_party(int index)
 {
-	return read16(creature(index), CREATURE_ATTITUDE) >= ATTITUDE_HOSTILE && creature_visible(index);
+	const uint8_t *record = creature(index);
+	uint32_t from = loc(record[CREATURE_POSITION], record[CREATURE_POSITION + 1]);
+	int any_distance = GAME_I16(MODE) == MODE_COMBAT && !GAME_I16(COMBAT_IN_TOWN);
+	int pc;
+
+	for (pc = 0; pc < PARTY_SIZE; pc++) {
+		const uint8_t *member = creature(pc);
+		uint32_t to = loc(member[CREATURE_POSITION], member[CREATURE_POSITION + 1]);
+
+		if (read16(member, CREATURE_STATUS) == 1 && (any_distance || tile_distance(from, to) <= TARGET_RANGE) &&
+			clear_path(from, to, 0, 0) == 1)
+			return 1;
+	}
+	return 0;
 }
 
-int enemies_in_sight(void)
+int is_enemy(int index)
+{
+	const uint8_t *record = creature(index);
+
+	if (index < FIRST_TOWN_CREATURE || read16(record, CREATURE_STATUS) != 1 ||
+		read16(record, CREATURE_KIND) == KIND_UNSEEN || read16(record, CREATURE_ATTITUDE) < ATTITUDE_HOSTILE)
+		return 0;
+	return creature_visible(index) || reaches_party(index);
+}
+
+int enemies_near(void)
 {
 	int i;
 
@@ -1028,17 +1061,11 @@ int enemies_in_sight(void)
 		return 0;
 	}
 	for (i = FIRST_TOWN_CREATURE; i < CREATURE_COUNT; i++)
-		if (enemy_in_sight(i))
+		if (is_enemy(i))
 			return 1;
 	return 0;
 }
 
-/*
- * Only town mode stops a walk, since there an enemy in sight can attack the
- * party while it moves. Outdoors combat starts only when a group meets the
- * party, so the result lists the groups in sight but the walk goes on; stopping
- * there too would only teach the caller to always pass ignore_enemies.
- */
 /* As the fire command checks: a missile weapon, and for a bow or crossbow ammunition it can use. */
 static int missile_ready(int pc)
 {
@@ -1074,8 +1101,8 @@ int attack_instead_of_defending(char *text, int size)
 		const uint8_t *enemy = creature(i);
 		uint32_t to = loc(enemy[CREATURE_POSITION], enemy[CREATURE_POSITION + 1]);
 
-		/* A creature in a forcecage can't be attacked or fired at. */
-		if (!enemy_in_sight(i) || read16(enemy, CREATURE_FORCECAGE) > 0)
+		/* The game offers only creatures the party can see as targets, and none in a forcecage. */
+		if (!is_enemy(i) || !creature_visible(i) || read16(enemy, CREATURE_FORCECAGE) > 0)
 			continue;
 		if (tiles_adjacent(from, to)) {
 			snprintf(text, size, "%.20s still has %d action point%s. The last action in a turn succeeds even without "
@@ -1099,16 +1126,22 @@ int attack_instead_of_defending(char *text, int size)
 	return 1;
 }
 
+/*
+ * Only town mode stops a walk, since there an enemy near can attack the party
+ * while it moves. Outdoors combat starts only when a group meets the party, so
+ * the result lists the groups in sight but the walk goes on; stopping there
+ * too would only teach the caller to always pass ignore_enemies.
+ */
 int stops_for_enemies(const struct action *action)
 {
-	return GAME_I16(MODE) == MODE_TOWN && !action->values[IGNORE_ENEMIES] && enemies_in_sight();
+	return GAME_I16(MODE) == MODE_TOWN && !action->values[IGNORE_ENEMIES] && enemies_near();
 }
 
 void write_enemies(struct json_writer *out)
 {
 	int i, mode = GAME_I16(MODE);
 
-	if ((mode != MODE_OUTDOORS && mode != MODE_TOWN && mode != MODE_COMBAT) || !enemies_in_sight())
+	if ((mode != MODE_OUTDOORS && mode != MODE_TOWN && mode != MODE_COMBAT) || !enemies_near())
 		return;
 	json_key(out, "enemies");
 	json_array_begin(out);
@@ -1126,7 +1159,7 @@ void write_enemies(struct json_writer *out)
 			const uint8_t *record = creature(i);
 			int ex = record[CREATURE_POSITION], ey = record[CREATURE_POSITION + 1];
 
-			if (!enemy_in_sight(i))
+			if (!is_enemy(i))
 				continue;
 			json_object_begin(out);
 			json_key(out, "id");
@@ -1148,6 +1181,11 @@ void write_enemies(struct json_writer *out)
 			/* Neither melee nor missiles can reach it until the cage wears off. */
 			if (read16(record, CREATURE_FORCECAGE) > 0) {
 				json_key(out, "in_forcecage");
+				json_write_bool(out, 1);
+			}
+			/* It can go for the party but the game doesn't draw it or offer it as a target; light helps. */
+			if (!creature_visible(i)) {
+				json_key(out, "in_dark");
 				json_write_bool(out, 1);
 			}
 			json_object_end(out);

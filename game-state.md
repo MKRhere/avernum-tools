@@ -215,6 +215,11 @@ Spending action points (`0x47D570`) subtracts the cost and stops at 0, so a part
 Firing (`0x494780`, `0x40A770`) needs a missile weapon in slot 2; a bow (variety 6) also needs ammunition in slot 12 that isn't bolts (24), and a crossbow (22) ammunition that isn't arrows (23).
 The fire command offers as targets (`0x482650`, called with range 8) the creatures within `tile_distance` 8 on tiles with a sight value above 2 and a clear line of fire, `0x44FCC0(from, to, 1, 0)`, leaving out creatures in a forcecage (+0x12C above 0) and creatures of kind 24.
 A creature in a forcecage can't be attacked in melee either.
+
+Each creature's turn in town chooses what to go for with `0x40C700`: every living creature within `tile_distance` 7 on a clear line, `0x44FCC0(from, to, 0, 0)`, that isn't of kind 24 or in a forcecage, and of those the nearest hostile one.
+Light plays no part, so a monster in the dark can go for the party while the view doesn't draw it.
+In an outdoor combat (`0x424300`) there is no distance limit.
+The terrain view draws tiles up to 8 from the party, or 9 in town and combat and 10 outdoors with the larger view, which the i16 at `0x4B4300` selects (`0x42F1D4`); it draws creatures only on tiles whose sight value (`0x44FA00`) is above 2.
 A creature's kind is the i16 at +0x2C0, copied from its type; the game never draws a creature of kind 24 (`0x432682`), and Look, target lists and the creature details at a tile (`0x4A4FE6`) all leave it out, so the agent treats it as never seen.
 
 A shop lists mage spell n as entry code 800 + n and priest spell n as 900 + n.
