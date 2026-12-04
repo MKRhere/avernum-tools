@@ -960,6 +960,19 @@ static int group_in_sight(int i)
 		abs(y - GAME_BYTE(OUTDOOR_POSITION + 1)) <= reach && tile_sight(x, y) > 2;
 }
 
+static uint32_t loc(int x, int y)
+{
+	return (uint32_t)x | (uint32_t)y << 8;
+}
+
+/* The party member whose turn it is in combat, or -1. */
+static int acting_pc(void)
+{
+	int pc = GAME_I16(COMBAT_ACTIVE);
+
+	return pc >= 0 && pc < PARTY_SIZE ? pc : -1;
+}
+
 static int enemy_in_sight(int index)
 {
 	return read16(creature(index), CREATURE_ATTITUDE) >= ATTITUDE_HOSTILE && creature_visible(index);
@@ -987,6 +1000,65 @@ int enemies_in_sight(void)
  * party, so the result lists the groups in sight but the walk goes on; stopping
  * there too would only teach the caller to always pass ignore_enemies.
  */
+/* As the fire command checks: a missile weapon, and for a bow or crossbow ammunition it can use. */
+static int missile_ready(int pc)
+{
+	struct game_item weapon = load_item(item_slot(pc, MISSILE_SLOT));
+	struct game_item ammunition = load_item(item_slot(pc, AMMUNITION_SLOT));
+	int variety;
+
+	if (weapon.type <= 0)
+		return 0;
+	variety = item_variety(weapon.type);
+	if (variety != VARIETY_BOW && variety != VARIETY_CROSSBOW)
+		return 1;
+	return ammunition.type > 0 &&
+		item_variety(ammunition.type) != (variety == VARIETY_BOW ? VARIETY_BOLTS : VARIETY_ARROWS);
+}
+
+int attack_instead_of_defending(char *text, int size)
+{
+	int pc = acting_pc(), i, ranged = -1;
+	const uint8_t *record;
+	int points, missile;
+	uint32_t from;
+
+	if (GAME_I16(MODE) != MODE_COMBAT || pc < 0)
+		return 0;
+	record = creature(pc);
+	points = read16(record, CREATURE_ACTION_POINTS);
+	if (points <= 0)
+		return 0;
+	from = loc(record[CREATURE_POSITION], record[CREATURE_POSITION + 1]);
+	missile = missile_ready(pc);
+	for (i = FIRST_TOWN_CREATURE; i < CREATURE_COUNT; i++) {
+		const uint8_t *enemy = creature(i);
+		uint32_t to = loc(enemy[CREATURE_POSITION], enemy[CREATURE_POSITION + 1]);
+
+		if (!enemy_in_sight(i))
+			continue;
+		if (tiles_adjacent(from, to)) {
+			snprintf(text, size, "%.20s still has %d action point%s. The last action in a turn succeeds even without "
+				"enough action points for it, so %.20s can still attack %.20s (id %d), which is adjacent. Attack, "
+				"or pass skip_attack_and_defend: true to defend anyway.", (const char *)record + CREATURE_NAME,
+				points, points == 1 ? "" : "s", (const char *)record + CREATURE_NAME,
+				(const char *)enemy + CREATURE_NAME, i);
+			return 1;
+		}
+		/* As the fire command offers targets: within range, with a clear line of fire. */
+		if (missile && ranged < 0 && tile_distance(from, to) <= MISSILE_RANGE && clear_path(from, to, 1, 0) == 1)
+			ranged = i;
+	}
+	if (ranged < 0)
+		return 0;
+	snprintf(text, size, "%.20s still has %d action point%s. The last action in a turn succeeds even without enough "
+		"action points for it, so %.20s can still fire at %.20s (id %d), which is in range. Fire, or pass "
+		"skip_attack_and_defend: true to defend anyway.", (const char *)record + CREATURE_NAME, points,
+		points == 1 ? "" : "s", (const char *)record + CREATURE_NAME, (const char *)creature(ranged) + CREATURE_NAME,
+		ranged);
+	return 1;
+}
+
 int stops_for_enemies(const struct action *action)
 {
 	return GAME_I16(MODE) == MODE_TOWN && !action->values[IGNORE_ENEMIES] && enemies_in_sight();
@@ -1005,8 +1077,14 @@ void write_enemies(struct json_writer *out)
 			if (group_in_sight(i))
 				write_group(out, i);
 	} else {
+		int x, y, walk;
+
+		/* Measured from the party in town, and from the acting party member in combat. */
+		party_position(&x, &y);
+		plan_walks(x, y, mode == MODE_COMBAT ? acting_pc() : -1);
 		for (i = FIRST_TOWN_CREATURE; i < CREATURE_COUNT; i++) {
 			const uint8_t *record = creature(i);
+			int ex = record[CREATURE_POSITION], ey = record[CREATURE_POSITION + 1];
 
 			if (!enemy_in_sight(i))
 				continue;
@@ -1017,9 +1095,16 @@ void write_enemies(struct json_writer *out)
 			write_game_text(out, (const char *)record + CREATURE_NAME, CREATURE_NAME_SIZE);
 			json_key(out, "position");
 			json_array_begin(out);
-			json_write_int(out, record[CREATURE_POSITION]);
-			json_write_int(out, record[CREATURE_POSITION + 1]);
+			json_write_int(out, ex);
+			json_write_int(out, ey);
 			json_array_end(out);
+			json_key(out, "distance");
+			json_write_int(out, tile_distance(loc(x, y), loc(ex, ey)));
+			walk = walk_distance(ex, ey);
+			if (walk >= 0) {
+				json_key(out, "walk_distance");
+				json_write_int(out, walk);
+			}
 			json_object_end(out);
 		}
 	}

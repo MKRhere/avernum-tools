@@ -147,6 +147,77 @@ static int plan(int x, int y, int target_x, int target_y, int *dx, int *dy)
 	return length + 1;
 }
 
+/*
+ * Walk distances in town and combat: one breadth-first search from the party
+ * gives the steps to every tile, so each enemy's distance is a look-up of the
+ * tiles around it. Every step costs the same, so this needs no costs or
+ * estimates.
+ */
+static int16_t walk_steps[MAX_TILES];
+static int16_t walk_queue[MAX_TILES];
+
+/* Creatures block a walk; in town the party's own members don't, since the leader switches places with them. */
+static int occupied(int x, int y, int start_pc)
+{
+	int i;
+
+	for (i = 0; i < CREATURE_COUNT; i++) {
+		const uint8_t *record = creature(i);
+
+		if (i < PARTY_SIZE && (GAME_I16(MODE) != MODE_COMBAT || i == start_pc))
+			continue;
+		if (i >= PARTY_SIZE && i < FIRST_TOWN_CREATURE)
+			continue;
+		if (GAME_I16((uintptr_t)record + CREATURE_STATUS) == 1 && record[CREATURE_POSITION] == x &&
+			record[CREATURE_POSITION + 1] == y)
+			return 1;
+	}
+	return 0;
+}
+
+void plan_walks(int x, int y, int start_pc)
+{
+	int size = route_size(), head = 0, tail = 0, tile;
+
+	for (tile = 0; tile < MAX_TILES; tile++)
+		walk_steps[tile] = -1;
+	if (size <= 0 || size > MAX_SIZE || x < 0 || y < 0 || x >= size || y >= size)
+		return;
+	walk_steps[x * size + y] = 0;
+	walk_queue[tail++] = (int16_t)(x * size + y);
+	while (head < tail) {
+		int current = walk_queue[head++], cx = current / size, cy = current % size, side;
+
+		for (side = 0; side < 8; side++) {
+			int nx = cx + step_dx[side], ny = cy + step_dy[side], next = nx * size + ny;
+
+			if (nx < 0 || ny < 0 || nx >= size || ny >= size || walk_steps[next] >= 0)
+				continue;
+			if (occupied(nx, ny, start_pc) || !can_step(cx, cy, side))
+				continue;
+			walk_steps[next] = (int16_t)(walk_steps[current] + 1);
+			walk_queue[tail++] = (int16_t)next;
+		}
+	}
+}
+
+int walk_distance(int x, int y)
+{
+	int size = route_size(), best = -1, side;
+
+	for (side = 0; side < 8; side++) {
+		int nx = x + step_dx[side], ny = y + step_dy[side];
+		int steps;
+
+		if (nx < 0 || ny < 0 || nx >= size || ny >= size)
+			continue;
+		steps = walk_steps[nx * size + ny];
+		if (steps >= 0 && (best < 0 || steps < best))
+			best = steps;
+	}
+	return best;
+}
+
 /* A town tile's terrain, to see a door open; -1 outdoors. */
 static int town_terrain(int x, int y)
 {
@@ -231,7 +302,8 @@ static enum step_result goto_step(struct action *action)
 			json_write_int(action->out, remaining);
 		}
 	}
-	write_enemies(action->out);
+	if (GAME_I16(MODE) != MODE_COMBAT)
+		write_enemies(action->out);
 	write_outcome(action);
 	return STEP_DONE;
 }

@@ -209,6 +209,11 @@ The agent calls them from its `GetMessageA` hook, at the main loop, as the game'
 | `0x417300`, `0x4170A0` | buy a shop entry, leave the shop |
 | `0x4A3D00` | what the open shop pays for an item |
 | `0x4438B0`, `0x443860`, `0x443920` | the weight a party member carries, the most they can carry, and an item's weight, all in tenths of a pound |
+| `0x44F650`, `0x44F550` | whether two tiles are adjacent, and the straight-line distance between them, rounded |
+
+Spending action points (`0x47D570`) subtracts the cost and stops at 0, so a party member with any points left can still attack or cast as the last action of the turn.
+Firing (`0x494780`, `0x40A770`) needs a missile weapon in slot 2; a bow (variety 6) also needs ammunition in slot 12 that isn't bolts (24), and a crossbow (22) ammunition that isn't arrows (23).
+The fire command offers as targets (`0x482650`, called with range 8) the creatures within `tile_distance` 8 on tiles with a sight value above 2 and a clear line of fire, `0x44FCC0(from, to, 1, 0)`; it also leaves out creatures whose i16 at +0x2C0 is 0x18, which isn't identified yet.
 
 A shop lists mage spell n as entry code 800 + n and priest spell n as 900 + n.
 Spells go up to level 3.

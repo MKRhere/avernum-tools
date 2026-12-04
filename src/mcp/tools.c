@@ -26,6 +26,10 @@ struct tool {
 #define SLOT_PROPERTY "\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":31," \
 	"\"description\":\"Item slot from the state: 0 to 12 equipped, 13 to 31 in the pack. Pack slots shift after every change.\"}"
 #define ITEM_ARGUMENTS "{\"type\":\"object\",\"properties\":{" PC_PROPERTY "," SLOT_PROPERTY "},\"required\":[\"pc\",\"slot\"]}"
+/* Appended to the descriptions of the combat actions. */
+#define COMBAT_TURNS " The last action in a party member's turn succeeds even without enough action points for it. " \
+	"In combat, enemies in the result lists each enemy in sight with its distance from the acting party member " \
+	"and walk_distance, the steps to a tile next to it (left out when there is no way there)."
 #define IGNORE_ENEMIES_PROPERTY "\"ignore_enemies\":{\"type\":\"boolean\",\"description\":\"Walk on in town while " \
 	"enemies are in sight. Default false: in town mode, the walk stops before any step while an enemy is in sight.\"}"
 #define COUNT_PROPERTY "\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100," \
@@ -118,11 +122,14 @@ static const struct tool tools[] = {
 		"numpad9, f1 to f12, each with optional ctrl+ or shift+ prefixes (ctrl+s saves the game). In an "
 		"outdoor combat with items on the ground, e is refused unless skip_outdoor_loot is true, because ending "
 		"the combat loses those items; pick them up with get_items first. skip_outdoor_loot is refused when no "
-		"items would be left behind.",
+		"items would be left behind. In combat, d (defend) ends the acting party member's turn, so it is refused "
+		"while that member has action points left and an enemy is adjacent, or a missile is ready and an enemy is "
+		"in missile range, unless skip_attack_and_defend is true; that flag is refused otherwise." COMBAT_TURNS,
 		"{\"type\":\"object\",\"properties\":{\"keys\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},"
 		"\"minItems\":1,\"maxItems\":64},\"skip_outdoor_loot\":{\"type\":\"boolean\",\"description\":\"End an "
 		"outdoor combat with e even though items lie on the ground, which are then lost. Only accepted when "
-		"that is the case.\"}},"
+		"that is the case.\"},\"skip_attack_and_defend\":{\"type\":\"boolean\",\"description\":\"Defend with d "
+		"even though the acting party member could still attack. Only accepted when that is the case.\"}},"
 		"\"required\":[\"keys\"]}",
 	},
 	{
@@ -153,20 +160,21 @@ static const struct tool tools[] = {
 		"Attacks a creature next to the attacker with the equipped melee weapon, the way the game does: by "
 		"moving into it. In combat the attacker is the party member whose turn it is; in town it is the "
 		"leader. Returns the log with the hits and, in combat, whose turn it is now (the monsters may have "
-		"acted in between). Refuses creatures that aren't hostile unless force is true.",
+		"acted in between). Refuses creatures that aren't hostile unless force is true." COMBAT_TURNS,
 		"{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\",\"description\":\"Creature id "
 		"from the state.\"},\"force\":{\"type\":\"boolean\"}},\"required\":[\"creature\"]}",
 	},
 	{
 		"fire", "fire",
-		"In combat, the acting party member shoots or throws the equipped missile weapon at a creature.",
+		"In combat, the acting party member shoots or throws the equipped missile weapon at a creature. Missiles "
+		"reach creatures up to distance 8, with a clear line of fire." COMBAT_TURNS,
 		"{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\"}},\"required\":[\"creature\"]}",
 	},
 	{
 		"cast", "cast",
 		"Casts a spell. Outside combat the caster becomes the active party member; in combat the acting party "
 		"member casts. Give targets for spells on creatures, or target_pc for spells on a party member. With "
-		"skills true, the state lists each party member's spells.",
+		"skills true, the state lists each party member's spells." COMBAT_TURNS,
 		"{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\",\"enum\":[\"mage\",\"priest\"]},"
 		"\"spell\":{\"type\":\"string\",\"description\":\"Spell name, such as Bolt of Fire or Healing.\"},"
 		"\"caster\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3},\"targets\":{\"type\":\"array\","

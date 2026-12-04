@@ -161,6 +161,10 @@ int closed_door_edge(int x, int y, int side);
 UINT direction_key(int dx, int dy);
 /* goto: walks the party to a position over explored ground (route.c). */
 int goto_begin(struct action *action);
+/* Plans walks in town or combat from a position, for a party member or -1 for the party in town. */
+void plan_walks(int x, int y, int start_pc);
+/* Steps from the planned start to a tile next to a position: 0 when already next to it, -1 when there is no way. */
+int walk_distance(int x, int y);
 /* The name of the area the party is in, as the game shows it under the map. */
 void area_name(char *name, int size);
 int creature_visible(int index);
@@ -176,8 +180,14 @@ int enemies_in_sight(void);
 #define IGNORE_ENEMIES 15
 /* Whether a walk in town mode stops for enemies in sight, unless the request set ignore_enemies. */
 int stops_for_enemies(const struct action *action);
-/* The enemies member of a move or goto result, left out when no enemy is in sight. */
+/* The enemies member of a combat, move or goto result, left out when no enemy is in sight. */
 void write_enemies(struct json_writer *out);
+/*
+ * Whether the party member acting in combat could attack instead of defending:
+ * any action points left, and an enemy adjacent, or a missile ready and an
+ * enemy in missile range. Writes the refusal for d into text.
+ */
+int attack_instead_of_defending(char *text, int size);
 
 /* state.c */
 struct game_item;

@@ -88,7 +88,7 @@ Every action waits until the game is ready for input again and returns the mode,
 | `equip`, `unequip`, `give`, `drop`, `use_item` | Inventory actions, through the game's own item routines. |
 | `select`, `switch_places`, `train` | Party actions. |
 | `buy`, `sell`, `identify`, `leave_shop` | Shop actions. |
-| `press` | Presses the game's keys, one at a time, without dropping any: `f` and `e` start and end combat, `d` parries, `w` waits, `r` rests, `escape` cancels. In an outdoor combat with items on the ground, `e` needs `skip_outdoor_loot`, because ending the combat loses them; the flag is refused anywhere else. |
+| `press` | Presses the game's keys, one at a time, without dropping any: `f` and `e` start and end combat, `d` parries, `w` waits, `r` rests, `escape` cancels. In an outdoor combat with items on the ground, `e` needs `skip_outdoor_loot`, because ending the combat loses them; the flag is refused anywhere else. In combat, `d` needs `skip_attack_and_defend` while the acting party member could still attack an adjacent enemy or fire at one in range, and that flag too is refused anywhere else. |
 | `click` | Clicks a point in the game's 800 × 600 coordinates. |
 | `scroll` | Scrolls the list at a point, as the mouse wheel does: the message log, the inventory, a shop, or a list on the Character Info screen. |
 | `wait` | Waits until the game is ready for input. |
@@ -101,7 +101,9 @@ Every action waits until the game is ready for input again and returns the mode,
 
 In town mode, `move` and `goto` don't take a step while enemies are in sight, since they can attack while the party walks, unless `ignore_enemies` is true.
 Outdoors combat starts only when a wandering group meets the party, so the walk goes on there.
-Their results always list the enemies in sight under `enemies`: in town and combat the hostile creatures the party can see, and outdoors the wandering groups the view shows, within its reach of the party and on a tile the game would draw creatures on.
+Their results, and every result in combat, list the enemies in sight under `enemies`: in town and combat the hostile creatures the party can see, and outdoors the wandering groups the view shows, within its reach of the party and on a tile the game would draw creatures on.
+A creature's entry has its `distance` from the party, or from the acting party member in combat, and `walk_distance`, the steps to a tile next to it around walls and other creatures.
+The last action in a party member's turn succeeds even without enough action points for it.
 
 Party members are numbered 0 to 3 in every tool, and on the map.
 Creatures are identified by the `id` the state gives them.

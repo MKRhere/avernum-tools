@@ -29,6 +29,9 @@ void write_outcome(struct action *action)
 {
 	int screen = GAME_I16(SCREEN);
 
+	/* Every combat result lists the enemies; move and goto add them outside combat. */
+	if (GAME_I16(MODE) == MODE_COMBAT)
+		write_enemies(action->out);
 	write_summary(action->out);
 	json_key(action->out, "log");
 	write_log_since(action->out, action->log_start);
@@ -199,17 +202,32 @@ static int outdoor_loot(void)
 	return count;
 }
 
-/* The game's key for ending combat, unless a dialog takes the key instead. */
+/* Whether a key is the game's key for a letter, unless a dialog takes the key instead. */
+static int game_key(const struct key *key, char letter)
+{
+	return (key->code == letter || key->code == letter - 'a' + 'A') && !(key->modifiers & INPUT_CONTROL) &&
+		top_dialog() < 0;
+}
+
+/* e ends combat. */
 static int ends_combat(const struct key *key)
 {
-	return (key->code == 'e' || key->code == 'E') && !(key->modifiers & INPUT_CONTROL) && top_dialog() < 0;
+	return game_key(key, 'e');
+}
+
+/* d defends in combat, which ends the acting member's turn. */
+static int defends(const struct key *key)
+{
+	return GAME_I16(MODE) == MODE_COMBAT && game_key(key, 'd');
 }
 
 static int keys_begin(struct action *action)
 {
 	int list = request_member(action, "keys");
 	int skip_loot = json_bool(action->request, request_member(action, "skip_outdoor_loot"), 0);
-	int leaves_loot = 0;
+	int skip_attack = json_bool(action->request, request_member(action, "skip_attack_and_defend"), 0);
+	int leaves_loot = 0, defending = 0;
+	char attack[320];
 	int i;
 
 	if (json_type_of(action->request, list) != JSON_ARRAY) {
@@ -232,6 +250,19 @@ static int keys_begin(struct action *action)
 		}
 		if (ends_combat(&parsed_keys[i]) && outdoor_loot() > 0)
 			leaves_loot = 1;
+		if (defends(&parsed_keys[i]))
+			defending = 1;
+	}
+	/* Defending ends the turn, which wastes it while the acting member could still hit an enemy. */
+	defending = defending && attack_instead_of_defending(attack, sizeof(attack));
+	if (defending && !skip_attack) {
+		fail(action, attack);
+		return 0;
+	}
+	if (skip_attack && !defending) {
+		fail(action, "skip_attack_and_defend is only for pressing d in combat while the acting party member could "
+			"still attack an adjacent enemy or fire at one in range; leave it out");
+		return 0;
 	}
 	if (leaves_loot && !skip_loot) {
 		snprintf(action->text, sizeof(action->text),
@@ -318,7 +349,8 @@ static enum step_result move_step(struct action *action)
 		json_key(action->out, "stopped");
 		json_write_string(action->out, stopped);
 	}
-	write_enemies(action->out);
+	if (GAME_I16(MODE) != MODE_COMBAT)
+		write_enemies(action->out);
 	write_outcome(action);
 	return STEP_DONE;
 }

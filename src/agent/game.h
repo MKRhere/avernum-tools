@@ -547,6 +547,25 @@ static inline const uint8_t *item_type(int type)
 #define is_combat GAME_FUNCTION(0x424250, uint8_t, void)
 #define creature_present GAME_FUNCTION(0x454C80, uint8_t, int)
 #define item_variety GAME_FUNCTION(0x441FE0, int16_t, int)
+/* Locations are x | y << 8. The distance is the straight line between the tiles, rounded (0x44F5A0). */
+#define tiles_adjacent GAME_FUNCTION(0x44F650, uint8_t, uint32_t, uint32_t)
+#define tile_distance GAME_FUNCTION(0x44F550, int16_t, uint32_t, uint32_t)
+/* Line of sight; with walk set, every step must also be passable and level, as for a missile. */
+#define clear_path GAME_FUNCTION(0x44FCC0, uint8_t, uint32_t, uint32_t, int, int)
+
+/*
+ * Firing (0x494780, 0x40A770): the missile weapon is in slot 2. A bow can't
+ * use bolts and a crossbow can't use arrows from the ammunition slot; other
+ * missile weapons are thrown and need no ammunition.
+ */
+#define MISSILE_SLOT 2
+#define AMMUNITION_SLOT 12
+/* The fire command offers targets within this tile_distance, with clear_path(from, to, 1, 0) between (0x482650). */
+#define MISSILE_RANGE 8
+#define VARIETY_BOW 6
+#define VARIETY_CROSSBOW 22
+#define VARIETY_ARROWS 23
+#define VARIETY_BOLTS 24
 #define free_pack_slot GAME_FUNCTION(0x443AE0, int16_t, int)
 #define item_is_cursed GAME_FUNCTION(0x442200, uint8_t, struct game_item)
 #define give_item_to_pc GAME_FUNCTION(0x442E80, uint8_t, int, struct game_item, int, int)

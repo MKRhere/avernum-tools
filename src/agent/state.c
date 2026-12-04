@@ -401,12 +401,8 @@ static void write_creature(struct json_writer *out, int index)
 	json_object_end(out);
 }
 
-/* The game's tests for what the get items window offers (0x444FE0). Locations are x | y << 8. */
+/* The game's tests for what the get items window offers (0x444FE0), with tiles_adjacent, tile_distance and clear_path in game.h. */
 #define hostiles_in_view GAME_FUNCTION(0x454650, uint8_t, void)
-#define tiles_adjacent GAME_FUNCTION(0x44F650, uint8_t, uint32_t, uint32_t)
-#define tile_distance GAME_FUNCTION(0x44F550, int16_t, uint32_t, uint32_t)
-/* Line of sight; with walk set, every step must also be passable and level, as for a missile. */
-#define clear_path GAME_FUNCTION(0x44FCC0, uint8_t, uint32_t, uint32_t, int, int)
 #define tile_special GAME_FUNCTION(0x44F260, int16_t, uint32_t)
 /* Tables, counters, beds, altars and the like, which items lie on. */
 #define SPECIAL_TABLE 32
