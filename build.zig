@@ -15,6 +15,7 @@ const c_flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Wno-unused-parameter" };
 pub fn build(b: *std.Build) void {
 	const target = b.resolveTargetQuery(.{ .cpu_arch = .x86, .os_tag = .windows, .abi = .gnu });
 	const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: small)") orelse .small;
+	const version = b.option([]const u8, "version", "Version the MCP server reports (default: dev)") orelse "dev";
 
 	const windowing = b.addLibrary(.{
 		.name = "ddraw",
@@ -59,6 +60,7 @@ pub fn build(b: *std.Build) void {
 		.root_module = module(b, target, optimize),
 	});
 	server.root_module.addIncludePath(b.path("src/common"));
+	server.root_module.addCMacro("SERVER_VERSION", b.fmt("\"{s}\"", .{version}));
 	server.root_module.addCSourceFiles(.{
 		.files = &.{ "src/mcp/main.c", "src/mcp/tools.c", "src/mcp/game.c", "src/mcp/screenshot.c", "src/common/json.c" },
 		.flags = c_flags,

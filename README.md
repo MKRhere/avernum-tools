@@ -16,6 +16,9 @@ To build the tools from source, see [DEVELOPMENT.md](https://github.com/MKRhere/
 
 ## 1. Files
 
+Download `avernum-tools.zip` from the [latest release](https://github.com/MKRhere/avernum-tools/releases/latest) and extract it into a folder.
+It holds these files, with this README and the license:
+
 | File | What it is |
 |---|---|
 | `ddraw.dll` | Replaces the game's DirectDraw so that it runs in a scaled, resizable window. |

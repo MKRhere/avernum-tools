@@ -6,18 +6,43 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A newer push to the same branch or pull request cancels the older run, so only the newest commit on master is released.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     # Zig cross-compiles to the game's 32-bit Windows target, so a Linux runner is enough.
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The release notes list the commits since the previous release.
+          fetch-depth: 0
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.0
-      - run: zig build
+      - run: zig build -Dversion="${GITHUB_SHA::7}"
       - uses: actions/upload-artifact@v7
         with:
           name: avernum-tools
           path: zig-out/bin/
           if-no-files-found: error
+      - name: Release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_SHA::7}"
+          if previous=$(gh release view --json tagName --jq .tagName 2>/dev/null); then
+            range="$previous..$GITHUB_SHA"
+          else
+            range="$GITHUB_SHA"
+          fi
+          git log --format='- %s' "$range" > notes.md
+          zip -j avernum-tools.zip zig-out/bin/*
+          # A tag named only by the short hash would make git warn that the name is ambiguous.
+          gh release create "build-$version" avernum-tools.zip --target "$GITHUB_SHA" --title "$version" --notes-file notes.md --latest

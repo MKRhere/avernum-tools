@@ -30,8 +30,12 @@ The build needs Zig 0.17.0.
 The three files go to `zig-out\bin`, together with `README.md` and `LICENSE`.
 Everything is built for 32-bit x86, like the game.
 `zig build -Doptimize=debug` builds with debug information.
+`-Dversion` sets the version the MCP server reports to its client; it is `dev` unless given.
 
 GitHub Actions builds the tools for every push to `master` and every pull request (`.github/workflows/build.yml`), and keeps `zig-out\bin` as the run's `avernum-tools` artifact.
+Each push to `master` is also released as `avernum-tools.zip`.
+The version is the commit's short hash, the release's tag is `build-` followed by that hash, and its notes list the commits since the previous release.
+A newer push to the same branch cancels a run that is still going, so a quick series of pushes makes one release, of the newest commit.
 
 ## 3. Trying a build
 

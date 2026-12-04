@@ -15,7 +15,7 @@
 #include "tools.h"
 
 #define MAX_TOKENS 4096
-#define SERVER_VERSION "0.1.0"
+/* SERVER_VERSION comes from build.zig's version option. */
 
 static const char *const protocol_versions[] = {"2025-06-18", "2025-03-26", "2024-11-05"};
 
