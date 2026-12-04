@@ -102,7 +102,7 @@ Every action waits until the game is ready for input again and returns the mode,
 In town mode, `move` and `goto` don't take a step while enemies are in sight, since they can attack while the party walks, unless `ignore_enemies` is true.
 Outdoors combat starts only when a wandering group meets the party, so the walk goes on there.
 Their results, and every result in combat, list the enemies in sight under `enemies`: in town and combat the hostile creatures the party can see, and outdoors the wandering groups the view shows, within its reach of the party and on a tile the game would draw creatures on.
-A creature's entry has its `distance` from the party, or from the acting party member in combat, and `walk_distance`, the steps to a tile next to it around walls and other creatures.
+A creature's entry has its `distance` from the party, or from the acting party member in combat, and `walk_distance`, the steps to a tile next to it around walls and other creatures; `in_forcecage` marks one that can't be attacked or fired at.
 The last action in a party member's turn succeeds even without enough action points for it.
 
 Party members are numbered 0 to 3 in every tool, and on the map.

@@ -1035,7 +1035,8 @@ int attack_instead_of_defending(char *text, int size)
 		const uint8_t *enemy = creature(i);
 		uint32_t to = loc(enemy[CREATURE_POSITION], enemy[CREATURE_POSITION + 1]);
 
-		if (!enemy_in_sight(i))
+		/* A creature in a forcecage can't be attacked or fired at. */
+		if (!enemy_in_sight(i) || read16(enemy, CREATURE_FORCECAGE) > 0)
 			continue;
 		if (tiles_adjacent(from, to)) {
 			snprintf(text, size, "%.20s still has %d action point%s. The last action in a turn succeeds even without "
@@ -1045,9 +1046,8 @@ int attack_instead_of_defending(char *text, int size)
 				(const char *)enemy + CREATURE_NAME, i);
 			return 1;
 		}
-		/* As the fire command offers targets: within range, with a clear line of fire, and not in a forcecage. */
-		if (missile && ranged < 0 && tile_distance(from, to) <= MISSILE_RANGE && clear_path(from, to, 1, 0) == 1 &&
-			read16(enemy, CREATURE_FORCECAGE) == 0)
+		/* As the fire command offers targets: within range, with a clear line of fire. */
+		if (missile && ranged < 0 && tile_distance(from, to) <= MISSILE_RANGE && clear_path(from, to, 1, 0) == 1)
 			ranged = i;
 	}
 	if (ranged < 0)
@@ -1105,6 +1105,11 @@ void write_enemies(struct json_writer *out)
 			if (walk >= 0) {
 				json_key(out, "walk_distance");
 				json_write_int(out, walk);
+			}
+			/* Neither melee nor missiles can reach it until the cage wears off. */
+			if (read16(record, CREATURE_FORCECAGE) > 0) {
+				json_key(out, "in_forcecage");
+				json_write_bool(out, 1);
 			}
 			json_object_end(out);
 		}

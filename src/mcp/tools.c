@@ -29,7 +29,8 @@ struct tool {
 /* Appended to the descriptions of the combat actions. */
 #define COMBAT_TURNS " The last action in a party member's turn succeeds even without enough action points for it. " \
 	"In combat, enemies in the result lists each enemy in sight with its distance from the acting party member " \
-	"and walk_distance, the steps to a tile next to it (left out when there is no way there)."
+	"and walk_distance, the steps to a tile next to it (left out when there is no way there); in_forcecage " \
+	"marks one that can't be attacked or fired at."
 #define IGNORE_ENEMIES_PROPERTY "\"ignore_enemies\":{\"type\":\"boolean\",\"description\":\"Walk on in town while " \
 	"enemies are in sight. Default false: in town mode, the walk stops before any step while an enemy is in sight.\"}"
 #define COUNT_PROPERTY "\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100," \
