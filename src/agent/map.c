@@ -890,9 +890,38 @@ int closed_door_edge(int x, int y, int side)
 		(there && door_symbol(there) == 'D' && door_side(there) == (side + 4) % 8);
 }
 
+/* A wandering group as an object: its world position and its creatures, such as "3 Goblin". */
+static void write_group(struct json_writer *out, int i)
+{
+	uint32_t group = OUTDOOR_GROUPS + (uint32_t)i * OUTDOOR_GROUP_SIZE;
+	int offset_x = (int8_t)GAME_BYTE(OUTDOOR_CORNER) * 48, offset_y = (int8_t)GAME_BYTE(OUTDOOR_CORNER + 1) * 48;
+	int k;
+
+	json_object_begin(out);
+	json_key(out, "position");
+	json_array_begin(out);
+	json_write_int(out, offset_x + GAME_BYTE(group + 0x30));
+	json_write_int(out, offset_y + GAME_BYTE(group + 0x31));
+	json_array_end(out);
+	json_key(out, "creatures");
+	json_array_begin(out);
+	for (k = 0; k < 4; k++) {
+		int type = GAME_I16(group + 4 + 2 * k), count = GAME_I16(group + 0xC + 2 * k);
+		char text[64];
+
+		if (type <= 0 || count <= 0)
+			continue;
+		snprintf(text, sizeof(text), "%d %.20s", count,
+			(const char *)(uintptr_t)(GAME_U32(ITEM_TYPES) + CREATURE_TYPE_NAMES + (uint32_t)type * TYPE_NAME_SIZE));
+		json_write_string(out, text);
+	}
+	json_array_end(out);
+	json_object_end(out);
+}
+
 void write_outdoor_groups(struct json_writer *out, int radius)
 {
-	int x, y, i, k;
+	int x, y, i;
 	int offset_x = (int8_t)GAME_BYTE(OUTDOOR_CORNER) * 48, offset_y = (int8_t)GAME_BYTE(OUTDOOR_CORNER + 1) * 48;
 
 	party_position(&x, &y);
@@ -903,28 +932,96 @@ void write_outdoor_groups(struct json_writer *out, int radius)
 
 		if (!GAME_BYTE(group) || gx < x - radius || gx > x + radius || gy < y - radius || gy > y + radius)
 			continue;
-		if (!outdoor_seen(gx - offset_x, gy - offset_y))
-			continue;
-		json_object_begin(out);
-		json_key(out, "position");
-		json_array_begin(out);
-		json_write_int(out, gx);
-		json_write_int(out, gy);
-		json_array_end(out);
-		json_key(out, "creatures");
-		json_array_begin(out);
-		for (k = 0; k < 4; k++) {
-			int type = GAME_I16(group + 4 + 2 * k), count = GAME_I16(group + 0xC + 2 * k);
-			char text[64];
+		if (outdoor_seen(gx - offset_x, gy - offset_y))
+			write_group(out, i);
+	}
+	json_array_end(out);
+}
 
-			if (type <= 0 || count <= 0)
+/*
+ * Enemies in sight. Outdoors these are wandering groups the view draws: within
+ * its reach of the party, on a tile whose sight value lets it draw creatures
+ * (0x4307B0). In town and combat they are hostile creatures the party can see,
+ * the ones the map shows as E.
+ */
+
+/* The game's sight value of a tile, filled on demand: above 1 the view draws the tile, above 2 the creatures on it. */
+#define tile_sight GAME_FUNCTION(0x44FA00, uint8_t, int, int)
+/* i16: set for the larger view, which reaches 10 tiles from the party outdoors instead of 8 (0x42F1D4). */
+#define LARGE_VIEW 0x4B4300u
+
+static int group_in_sight(int i)
+{
+	uint32_t group = OUTDOOR_GROUPS + (uint32_t)i * OUTDOOR_GROUP_SIZE;
+	int x = GAME_BYTE(group + 0x30), y = GAME_BYTE(group + 0x31);
+	int reach = GAME_I16(LARGE_VIEW) ? 10 : 8;
+
+	return GAME_BYTE(group) == 1 && abs(x - GAME_BYTE(OUTDOOR_POSITION)) <= reach &&
+		abs(y - GAME_BYTE(OUTDOOR_POSITION + 1)) <= reach && tile_sight(x, y) > 2;
+}
+
+static int enemy_in_sight(int index)
+{
+	return read16(creature(index), CREATURE_ATTITUDE) >= ATTITUDE_HOSTILE && creature_visible(index);
+}
+
+int enemies_in_sight(void)
+{
+	int i;
+
+	if (GAME_I16(MODE) == MODE_OUTDOORS) {
+		for (i = 0; i < OUTDOOR_GROUP_COUNT; i++)
+			if (group_in_sight(i))
+				return 1;
+		return 0;
+	}
+	for (i = FIRST_TOWN_CREATURE; i < CREATURE_COUNT; i++)
+		if (enemy_in_sight(i))
+			return 1;
+	return 0;
+}
+
+/*
+ * Only town mode stops a walk, since there an enemy in sight can attack the
+ * party while it moves. Outdoors combat starts only when a group meets the
+ * party, so the result lists the groups in sight but the walk goes on; stopping
+ * there too would only teach the caller to always pass ignore_enemies.
+ */
+int stops_for_enemies(const struct action *action)
+{
+	return GAME_I16(MODE) == MODE_TOWN && !action->values[IGNORE_ENEMIES] && enemies_in_sight();
+}
+
+void write_enemies(struct json_writer *out)
+{
+	int i, mode = GAME_I16(MODE);
+
+	if ((mode != MODE_OUTDOORS && mode != MODE_TOWN && mode != MODE_COMBAT) || !enemies_in_sight())
+		return;
+	json_key(out, "enemies");
+	json_array_begin(out);
+	if (mode == MODE_OUTDOORS) {
+		for (i = 0; i < OUTDOOR_GROUP_COUNT; i++)
+			if (group_in_sight(i))
+				write_group(out, i);
+	} else {
+		for (i = FIRST_TOWN_CREATURE; i < CREATURE_COUNT; i++) {
+			const uint8_t *record = creature(i);
+
+			if (!enemy_in_sight(i))
 				continue;
-			snprintf(text, sizeof(text), "%d %.20s", count,
-				(const char *)(uintptr_t)(GAME_U32(ITEM_TYPES) + CREATURE_TYPE_NAMES + (uint32_t)type * TYPE_NAME_SIZE));
-			json_write_string(out, text);
+			json_object_begin(out);
+			json_key(out, "id");
+			json_write_int(out, i);
+			json_key(out, "name");
+			write_game_text(out, (const char *)record + CREATURE_NAME, CREATURE_NAME_SIZE);
+			json_key(out, "position");
+			json_array_begin(out);
+			json_write_int(out, record[CREATURE_POSITION]);
+			json_write_int(out, record[CREATURE_POSITION + 1]);
+			json_array_end(out);
+			json_object_end(out);
 		}
-		json_array_end(out);
-		json_object_end(out);
 	}
 	json_array_end(out);
 }

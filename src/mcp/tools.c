@@ -26,6 +26,8 @@ struct tool {
 #define SLOT_PROPERTY "\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":31," \
 	"\"description\":\"Item slot from the state: 0 to 12 equipped, 13 to 31 in the pack. Pack slots shift after every change.\"}"
 #define ITEM_ARGUMENTS "{\"type\":\"object\",\"properties\":{" PC_PROPERTY "," SLOT_PROPERTY "},\"required\":[\"pc\",\"slot\"]}"
+#define IGNORE_ENEMIES_PROPERTY "\"ignore_enemies\":{\"type\":\"boolean\",\"description\":\"Walk on in town while " \
+	"enemies are in sight. Default false: in town mode, the walk stops before any step while an enemy is in sight.\"}"
 #define COUNT_PROPERTY "\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100," \
 	"\"description\":\"How many of a stack to move; the rest stay in the slot. Default: the whole slot.\"}"
 
@@ -82,11 +84,13 @@ static const struct tool tools[] = {
 		"move", "move",
 		"Moves the party one or more steps in a compass direction: n (y - 1), s (y + 1), e (x + 1), w (x - 1), "
 		"or a diagonal. Each step waits until the game has finished with it. Stops early when the party is "
-		"blocked, when the mode changes (for example when combat starts) or when a dialog opens. Returns the "
-		"number of steps taken, why it stopped, the new position and the new message log lines.",
+		"blocked, when the mode changes (for example when combat starts) or when a dialog opens. In town mode "
+		"it doesn't take a step while enemies are in sight (stopped: enemies in sight), unless ignore_enemies "
+		"is true. Returns the number of steps taken, why it stopped, the enemies in sight (left out when there "
+		"are none), the new position and the new message log lines.",
 		"{\"type\":\"object\",\"properties\":{"
 		"\"direction\":{\"type\":\"string\",\"enum\":[\"n\",\"ne\",\"e\",\"se\",\"s\",\"sw\",\"w\",\"nw\"]},"
-		"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":64,\"description\":\"Default 1.\"}},"
+		"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":64,\"description\":\"Default 1.\"}," IGNORE_ENEMIES_PROPERTY "},"
 		"\"required\":[\"direction\"]}",
 	},
 	{
@@ -96,11 +100,14 @@ static const struct tool tools[] = {
 		"objects, trapdoors, creatures, the town's edge (X on the map, which leaves the town) and, outdoors, town "
 		"entrances and wandering groups, unless the position is one of them. It crosses a scripted-event tile (? on the map) only when the way around is about 30 steps "
 		"longer or there is none. It stops when it arrives, when the mode changes (combat, a town "
-		"entered), when a dialog or screen opens, when a message appears, or when the way is blocked; stopped says "
-		"which, and steps_left how far the position still is. Not in combat or in a boat.",
+		"entered), when a dialog or screen opens, in town when enemies are in sight (before the first step too, "
+		"unless ignore_enemies is true), when a message appears, or when the way is blocked; stopped says which, and "
+		"steps_left how far the position still is. enemies lists the enemies in sight, and is left out when there "
+		"are none. Not in combat or in a boat.",
 		"{\"type\":\"object\",\"properties\":{\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},"
 		"\"minItems\":2,\"maxItems\":2,\"description\":\"[x, y] as the state gives positions.\"},"
-		"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":250,\"description\":\"The most steps to take. Default 100.\"}},"
+		"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":250,\"description\":\"The most steps to take. Default 100.\"},"
+		IGNORE_ENEMIES_PROPERTY "},"
 		"\"required\":[\"position\"]}",
 	},
 	{

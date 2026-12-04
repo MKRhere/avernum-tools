@@ -99,6 +99,10 @@ Every action waits until the game is ready for input again and returns the mode,
 | `launch` | Starts the game if it isn't running. |
 | `reload_agent` | Loads a new build of the agent into the running game. |
 
+In town mode, `move` and `goto` don't take a step while enemies are in sight, since they can attack while the party walks, unless `ignore_enemies` is true.
+Outdoors combat starts only when a wandering group meets the party, so the walk goes on there.
+Their results always list the enemies in sight under `enemies`: in town and combat the hostile creatures the party can see, and outdoors the wandering groups the view shows, within its reach of the party and on a tile the game would draw creatures on.
+
 Party members are numbered 0 to 3 in every tool, and on the map.
 Creatures are identified by the `id` the state gives them.
 A creature or party member at 0 HP is at death's door, as the game puts it: still standing, and the next hit kills it.

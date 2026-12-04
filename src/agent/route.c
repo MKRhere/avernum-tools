@@ -8,7 +8,7 @@
  * game's own move check allows it (step_blocked, ignoring creatures, and
  * height_step); a closed door counts as open, since walking into it opens it.
  * The walk stops as move does: when the mode changes, a dialog or screen opens,
- * a message appears, or the party can't go on.
+ * enemies are in sight in town, a message appears, or the party can't go on.
  */
 #include <string.h>
 
@@ -165,7 +165,8 @@ static int step_terrain(int x, int y, int dx, int dy)
  * values: 0 and 1 the target, 2 and 3 the position before the step (world
  * positions outdoors), 4 the mode at the start, 5 the log line before the
  * step, 6 steps in a row that didn't move the party, 7 and 8 the step, 9 the
- * terrain of the step's two tiles before it.
+ * terrain of the step's two tiles before it, IGNORE_ENEMIES the request's
+ * ignore_enemies.
  */
 static enum step_result goto_step(struct action *action)
 {
@@ -189,11 +190,14 @@ static enum step_result goto_step(struct action *action)
 			stopped = "dialog opened";
 		if (!stopped && GAME_I16(SCREEN) != SCREEN_NORMAL)
 			stopped = "screen opened";
-		if (!stopped && !door_opened && log_has_news((unsigned)action->values[5]))
-			stopped = "message";
 	}
 	if (!stopped && x == action->values[0] && y == action->values[1])
 		stopped = "arrived";
+	/* Before every step, the first included, so that a walk doesn't carry on blindly past enemies. */
+	if (!stopped && stops_for_enemies(action))
+		stopped = "enemies in sight";
+	if (!stopped && action->stage > 0 && !door_opened && log_has_news((unsigned)action->values[5]))
+		stopped = "message";
 	if (!stopped && action->stage >= action->limit)
 		stopped = "step limit";
 	if (!stopped) {
@@ -227,6 +231,7 @@ static enum step_result goto_step(struct action *action)
 			json_write_int(action->out, remaining);
 		}
 	}
+	write_enemies(action->out);
 	write_outcome(action);
 	return STEP_DONE;
 }
@@ -268,6 +273,7 @@ int goto_begin(struct action *action)
 	action->values[1] = y;
 	action->values[4] = mode;
 	action->values[6] = 0;
+	action->values[IGNORE_ENEMIES] = json_bool(action->request, json_get(action->request, 0, "ignore_enemies"), 0);
 	action->limit = request_int(action, "steps", DEFAULT_STEPS);
 	if (action->limit < 1 || action->limit > MAX_STEPS) {
 		fail(action, "steps must be between 1 and 250");

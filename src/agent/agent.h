@@ -170,6 +170,14 @@ const char *attitude_name(int index);
 /* The map tool's result: the party's position, the map's rows and the features in view. */
 void write_map(struct json_writer *out, int radius);
 void write_outdoor_groups(struct json_writer *out, int radius);
+/* Hostile creatures the party can see, or wandering groups the outdoor view shows. */
+int enemies_in_sight(void);
+/* The value slot where move and goto keep ignore_enemies. */
+#define IGNORE_ENEMIES 15
+/* Whether a walk in town mode stops for enemies in sight, unless the request set ignore_enemies. */
+int stops_for_enemies(const struct action *action);
+/* The enemies member of a move or goto result, left out when no enemy is in sight. */
+void write_enemies(struct json_writer *out);
 
 /* state.c */
 struct game_item;

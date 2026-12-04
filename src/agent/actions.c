@@ -260,10 +260,13 @@ static enum step_result move_step(struct action *action)
 			stopped = "screen opened";
 		if (!stopped && GAME_I16(MODE) == MODE_COMBAT && GAME_I16(COMBAT_ACTIVE) != action->values[4])
 			stopped = "turn ended";
-		/* Something happened worth a look before walking on: a message other than the step itself. */
-		if (!stopped && log_has_news((unsigned)action->values[5]) && action->stage < action->limit)
-			stopped = "message";
 	}
+	/* Before every step, the first included, so that a walk doesn't carry on blindly past enemies. */
+	if (!stopped && action->stage < action->limit && stops_for_enemies(action))
+		stopped = "enemies in sight";
+	/* Something happened worth a look before walking on: a message other than the step itself. */
+	if (!stopped && action->stage > 0 && log_has_news((unsigned)action->values[5]) && action->stage < action->limit)
+		stopped = "message";
 	action->values[5] = (int)log_position();
 	action->values[6] = terrain_ahead(x, y, action->values[0]);
 	if (!stopped && action->stage < action->limit) {
@@ -279,6 +282,7 @@ static enum step_result move_step(struct action *action)
 		json_key(action->out, "stopped");
 		json_write_string(action->out, stopped);
 	}
+	write_enemies(action->out);
 	write_outcome(action);
 	return STEP_DONE;
 }
@@ -306,6 +310,7 @@ static int move_begin(struct action *action)
 	action->values[0] = (int)i;
 	action->values[3] = GAME_I16(MODE);
 	action->values[4] = GAME_I16(COMBAT_ACTIVE);
+	action->values[IGNORE_ENEMIES] = json_bool(action->request, request_member(action, "ignore_enemies"), 0);
 	action->limit = json_int(action->request, request_member(action, "steps"), 1);
 	if (action->limit < 1 || action->limit > 64) {
 		fail(action, "steps must be between 1 and 64");
