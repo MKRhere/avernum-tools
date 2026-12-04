@@ -549,9 +549,18 @@ static void call_save_game(void *ask_for_name)
 
 static void call_load_game(void *unused)
 {
+	int mode;
+
 	(void)unused;
 	((void (__cdecl *)(void))LOAD_GAME)();
 	answer_file_dialog("");
+	/*
+	 * The game redraws its AutoMap panel in full after saving (0x49665A) but
+	 * not after loading, so the panel would keep showing the previous town.
+	 */
+	mode = GAME_I16(MODE);
+	if (mode == MODE_OUTDOORS || mode == MODE_TOWN || mode == MODE_COMBAT)
+		draw_automap(AUTOMAP_FULL_REDRAW);
 }
 
 static int is_absolute_path(const char *path)
