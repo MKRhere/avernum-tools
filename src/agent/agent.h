@@ -157,6 +157,30 @@ int route_seen(int x, int y);
 #define ROUTE_NEVER -1
 int route_cost(int x, int y);
 int closed_door_edge(int x, int y, int side);
+/*
+ * Whether walking onto a tile hurts, with the tile described in text: ground
+ * that deals damage or can poison or infect, unless a status effect protects
+ * the party from it, or in town and combat a spell field that hurts.
+ */
+int tile_harm(int x, int y, char *text, int size);
+/*
+ * Whether a step from a tile to its neighbour hurts, with the reason written to
+ * text: tile_harm for the tile stepped onto, or outside combat a drop, which
+ * the game offers as a jump and which is a fall, unless a party member has
+ * featherfall.
+ */
+int step_harm(int x, int y, int dx, int dy, char *text, int size);
+/* In town mode, whether a party member walking behind the leader would step onto a tile that hurts on the next step. */
+int followers_harm(char *text, int size);
+/*
+ * Whether the party's next step hurts: step_harm for the leader's step, and in
+ * town the member it switches places with, or else followers_harm.
+ */
+int walk_harm(int x, int y, int dx, int dy, char *text, int size);
+/* Refuses a move or goto whose first step walk_harm describes, saying that it needs a strong reason. */
+void refuse_harmful_step(struct action *action, const char *harm);
+/* The value slot where move and goto keep accept_damaging_terrain. */
+#define ACCEPT_DAMAGING_TERRAIN 14
 /* The key that moves the party by dx and dy, each -1, 0 or 1 (commands.c). */
 UINT direction_key(int dx, int dy);
 /* goto: walks the party to a position over explored ground (route.c). */

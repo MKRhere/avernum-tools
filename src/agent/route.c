@@ -237,7 +237,7 @@ static int step_terrain(int x, int y, int dx, int dy)
  * positions outdoors), 4 the mode at the start, 5 the log line before the
  * step, 6 steps in a row that didn't move the party, 7 and 8 the step, 9 the
  * terrain of the step's two tiles before it, IGNORE_ENEMIES the request's
- * ignore_enemies.
+ * ignore_enemies, ACCEPT_DAMAGING_TERRAIN its accept_damaging_terrain.
  */
 static enum step_result goto_step(struct action *action)
 {
@@ -276,6 +276,21 @@ static enum step_result goto_step(struct action *action)
 		remaining = plan(x - offset_x, y - offset_y, action->values[0] - offset_x, action->values[1] - offset_y, &dx, &dy);
 		if (remaining < 0)
 			stopped = "no route";
+	}
+	/*
+	 * The route keeps the leader off ground that hurts and spell fields, so only
+	 * a target on one gets here, or followers still on ground the leader left.
+	 */
+	if (!stopped && !action->values[ACCEPT_DAMAGING_TERRAIN]) {
+		char harm[256];
+
+		if (walk_harm(x - offset_x, y - offset_y, dx, dy, harm, sizeof(harm))) {
+			if (action->stage == 0) {
+				refuse_harmful_step(action, harm);
+				return STEP_DONE;
+			}
+			stopped = "damaging terrain ahead";
+		}
 	}
 	if (!stopped) {
 		action->values[2] = x;
@@ -350,6 +365,21 @@ int goto_begin(struct action *action)
 	action->limit = request_int(action, "steps", DEFAULT_STEPS);
 	if (action->limit < 1 || action->limit > MAX_STEPS) {
 		fail(action, "steps must be between 1 and 250");
+		return 0;
+	}
+	action->values[ACCEPT_DAMAGING_TERRAIN] =
+		json_bool(action->request, json_get(action->request, 0, "accept_damaging_terrain"), 0);
+	/*
+	 * The route keeps the leader off ground that hurts and never jumps, so the
+	 * flag only applies to a target that hurts, or to followers still on such
+	 * ground.
+	 */
+	if (action->values[ACCEPT_DAMAGING_TERRAIN] &&
+		!tile_harm(x - offset_x, y - offset_y, action->text, sizeof(action->text)) &&
+		!followers_harm(action->text, sizeof(action->text))) {
+		fail(action, "accept_damaging_terrain is only for a target on ground that hurts or in a spell field, or for "
+			"party members walking behind the leader on such ground, since goto keeps off it on the way; neither "
+			"applies, so leave it out");
 		return 0;
 	}
 	action->step = goto_step;

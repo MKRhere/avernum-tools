@@ -81,20 +81,28 @@ static int road(const uint8_t *terrain)
 	return terrain >= terrain_record(FIRST_ROAD) && terrain <= terrain_record(LAST_ROAD);
 }
 
-static void terrain_name(int id, char *name, int size)
+static void type_name(const char *text, char *name, int size)
 {
-	const char *text;
 	int length = 0;
 
-	if (id >= 240 && GAME_I16(MODE) != MODE_OUTDOORS)
-		text = (const char *)(uintptr_t)(0xC8ACFAu + (uint32_t)(id - 240) * TYPE_NAME_SIZE);
-	else
-		text = (const char *)(uintptr_t)(GAME_U32(ITEM_TYPES) + TERRAIN_NAMES + (uint32_t)id * TYPE_NAME_SIZE);
 	while (length < TYPE_NAME_SIZE && length < size - 1 && text[length]) {
 		name[length] = text[length];
 		length++;
 	}
 	name[length] = '\0';
+}
+
+static void terrain_name(int id, char *name, int size)
+{
+	if (id >= 240 && GAME_I16(MODE) != MODE_OUTDOORS)
+		type_name((const char *)(uintptr_t)(0xC8ACFAu + (uint32_t)(id - 240) * TYPE_NAME_SIZE), name, size);
+	else
+		type_name((const char *)(uintptr_t)(GAME_U32(ITEM_TYPES) + TERRAIN_NAMES + (uint32_t)id * TYPE_NAME_SIZE), name, size);
+}
+
+static void floor_name(int id, char *name, int size)
+{
+	type_name((const char *)(uintptr_t)(GAME_U32(ITEM_TYPES) + FLOOR_NAMES + (uint32_t)id * TYPE_NAME_SIZE), name, size);
 }
 
 /* A trapdoor has a terrain of its own, such as a town's terrain named "Trapdoor"; walking onto it runs a scripted node. */
@@ -872,6 +880,170 @@ int route_cost(int x, int y)
 		(i >= 0 && creature_visible(i)) || town_exit(x, y))
 		return ROUTE_NEVER;
 	return town_trigger(x, y) ? EVENT_COST : 1;
+}
+
+/* Spell fields that hurt whoever walks into them; antimagic (0x08) doesn't. */
+static const struct {
+	int bit;
+	const char *name;
+} harmful_fields[] = {
+	{0x04, "a fire wall"}, {0x20, "an ice wall"}, {0x40, "a blade wall"}, {0x80, "quickfire"},
+	{0x10, "a stinking cloud"}, {0x02, "a sleep cloud"},
+};
+
+static int party_has_effect(int effect)
+{
+	int pc;
+
+	for (pc = 0; pc < PARTY_SIZE; pc++) {
+		const uint8_t *record = creature(pc);
+
+		if (read16(record, CREATURE_STATUS) == 1 && read16(record, CREATURE_STATUS_EFFECTS + 2 * effect) > 0)
+			return 1;
+	}
+	return 0;
+}
+
+/* Ground specials as 0x47FB10 applies them, statuses as 0x483880 checks them: any living party member protects the party. */
+int tile_harm(int x, int y, char *text, int size)
+{
+	static const char *const damage[] = {"fire", "cold", "shock"};
+	int outdoors = GAME_I16(MODE) == MODE_OUTDOORS, terrain_id, floor_id, special, fields, shown_x, shown_y;
+	size_t i;
+	const uint8_t *terrain;
+	char name[TYPE_NAME_SIZE + 1];
+
+	if (outdoors ? !outdoor_inside(x, y) : !town_inside(x, y))
+		return 0;
+	map_offset(&shown_x, &shown_y);
+	shown_x += x;
+	shown_y += y;
+	if (outdoors) {
+		terrain_id = GAME_BYTE(OUTDOOR_TERRAIN + x * OUTDOOR_SIZE + y);
+		floor_id = GAME_BYTE(OUTDOOR_FLOOR + x * OUTDOOR_SIZE + y);
+	} else {
+		terrain_id = GAME_BYTE(TOWN_TERRAIN + town_index(x, y));
+		floor_id = GAME_BYTE(TOWN_FLOOR + town_index(x, y));
+	}
+	/* The same test as the map's x: the terrain's special, or the floor's where the terrain doesn't cover it. */
+	terrain = terrain_record(terrain_id);
+	special = read16(terrain, TERRAIN_SPECIAL);
+	if (special >= SPECIAL_FIRE && special <= SPECIAL_DISEASE) {
+		terrain_name(terrain_id, name, sizeof(name));
+	} else {
+		special = terrain[TERRAIN_COVERS_FLOOR] ? 0 : read16(floor_record(floor_id), FLOOR_SPECIAL);
+		floor_name(floor_id, name, sizeof(name));
+	}
+	if (special >= SPECIAL_FIRE && special <= SPECIAL_SHOCK && !party_has_effect(EFFECT_HOVERING_FEET)) {
+		snprintf(text, size, "%s at [%d, %d], which deals %s damage to whoever walks onto it unless a party member "
+			"has hovering feet", name, shown_x, shown_y, damage[special - SPECIAL_FIRE]);
+		return 1;
+	}
+	if ((special == SPECIAL_POISON || special == SPECIAL_DISEASE) && !party_has_effect(EFFECT_SAFE_TRAVEL) &&
+		!party_has_effect(EFFECT_HOVERING_FEET)) {
+		snprintf(text, size, "%s at [%d, %d], which can %s whoever walks onto it unless a party member has safe "
+			"travel or hovering feet", name, shown_x, shown_y, special == SPECIAL_POISON ? "poison" : "give disease to");
+		return 1;
+	}
+	if (outdoors)
+		return 0;
+	fields = GAME_BYTE(TOWN_FIELDS + town_index(x, y));
+	for (i = 0; i < sizeof(harmful_fields) / sizeof(harmful_fields[0]); i++) {
+		if (fields & harmful_fields[i].bit) {
+			snprintf(text, size, "%s at [%d, %d], which hurts whoever walks into it", harmful_fields[i].name, shown_x,
+				shown_y);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* A drop is height_step's 2, which the move code (0x47F440) offers as a jump and then deals fall damage for. */
+int step_harm(int x, int y, int dx, int dy, char *text, int size)
+{
+	char harm[200];
+	int nx = x + dx, ny = y + dy, shown_x, shown_y;
+
+	if (tile_harm(nx, ny, harm, sizeof(harm))) {
+		snprintf(text, size, "the step is onto %s", harm);
+		return 1;
+	}
+	/* The game refuses to jump down in combat ("You can't jump down in combat."). */
+	if (GAME_I16(MODE) == MODE_COMBAT || nx < 0 || ny < 0 || nx >= route_size() || ny >= route_size() ||
+		height_step((uint32_t)x | (uint32_t)y << 8, (uint32_t)nx | (uint32_t)ny << 8) != 2 ||
+		party_has_effect(EFFECT_FEATHERFALL))
+		return 0;
+	map_offset(&shown_x, &shown_y);
+	snprintf(text, size, "the step to [%d, %d] goes off a ledge: the game offers to jump down, and the fall hurts the "
+		"party unless a party member has featherfall", nx + shown_x, ny + shown_y);
+	return 1;
+}
+
+/*
+ * In town the party walks in a line, as the game moves it: each living member
+ * steps onto the tile of the living member before it, so members behind the
+ * leader cross ground that the leader has left.
+ */
+int followers_harm(char *text, int size)
+{
+	char harm[200], name[CREATURE_NAME_SIZE + 1];
+	int pc, ahead = -1;
+
+	if (GAME_I16(MODE) != MODE_TOWN)
+		return 0;
+	for (pc = 0; pc < PARTY_SIZE; pc++) {
+		const uint8_t *record = creature(pc);
+
+		if (read16(record, CREATURE_STATUS) != 1)
+			continue;
+		if (ahead >= 0) {
+			int x = creature(ahead)[CREATURE_POSITION], y = creature(ahead)[CREATURE_POSITION + 1];
+
+			if ((x != record[CREATURE_POSITION] || y != record[CREATURE_POSITION + 1]) &&
+				tile_harm(x, y, harm, sizeof(harm))) {
+				type_name((const char *)record + CREATURE_NAME, name, sizeof(name));
+				snprintf(text, size, "%s, walking behind, would step onto %s", name, harm);
+				return 1;
+			}
+		}
+		ahead = pc;
+	}
+	return 0;
+}
+
+int walk_harm(int x, int y, int dx, int dy, char *text, int size)
+{
+	char harm[200], name[CREATURE_NAME_SIZE + 1];
+	int pc;
+
+	if (step_harm(x, y, dx, dy, text, size))
+		return 1;
+	if (GAME_I16(MODE) != MODE_TOWN)
+		return 0;
+	/* A step onto another member's tile switches places with it (0x47F440): only that member moves, onto the leader's tile. */
+	for (pc = 0; pc < PARTY_SIZE; pc++) {
+		const uint8_t *record = creature(pc);
+
+		if (read16(record, CREATURE_STATUS) != 1 || record[CREATURE_POSITION] != x + dx ||
+			record[CREATURE_POSITION + 1] != y + dy)
+			continue;
+		if (!tile_harm(x, y, harm, sizeof(harm)))
+			return 0;
+		type_name((const char *)record + CREATURE_NAME, name, sizeof(name));
+		snprintf(text, size, "%s, switching places with the leader, would step onto %s", name, harm);
+		return 1;
+	}
+	return followers_harm(text, size);
+}
+
+void refuse_harmful_step(struct action *action, const char *harm)
+{
+	char message[512];
+
+	snprintf(message, sizeof(message), "%s. Stepping onto ground that hurts, into a spell field or off a ledge needs a "
+		"strong reason, such as there being no other way on; if there is one, pass accept_damaging_terrain: true",
+		harm);
+	fail(action, message);
 }
 
 static const uint8_t *route_terrain(int x, int y)

@@ -336,6 +336,21 @@ static enum step_result move_step(struct action *action)
 		stopped = "message";
 	action->values[5] = (int)log_position();
 	action->values[6] = terrain_ahead(x, y, action->values[0]);
+	if (!stopped && action->stage < action->limit && !action->values[ACCEPT_DAMAGING_TERRAIN]) {
+		char harm[256];
+		int offset_x, offset_y;
+
+		map_offset(&offset_x, &offset_y);
+		if (walk_harm(x - offset_x, y - offset_y, directions[action->values[0]].dx, directions[action->values[0]].dy,
+			harm, sizeof(harm))) {
+			/* The first step is refused with the reason; a walk under way stops, and going on gets the refusal. */
+			if (action->stage == 0) {
+				refuse_harmful_step(action, harm);
+				return STEP_DONE;
+			}
+			stopped = "damaging terrain ahead";
+		}
+	}
 	if (!stopped && action->stage < action->limit) {
 		action->values[1] = x;
 		action->values[2] = y;
@@ -354,6 +369,31 @@ static enum step_result move_step(struct action *action)
 	write_exploration(action->out);
 	write_outcome(action);
 	return STEP_DONE;
+}
+
+/*
+ * Whether any of a walk's steps in a straight line from the party would hurt:
+ * the leader's steps, and the followers' steps onto the tiles the party stands
+ * on now, which the first step's followers_harm covers.
+ */
+static int harm_on_line(int direction, int steps)
+{
+	char harm[256];
+	int x, y, offset_x, offset_y, step;
+
+	if (followers_harm(harm, sizeof(harm)))
+		return 1;
+	party_position(&x, &y);
+	map_offset(&offset_x, &offset_y);
+	x -= offset_x;
+	y -= offset_y;
+	for (step = 0; step < steps; step++) {
+		if (step_harm(x, y, directions[direction].dx, directions[direction].dy, harm, sizeof(harm)))
+			return 1;
+		x += directions[direction].dx;
+		y += directions[direction].dy;
+	}
+	return 0;
 }
 
 static int move_begin(struct action *action)
@@ -383,6 +423,14 @@ static int move_begin(struct action *action)
 	action->limit = json_int(action->request, request_member(action, "steps"), 1);
 	if (action->limit < 1 || action->limit > 64) {
 		fail(action, "steps must be between 1 and 64");
+		return 0;
+	}
+	action->values[ACCEPT_DAMAGING_TERRAIN] =
+		json_bool(action->request, request_member(action, "accept_damaging_terrain"), 0);
+	/* Passing the flag every time would make the refusal useless, so it is only taken when it applies. */
+	if (action->values[ACCEPT_DAMAGING_TERRAIN] && !harm_on_line((int)i, action->limit)) {
+		fail(action, "accept_damaging_terrain is only for a walk that steps onto ground that hurts, into a spell "
+			"field or off a ledge, and this one doesn't, so leave it out");
 		return 0;
 	}
 	action->step = move_step;

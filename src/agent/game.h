@@ -195,8 +195,17 @@
 #define FLOOR_IMPASSABLE 2
 #define FLOOR_SPECIAL 8
 
+/*
+ * Specials 1 to 5 hurt a party member who walks onto the tile (0x47FB10):
+ * fire, cold and shock deal damage unless a party member has hovering feet;
+ * poison and disease strike by chance unless one has safe travel or hovering
+ * feet. A skill roll sometimes finds a safe path instead.
+ */
 enum terrain_special {
 	SPECIAL_FIRE = 1,
+	SPECIAL_COLD = 2,
+	SPECIAL_SHOCK = 3,
+	SPECIAL_POISON = 4,
 	SPECIAL_DISEASE = 5,
 	SPECIAL_CONTAINER = 11,
 	SPECIAL_SIGN = 12,
@@ -227,9 +236,10 @@ enum terrain_special {
 #define FIRST_ROAD 13
 #define LAST_ROAD 23
 
-/* Names in the scenario data block that ITEM_TYPES points to: creature types and terrains, 20 bytes each. */
+/* Names in the scenario data block that ITEM_TYPES points to: creature types, terrains and floors, 20 bytes each. */
 #define CREATURE_TYPE_NAMES 0xABE0
 #define TERRAIN_NAMES 0xBFE0
+#define FLOOR_NAMES 0xD3E0
 #define TYPE_NAME_SIZE 20
 
 /*
@@ -386,6 +396,10 @@ enum terrain_special {
 /* Creature fields from the movement and combat code. */
 #define CREATURE_STATUS_EFFECTS 0x0F2
 #define STATUS_EFFECT_COUNT 35
+/* Status effects that protect the whole party when any living member has one (0x483880). */
+#define EFFECT_FEATHERFALL 24
+#define EFFECT_SAFE_TRAVEL 26
+#define EFFECT_HOVERING_FEET 27
 #define CREATURE_ATTITUDE 0x2C4
 /*
  * i16: the creature's kind, copied from its type. Kind 24 is invisible, such

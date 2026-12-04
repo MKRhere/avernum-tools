@@ -120,13 +120,20 @@ While it tests a table, counter, bed or altar (terrain special 32), it clears th
 Moving from tile A to its neighbour B in direction d is blocked when A's mask has bit d or B's mask has bit (d + 4) mod 8, or when a creature, a force barrier or a horse is on B.
 The game's own check is `0x453850(loc, side)`, "is entering loc through side blocked", with loc as x | y << 8 and the sides numbered 0 north, 1 north-west, 2 west, 3 south-west, 4 south, 5 south-east, 6 east, 7 north-east (as `0x453D80(loc, dir)` steps); side + 10 ignores creatures, and outdoors it uses the terrain records, water floors and wandering groups instead of the mask.
 `0x452C00(A, B)` compares the heights (`0xC049E0`, or `0xC59EF8` outdoors): 1 for the same level or along a slope, 0 for a step up that can't be taken, 2 for a drop, which the game offers as a jump.
+The move code (`0x47F440`) asks first, then says "You fall." and deals damage by the height of the drop, or "You float to the ground." when a party member has featherfall; in combat it refuses with "You can't jump down in combat."
+In town mode the party walks in a line: each living party member steps onto the tile of the living member before it.
+A step onto another party member's tile switches the two ("You switch places."), and nobody else moves.
 `0x44F940(x | y << 8)` tells whether the party can see a tile.
 
 Terrain records are 80 bytes at `0xC751AE`; ids 240 to 255 in town come from `0xC8A7FA`.
 +48 to +51 block the north, west, south and east sides, +52 to +55 block sight on them, +58 means the terrain covers the floor, and +74 is the special property: 11 container, 12 sign, 13 closed door, 15 and 16 locked doors, 17 switch or open door, 19 to 30 slopes and stairs, 32 table, counter, bed or altar, 34 bridge.
 A door in a wall ("Wall w. Door", one terrain per side) blocks only the side it sits on, and the movement mask includes that side; an open one blocks nothing and marks its side with 2 in the sight bytes.
 The game's sight test stops at a solid wall tile, so such tiles never get the seen flag, although the game draws them.
-Floor records are 22 bytes at `0xC7A1AE`; +2 = 1 means the floor can't be walked on (water, darkness, pits).
+Floor records are 22 bytes at `0xC7A1AE`; +2 = 1 means the floor can't be walked on (water, darkness, pits), and +8 is the special property, as for terrain.
+Specials 1 to 5 hurt a party member who walks onto the tile (`0x47FB10`), from the terrain, or from the floor where the terrain doesn't cover it.
+Fire (1, Lava), cold (2, Icy Floor) and shock (3, Zap Floor) deal damage unless a party member has hovering feet (status 27); poison (4) and disease (5), both Swamp, strike by chance unless one has safe travel (26) or hovering feet.
+A skill roll sometimes finds a safe path instead ("You navigate a safe path through this dangerous terrain.").
+`0x483880(status)` is the party-wide check: whether any living party member has the status effect.
 Terrains 13 to 23 are roads, and 218 to 221 roads on slopes.
 A trapdoor is one of a town's own terrains (240 to 255) named "Trapdoor", with no special property; walking onto it starts the special node of the rectangle on its tile.
 A town's special-node rectangles are 60 at `0xC895AC` (top, left, bottom, right as i16), with their node numbers as bytes at `0xC8978C`, 250 and above unused; entering one starts its node (`0x47FB10`).

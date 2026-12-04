@@ -41,6 +41,15 @@ struct tool {
 	"it attacks."
 #define IGNORE_ENEMIES_PROPERTY "\"ignore_enemies\":{\"type\":\"boolean\",\"description\":\"Walk on in town while " \
 	"enemies threaten the party. Default false: in town mode, the walk stops before any step while " ENEMY_STOP ".\"}"
+/* The steps that move and goto don't take without accept_damaging_terrain. */
+#define HARMFUL_STEP "onto ground that hurts (x on the map, such as lava, an icy or zap floor, or swamp), into a spell " \
+	"field that hurts (f on the map) or, outside combat, off a ledge into a fall"
+#define HARMFUL_STEP_SAFE "In town the party walks in a line, each member stepping onto the tile of the one ahead, " \
+	"so the steps of the members behind the leader count too. Hovering feet on any party member makes such ground " \
+	"safe, safe travel makes swamp safe, and featherfall makes a fall safe; those steps aren't stopped."
+#define ACCEPT_DAMAGING_TERRAIN_PROPERTY "\"accept_damaging_terrain\":{\"type\":\"boolean\",\"description\":\"Step " \
+	HARMFUL_STEP " anyway. Only with a strong reason, such as there being no other way on. Refused when the walk " \
+	"has no such step.\"}"
 #define COUNT_PROPERTY "\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100," \
 	"\"description\":\"How many of a stack to move; the rest stay in the slot. Default: the whole slot.\"}"
 
@@ -106,12 +115,15 @@ static const struct tool tools[] = {
 		"or a diagonal. Each step waits until the game has finished with it. Stops early when the party is "
 		"blocked, when the mode changes (for example when combat starts) or when a dialog opens. In town mode "
 		"it doesn't take a step while " ENEMY_STOP " (stopped: enemies near), unless ignore_enemies is true. "
+		"Unless accept_damaging_terrain is true, it doesn't step " HARMFUL_STEP ": such a first step is refused with "
+		"the reason, and a walk under way stops before one (stopped: damaging terrain ahead). " HARMFUL_STEP_SAFE " "
 		"Returns the number of steps taken, why it stopped, the enemies (" ENEMIES_MEANING ", or outdoors the "
 		"wandering groups the view shows; left out when there are none), in town explored as the map tool gives it, the new position and the new message log "
 		"lines.",
 		"{\"type\":\"object\",\"properties\":{"
 		"\"direction\":{\"type\":\"string\",\"enum\":[\"n\",\"ne\",\"e\",\"se\",\"s\",\"sw\",\"w\",\"nw\"]},"
-		"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":64,\"description\":\"Default 1.\"}," IGNORE_ENEMIES_PROPERTY "},"
+		"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":64,\"description\":\"Default 1.\"}," IGNORE_ENEMIES_PROPERTY ","
+		ACCEPT_DAMAGING_TERRAIN_PROPERTY "},"
 		"\"required\":[\"direction\"]}",
 	},
 	{
@@ -119,7 +131,10 @@ static const struct tool tools[] = {
 		"Walks the party to a position in the current town, or in the loaded outdoor area, by the shortest route "
 		"over tiles it has explored, opening closed doors on the way. It keeps off damaging ground, spell fields, "
 		"objects, trapdoors, creatures, the town's edge (X on the map, which leaves the town) and, outdoors, town "
-		"entrances and wandering groups, unless the position is one of them. It crosses a scripted-event tile (? on the map) only when the way around is about 30 steps "
+		"entrances and wandering groups, unless the position is one of them; it never jumps off a ledge. A position "
+		"on ground that hurts or in a spell field that hurts needs accept_damaging_terrain, and so do members walking "
+		"behind the leader on such ground: without it, the walk stops before that step (stopped: damaging terrain "
+		"ahead), or is refused with the reason when it is the first. " HARMFUL_STEP_SAFE " It crosses a scripted-event tile (? on the map) only when the way around is about 30 steps "
 		"longer or there is none. It stops when it arrives, when the mode changes (combat, a town "
 		"entered), when a dialog or screen opens, in town when " ENEMY_STOP " (before the first step too, "
 		"unless ignore_enemies is true), when a message appears, or when the way is blocked; stopped says which, and "
@@ -128,7 +143,7 @@ static const struct tool tools[] = {
 		"{\"type\":\"object\",\"properties\":{\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},"
 		"\"minItems\":2,\"maxItems\":2,\"description\":\"[x, y] as the state gives positions.\"},"
 		"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":250,\"description\":\"The most steps to take. Default 100.\"},"
-		IGNORE_ENEMIES_PROPERTY "},"
+		IGNORE_ENEMIES_PROPERTY "," ACCEPT_DAMAGING_TERRAIN_PROPERTY "},"
 		"\"required\":[\"position\"]}",
 	},
 	{

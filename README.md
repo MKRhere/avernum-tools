@@ -100,6 +100,12 @@ In town and combat an enemy is a hostile creature the party can see, or one that
 Outdoors it is a wandering group the view shows, within its reach of the party and on a tile the game would draw creatures on.
 A creature's entry has its `distance` from the party, or from the acting party member in combat, and `walk_distance`, the steps to a tile next to it around walls and other creatures; `in_forcecage` marks one that can't be attacked or fired at, `in_dark` one in the dark, which the game doesn't draw or offer as a target, and `invisible` one the game never draws or offers as a target, such as a Black shade, though it attacks.
 
+`move` and `goto` don't step onto ground that hurts, such as lava, an icy or zap floor or swamp, into a spell field that hurts, or, outside combat, off a ledge into a fall, unless `accept_damaging_terrain` is true.
+A first step like that is refused with the reason, and a walk under way stops before one.
+In town the party walks in a line, each member stepping onto the tile of the one ahead, so the steps of the members behind the leader count too; a step onto another member's tile switches places with it, and only that member moves.
+A status effect that makes the step safe lifts the stop: hovering feet for such ground, safe travel for swamp, and featherfall for a fall.
+The flag is refused for a walk that has no such step.
+
 The state lists the creatures and items the game's view shows: within 8 tiles of the party, or 9 in town and 10 outdoors with the game's larger view.
 It also lists every enemy, wherever it is; `map` draws as far as the view reaches unless given a `radius`.
 The last action in a party member's turn succeeds even without enough action points for it.
