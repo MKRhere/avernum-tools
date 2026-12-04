@@ -36,6 +36,7 @@ GitHub Actions builds the tools for every push to `master` and every pull reques
 Each push to `master` is also released as `avernum-tools.zip`.
 The version is the commit's short hash, the release's tag is `build-` followed by that hash, and its notes list the commits since the previous release.
 A newer push to the same branch cancels a run that is still going, so a quick series of pushes makes one release, of the newest commit.
+A run cancelled while publishing can leave its release as a draft, and the next release deletes drafts whose tag starts with `build-`.
 
 ## 3. Trying a build
 

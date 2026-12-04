@@ -37,6 +37,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_SHA::7}"
+          # A run cancelled while publishing leaves its release as a draft.
+          gh release list --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft and (.tagName | startswith("build-"))) | .tagName' |
+            while read -r tag; do gh release delete "$tag" --yes; done
           if previous=$(gh release view --json tagName --jq .tagName 2>/dev/null); then
             range="$previous..$GITHUB_SHA"
           else
