@@ -115,9 +115,15 @@ static const struct tool tools[] = {
 		"Presses keys in the game one at a time, waiting after each until the game is ready for input again, "
 		"so no key is dropped. Keys go to the open game dialog if there is one. Key names: one character "
 		"(\"g\", \"1\", \"?\"), left, right, up, down, escape, enter, space, tab, backspace, numpad0 to "
-		"numpad9, f1 to f12, each with optional ctrl+ or shift+ prefixes (ctrl+s saves the game).",
+		"numpad9, f1 to f12, each with optional ctrl+ or shift+ prefixes (ctrl+s saves the game). In an "
+		"outdoor combat with items on the ground, e is refused unless skip_outdoor_loot is true, because ending "
+		"the combat loses those items; pick them up with get_items first. skip_outdoor_loot is refused when no "
+		"items would be left behind.",
 		"{\"type\":\"object\",\"properties\":{\"keys\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},"
-		"\"minItems\":1,\"maxItems\":64}},\"required\":[\"keys\"]}",
+		"\"minItems\":1,\"maxItems\":64},\"skip_outdoor_loot\":{\"type\":\"boolean\",\"description\":\"End an "
+		"outdoor combat with e even though items lie on the ground, which are then lost. Only accepted when "
+		"that is the case.\"}},"
+		"\"required\":[\"keys\"]}",
 	},
 	{
 		"choose", "choose",

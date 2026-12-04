@@ -88,7 +88,7 @@ Every action waits until the game is ready for input again and returns the mode,
 | `equip`, `unequip`, `give`, `drop`, `use_item` | Inventory actions, through the game's own item routines. |
 | `select`, `switch_places`, `train` | Party actions. |
 | `buy`, `sell`, `identify`, `leave_shop` | Shop actions. |
-| `press` | Presses the game's keys, one at a time, without dropping any: `f` and `e` start and end combat, `d` parries, `w` waits, `r` rests, `escape` cancels. |
+| `press` | Presses the game's keys, one at a time, without dropping any: `f` and `e` start and end combat, `d` parries, `w` waits, `r` rests, `escape` cancels. In an outdoor combat with items on the ground, `e` needs `skip_outdoor_loot`, because ending the combat loses them; the flag is refused anywhere else. |
 | `click` | Clicks a point in the game's 800 × 600 coordinates. |
 | `scroll` | Scrolls the list at a point, as the mouse wheel does: the message log, the inventory, a shop, or a list on the Character Info screen. |
 | `wait` | Waits until the game is ready for input. |

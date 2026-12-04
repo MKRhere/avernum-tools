@@ -186,9 +186,30 @@ static enum step_result keys_step(struct action *action)
 	return STEP_DONE;
 }
 
+/* The items lying in an outdoor combat's arena, which ending the combat leaves behind for good. */
+static int outdoor_loot(void)
+{
+	int i, count = 0;
+
+	if (GAME_I16(MODE) != MODE_COMBAT || GAME_I16(COMBAT_IN_TOWN))
+		return 0;
+	for (i = 0; i < GROUND_ITEM_COUNT; i++)
+		if (GAME_I16(GROUND_ITEMS + i * ITEM_SIZE) > 0)
+			count++;
+	return count;
+}
+
+/* The game's key for ending combat, unless a dialog takes the key instead. */
+static int ends_combat(const struct key *key)
+{
+	return (key->code == 'e' || key->code == 'E') && !(key->modifiers & INPUT_CONTROL) && top_dialog() < 0;
+}
+
 static int keys_begin(struct action *action)
 {
 	int list = request_member(action, "keys");
+	int skip_loot = json_bool(action->request, request_member(action, "skip_outdoor_loot"), 0);
+	int leaves_loot = 0;
 	int i;
 
 	if (json_type_of(action->request, list) != JSON_ARRAY) {
@@ -209,6 +230,21 @@ static int keys_begin(struct action *action)
 			fail(action, action->text);
 			return 0;
 		}
+		if (ends_combat(&parsed_keys[i]) && outdoor_loot() > 0)
+			leaves_loot = 1;
+	}
+	if (leaves_loot && !skip_loot) {
+		snprintf(action->text, sizeof(action->text),
+			"ending an outdoor combat leaves the %d items on the ground behind for good; pick them up with "
+			"get_items first, or pass skip_outdoor_loot: true to leave them", outdoor_loot());
+		fail(action, action->text);
+		return 0;
+	}
+	/* Passing the flag every time would make the refusal above useless, so it is only taken when it applies. */
+	if (skip_loot && !leaves_loot) {
+		fail(action, "skip_outdoor_loot is only for pressing e to end an outdoor combat with items on the ground; "
+			"no items would be left behind here, so leave it out");
+		return 0;
 	}
 	action->step = keys_step;
 	return 1;
