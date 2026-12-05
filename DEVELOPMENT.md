@@ -16,9 +16,18 @@ This document covers building the tools and how they work.
 | Path | Output | What it is |
 |---|---|---|
 | `src/windowing` | `ddraw.dll` | Replaces the game's DirectDraw so that it runs in a scaled, resizable window. |
-| `src/agent` | `avernum3-agent.dll` | Runs inside the game. It answers requests from the MCP server on the game's own thread. |
-| `src/mcp` | `avernum3-mcp.exe` | The MCP server. It loads the agent into the running game and passes tool calls to it over a named pipe. |
-| `src/common` | – | JSON and pipe protocol code shared by the agent and the server. |
+| `src/agent` | `avernum-agent.dll` | Runs inside the game. It answers requests from the MCP server on the game's own thread. |
+| `src/mcp` | `avernum-mcp.exe` | The MCP server. It loads the agent into the running game and passes tool calls to it over a named pipe. |
+| `src/common` | – | Code that the three share: JSON, the pipe's protocol, identifying the game, and the Win32 declarations. |
+
+Each game has its own part in each of the three.
+`ddraw.dll` and the agent identify the game by its executable (`src/common/games.zig`) and start that game's part: its window code in `ddraw.dll`, and its backend in the agent.
+The agent's core (`src/agent/core.zig`) answers the pipe and runs each request as an action on the game's thread, at the moments the backend gives it.
+The server serves the game that `--game` names, and takes its tools from that game's description, such as `src/mcp/avernum3.zig`.
+
+Everything is Zig except Avernum 3's backend (`src/agent/avernum3`) and its window code (`src/windowing/avernum3.c`), which are C.
+They reach the Zig code through `src/agent/core.h` and `src/common/json.h`, whose types must stay laid out as the Zig code declares them.
+New code is written in Zig.
 
 ## 2. Building
 
@@ -28,7 +37,7 @@ zig build
 
 The build needs Zig 0.17.0.
 The three files go to `zig-out\bin`, together with `README.md` and `LICENSE`.
-Everything is built for 32-bit x86, like the game.
+Everything is built for 32-bit x86, like the games.
 `zig build -Doptimize=debug` builds with debug information.
 `-Dversion` sets the version the MCP server reports to its client; it is `dev` unless given.
 
@@ -43,20 +52,22 @@ A run cancelled while publishing can leave its release as a draft, and the next 
 To use the server from the repository, add it to Claude Code with the path of the build, from the folder of this repository:
 
 ```powershell
-claude mcp add --scope user avernum3 -- "$PWD\zig-out\bin\avernum3-mcp.exe"
+claude mcp add --scope user avernum3 -- "$PWD\zig-out\bin\avernum-mcp.exe" --game 3
 ```
 
-Windows keeps `avernum3-mcp.exe` locked while it runs, so `zig build` can't replace it until the server is disconnected; reconnect the server after the build.
-The agent is loaded from a copy in `zig-out\bin\loaded`, so `zig build` can replace `avernum3-agent.dll` while the game runs; `reload_agent` then swaps the new build into the game.
+Windows keeps `avernum-mcp.exe` locked while it runs, so `zig build` can't replace it until the server is disconnected; reconnect the server after the build.
+The agent is loaded from a copy in `zig-out\bin\loaded`, so `zig build` can replace `avernum-agent.dll` while the game runs; `reload_agent` then swaps the new build into the game.
 
 ## 4. How it works
 
-The agent replaces the game's import of `GetMessageA`.
-The game calls it in its main loop and in its dialog loop, so the agent runs on the game's thread whenever the game waits for input.
-When the game's message queue is empty there, the game has finished with everything it was given.
-The agent runs requests at that point and hands the game queued keys one message at a time, so none is lost to the game's key-repeat limit or its input flushes.
+The agent's core takes requests from the pipe on a thread of its own and hands them to the game's thread, where the backend gives it its turns.
 
-The agent also replaces one function in the game's code, the wrapper that passes a conversation's text to the drawing code.
+Avernum 3's backend replaces the game's import of `GetMessageA`.
+The game calls it in its main loop and in its dialog loop, so the backend runs on the game's thread whenever the game waits for input.
+When the game's message queue is empty there, the game has finished with everything it was given.
+The core runs requests at that point, and the backend hands the game queued keys one message at a time, so none is lost to the game's key-repeat limit or its input flushes.
+
+The backend also replaces one function in the game's code, the wrapper that passes a conversation's text to the drawing code.
 The game builds some answers in code and keeps them nowhere else, so the agent copies them on the way.
 Unloading the agent puts the original code back.
 
