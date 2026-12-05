@@ -119,6 +119,16 @@ const tools = [_]Tool{
 		.schema = "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\",\"minimum\":8}},\"required\":[\"id\"]}",
 	},
 	.{
+		.name = "fire",
+		.kind = .{ .agent = "fire" },
+		.description = "In combat, the acting party member shoots or throws their missile weapon (equipment slot 10) at a " ++
+			"hostile creature by the id the state gives it, as a click on it does with the missile weapon as the " ++
+			"default attack; the default attack is the same afterwards. A target out of range or out of the line of " ++
+			"fire shows in the log. Returns once it is a party member's turn again, with the creature's hp, or dead. " ++
+			action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\",\"minimum\":8}},\"required\":[\"id\"]}",
+	},
+	.{
 		.name = "talk",
 		.kind = .{ .agent = "talk" },
 		.description = "Talks to a creature that isn't hostile, by the id the state gives it, as a click on it does; " ++

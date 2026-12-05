@@ -1,9 +1,11 @@
-//! attack, talk and use: act on a creature or an object as a click on it does
-//! (0x457440), and as a step into it does. The party member who moves walks up
-//! to it first when it isn't next to them: in combat the acting member attacks
-//! with the default attack; a creature that isn't hostile is talked to; and an
-//! object is used: a door opened, a box searched, a lever pulled, a sign read.
+//! attack, fire, talk and use: act on a creature or an object as a click on it
+//! does (0x457440), and as a step into it does. The party member who moves walks
+//! up to it first when it isn't next to them: in combat the acting member
+//! attacks with the default attack; a creature that isn't hostile is talked to;
+//! and an object is used: a door opened, a box searched, a lever pulled, a sign
+//! read. fire makes the default attack the missile weapon for the one attack.
 
+const std = @import("std");
 const core = @import("root");
 const actions = @import("actions.zig");
 const game = @import("game.zig");
@@ -47,6 +49,9 @@ pub fn act(number: u32, x: i32, y: i32) void {
 // action.values from 3 on.
 const target = 3;
 const acted = 4;
+/// fire: the member who fires, and their default attack before.
+const shooter = 5;
+const default_before = 7;
 
 fn writePosition(action: *core.Action, x: i32, y: i32) void {
 	action.out.key("position");
@@ -169,6 +174,54 @@ pub fn beginAttack(action: *core.Action) bool {
 	if (!canAct(action))
 		return false;
 	beginOnCreature(action, id);
+	return true;
+}
+
+/// A member's default attack, which the bottom bar's two weapon buttons set
+/// (0x450BCD, 0x450C07): 0 the weapon, 1 the missile weapon. The game reads it
+/// when the attack begins (0x43E3AD), which can be after a walk.
+fn defaultAttack(member: usize) *volatile i16 {
+	return @ptrFromInt(game.creature(member).address + 0x1252);
+}
+
+const missile_attack = 1;
+
+/// fire: attacks as attack does, and gives the member their default attack back once it is a party member's turn again.
+fn fireStep(action: *core.Action) callconv(.c) core.StepResult {
+	const result = creatureStep(action);
+	if (result == .done)
+		defaultAttack(@intCast(action.values[shooter])).* = @intCast(action.values[default_before]);
+	return result;
+}
+
+pub fn beginFire(action: *core.Action) bool {
+	const id = requestedCreature(action) orelse return false;
+
+	if (game.creature(id).attitude() != .hostile) {
+		core.fail(action, "that creature isn't hostile");
+		return false;
+	}
+	if (!canAct(action))
+		return false;
+	if (game.mode.* != game.mode_combat) {
+		core.fail(action, "the party fires only in combat");
+		return false;
+	}
+	const member = game.mover() orelse {
+		core.fail(action, "it isn't a party member's turn");
+		return false;
+	};
+	if (!game.memberItem(member, game.missile_weapon_slot).exists()) {
+		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "{s} has no missile weapon equipped", .{game.creature(member).name()}, 0) catch "the acting member has no missile weapon equipped";
+		core.fail(action, message);
+		return false;
+	}
+	action.values[shooter] = @intCast(member);
+	action.values[default_before] = defaultAttack(member).*;
+	defaultAttack(member).* = missile_attack;
+	action.values[target] = @intCast(id);
+	action.values[acted] = 0;
+	actions.begin(action, &fireStep);
 	return true;
 }
 

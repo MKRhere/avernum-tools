@@ -180,6 +180,7 @@ const ops = [_]struct { name: []const u8, begin: *const fn (*core.Action) bool }
 	.{ .name = "spells", .begin = &spells.beginSpells },
 	.{ .name = "cast", .begin = &spells.beginCast },
 	.{ .name = "attack", .begin = &act.beginAttack },
+	.{ .name = "fire", .begin = &act.beginFire },
 	.{ .name = "talk", .begin = &act.beginTalk },
 	.{ .name = "use", .begin = &act.beginUse },
 	.{ .name = "saves", .begin = &saves.beginSaves },

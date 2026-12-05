@@ -371,6 +371,8 @@ pub const quick_slots = 4;
 pub const pack_slots = 33;
 pub const first_quick_slot = equipment_slots;
 pub const first_pack_slot = equipment_slots + quick_slots;
+/// The equipment slot of the missile weapon that a member fires (0x43E3B6).
+pub const missile_weapon_slot = 10;
 
 pub fn memberItem(member: usize, slot: usize) Item {
 	return .{ .address = creature(member).address + 0x4C0 + slot * 0x44 };

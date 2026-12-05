@@ -172,6 +172,7 @@ The count reads the whole town's terrain but gives only the numbers, so it shows
 | `click` | Clicks a point in the screenshot's 1024 × 768 coordinates, with the left or right button. |
 | `wait` | Waits until the game takes input. |
 | `attack` | Attacks a hostile creature by its id, as a click on it does: in combat the acting party member walks up to it if needed and attacks. |
+| `fire` | In combat, the acting party member shoots or throws their missile weapon at a hostile creature by its id; the game says when the target is out of range or out of the line of fire. |
 | `talk` | Talks to a creature that isn't hostile, by its id, walking up to it first. |
 | `use` | Uses an object by its id, walking up to it first: opens or closes a door, searches a container and lists what it holds for `get_items`, pulls a lever, reads a sign. |
 | `get_items` | Picks up items in reach through the game's inventory screen, all of them or by the ids the state gives them, into a chosen party member's pack, leaving others' property alone unless asked. |
