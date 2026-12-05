@@ -188,7 +188,7 @@ Positions are `[x, y]` on the map, as in Avernum 3: x grows to the east and y to
 The game draws north towards the upper right of the screen.
 
 Every action waits until the game takes input again and returns the mode, the screen and what it asks, the position of the party member who moves, and the message log lines it caused.
-The game takes input once nothing keeps it from doing so: the party isn't walking a path, no scene holds the game's input, and in combat nothing is moving and it is a party member's turn.
+The game takes input once nothing keeps it from doing so: the party isn't walking a path, no scene holds the game's input, and in combat nothing is moving and it is the turn of a party member who can act: one with action points left, and not charmed or terrified, since the game plays those turns itself.
 In combat every action therefore returns once it is a party member's turn again, with what the creatures did in between in the log; the state then gives the acting member and each member's action points.
 Scripts' messages and conversations are one kind of screen, screen 18, and the number keys choose their options.
 

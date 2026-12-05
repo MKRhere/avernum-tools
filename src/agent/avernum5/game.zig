@@ -401,6 +401,25 @@ pub fn statistic(index: usize, which: usize) i16 {
 	return routine(creature(index).address, @intCast(which));
 }
 
+/// Calls the game's test of whether the player controls a creature (0x43C6F0),
+/// which takes the record in EAX and answers in AL.
+fn controlledRoutine() callconv(.naked) void {
+	asm volatile (
+		\\movl 4(%%esp), %%eax
+		\\movl $0x43C6F0, %%ecx
+		\\calll *%%ecx
+		\\retl
+	);
+}
+
+/// Whether the player controls a creature. In combat a party member who is
+/// charmed or terrified isn't controlled: the game ignores the player's input
+/// on their turn (0x44EC96) and plays it as a creature's turn.
+pub fn controlled(index: usize) bool {
+	const routine: *const fn (record: usize) callconv(.c) u8 = @ptrCast(&controlledRoutine);
+	return routine(creature(index).address) != 0;
+}
+
 /// Whether a party slot holds a member who is alive, by the game's own test (0x4499B0).
 pub fn inParty(index: usize) bool {
 	const member = creature(index);
@@ -439,6 +458,20 @@ fn partyActing() bool {
 	return false;
 }
 
+/// Whether it is the turn of a party member who can act in combat. The game's
+/// combat update (0x4071B0), which runs at the end of every other tick, passes
+/// the turn on once the one acting has no action points left, and plays the
+/// turn of a creature that the player doesn't control. The game reads input
+/// all the while, so the input handler's reads don't show when it passes.
+fn partyTurn() bool {
+	const index = acting.*;
+
+	if (index < 0 or index >= party_slots or !inParty(@intCast(index)))
+		return false;
+	const member = creature(@intCast(index));
+	return member.onLevel() and member.actionPoints() > 0 and controlled(@intCast(index));
+}
+
 /// Whether the game is in the middle of something and won't take the next key or click.
 pub fn busy() bool {
 	const shown = mode.*;
@@ -447,7 +480,7 @@ pub fn busy() bool {
 		return true;
 	// In combat the world takes input only on the party's turns; the creatures' turns come in between.
 	// A screen such as a script's message takes input on anyone's turn.
-	if (shown == mode_combat and (animating() != 0 or (screen.* == 0 and (acting.* < 0 or acting.* >= party_slots))))
+	if (shown == mode_combat and (animating() != 0 or (screen.* == 0 and !partyTurn())))
 		return true;
 	if ((shown == mode_world or shown == mode_combat) and screen.* == 0)
 		return script_holds_input.* != 0 or partyActing();
