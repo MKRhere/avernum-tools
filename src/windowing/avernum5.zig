@@ -10,8 +10,8 @@
 //!
 //! The game reads the keyboard and mouse with DirectInput 7, in the background
 //! too, and moves its own cursor by the mouse's movement. Here it reads nothing
-//! while its window isn't in front, and its cursor follows the Windows cursor
-//! over the game.
+//! while its window isn't in front, its cursor follows the Windows cursor over
+//! the game, and the window's edges scroll the view as the screen's edges do.
 //!
 //! DirectDraw, DirectInput and DirectSound methods are hooked by patching the
 //! vtables that all objects of an interface share, so that DirectDraw's checks
@@ -177,19 +177,83 @@ fn inFront() bool {
 	return windows.GetForegroundWindow() == target;
 }
 
-/// The Windows cursor in game coordinates, if the window is in front and the cursor is over the game.
-fn cursorOverGame() ?windows.POINT {
-	const target = window orelse return null;
+/// The band along the screen's edges in which the game scrolls its view while
+/// its cursor is there (0x42F570), in game pixels.
+const scroll_band = 30;
+
+fn setCursor(x: i32, y: i32) void {
+	cursor_x.* = x;
+	cursor_y.* = y;
+}
+
+/// Puts the game's cursor nearest to a point, but out of the scroll band, so the view stays where it is.
+fn keepOutOfBand(x: i32, y: i32) void {
+	setCursor(std.math.clamp(x, scroll_band, game_width - scroll_band), std.math.clamp(y, scroll_band, game_height - scroll_band));
+}
+
+/// Whether a window is the desktop or the taskbar.
+fn isShell(target: windows.HWND) bool {
+	const shell_classes = [_][]const u8{ "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd" };
+	var name: [32]u8 = undefined;
+	const length = windows.GetClassNameA(target, &name, name.len);
+
+	if (length <= 0)
+		return false;
+	for (shell_classes) |class| {
+		if (std.mem.eql(u8, name[0..@intCast(length)], class))
+			return true;
+	}
+	return false;
+}
+
+/// Whether the Windows cursor, off the picture, still pushes at its edge: over
+/// the window, such as its frame or the bars beside a picture narrower than
+/// the window, or over the desktop or the taskbar within reach of the window.
+fn pushesAtEdge(target: windows.HWND, point: windows.POINT, reach: i32) bool {
+	const under = windows.GetAncestor(windows.WindowFromPoint(point) orelse return false, windows.GA_ROOT) orelse return false;
+	var rect: windows.RECT = .{};
+
+	if (under == target)
+		return true;
+	if (!isShell(under) or windows.GetWindowRect(target, &rect) == 0)
+		return false;
+	return point.x >= rect.left - reach and point.x < rect.right + reach and
+		point.y >= rect.top - reach and point.y < rect.bottom + reach;
+}
+
+/// Moves the game's cursor to follow the Windows cursor, and returns whether
+/// the Windows cursor is over the game's picture, where the game takes the
+/// buttons and the wheel too.
+///
+/// Off the picture the game's cursor stays on the picture's nearest edge while
+/// the Windows cursor pushes at it, so the view scrolls as at the edge of a
+/// full screen and overshooting doesn't stop it. Anywhere else, and while
+/// another window is in front, the game's cursor stays out of the scroll band,
+/// so the view doesn't scroll by itself while the user is elsewhere.
+fn followCursor() bool {
+	const target = window orelse return false;
+	const width = view.right - view.left;
+	const height = view.bottom - view.top;
 	var point: windows.POINT = .{};
 
-	if (!inFront() or windows.GetCursorPos(&point) == 0 or windows.ScreenToClient(target, &point) == 0)
-		return null;
-	if (point.x < view.left or point.x >= view.right or point.y < view.top or point.y >= view.bottom)
-		return null;
-	return .{
-		.x = @divTrunc((point.x - view.left) * game_width, view.right - view.left),
-		.y = @divTrunc((point.y - view.top) * game_height, view.bottom - view.top),
-	};
+	if (!inFront() or width <= 0 or height <= 0 or windows.GetCursorPos(&point) == 0) {
+		keepOutOfBand(cursor_x.*, cursor_y.*);
+		return false;
+	}
+	const screen_point = point;
+	_ = windows.ScreenToClient(target, &point);
+	const x = @divFloor((point.x - view.left) * game_width, width);
+	const y = @divFloor((point.y - view.top) * game_height, height);
+
+	if (x >= 0 and x < game_width and y >= 0 and y < game_height) {
+		setCursor(x, y);
+		return true;
+	}
+	if (pushesAtEdge(target, screen_point, @divTrunc(scroll_band * width, game_width)))
+		setCursor(std.math.clamp(x, 0, game_width - 1), std.math.clamp(y, 0, game_height - 1))
+	else
+		keepOutOfBand(x, y);
+	return false;
 }
 
 fn getDeviceState(device: *anyopaque, size: windows.DWORD, data: [*]u8) callconv(.winapi) windows.HRESULT {
@@ -212,10 +276,7 @@ fn getDeviceState(device: *anyopaque, size: windows.DWORD, data: [*]u8) callconv
 
 		state.x = 0;
 		state.y = 0;
-		if (cursorOverGame()) |point| {
-			cursor_x.* = point.x;
-			cursor_y.* = point.y;
-		} else {
+		if (!followCursor()) {
 			state.z = 0;
 			state.buttons = .{ 0, 0, 0, 0 };
 		}

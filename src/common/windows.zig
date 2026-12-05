@@ -31,6 +31,7 @@ pub const SWP_NOZORDER = 0x0004;
 pub const SWP_NOACTIVATE = 0x0010;
 pub const SWP_FRAMECHANGED = 0x0020;
 pub const MONITOR_DEFAULTTONEAREST = 2;
+pub const GA_ROOT = 2;
 pub const WM_SIZE = 0x0005;
 pub const WM_ACTIVATE = 0x0006;
 pub const WM_KILLFOCUS = 0x0008;
@@ -256,7 +257,9 @@ pub extern "user32" fn SetWindowPos(window: HWND, after: ?HWND, x: c_int, y: c_i
 pub extern "user32" fn ClientToScreen(window: HWND, point: *POINT) callconv(.winapi) BOOL;
 pub extern "user32" fn EnumThreadWindows(thread_id: DWORD, callback: WindowEnumProc, parameter: isize) callconv(.winapi) BOOL;
 pub extern "user32" fn FindWindowA(class_name: ?[*:0]const u8, title: ?[*:0]const u8) callconv(.winapi) ?HWND;
+pub extern "user32" fn GetAncestor(window: HWND, flags: UINT) callconv(.winapi) ?HWND;
 pub extern "user32" fn GetClassNameA(window: HWND, name: [*]u8, size: c_int) callconv(.winapi) c_int;
+pub extern "user32" fn WindowFromPoint(point: POINT) callconv(.winapi) ?HWND;
 pub extern "user32" fn GetClientRect(window: HWND, rect: *RECT) callconv(.winapi) BOOL;
 pub extern "user32" fn GetDC(window: ?HWND) callconv(.winapi) ?HDC;
 pub extern "user32" fn GetWindowRect(window: HWND, rect: *RECT) callconv(.winapi) BOOL;
