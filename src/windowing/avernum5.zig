@@ -201,65 +201,39 @@ fn keepOutOfBand(x: i32, y: i32) void {
 	setCursor(std.math.clamp(x, scroll_band, game_width - scroll_band), std.math.clamp(y, scroll_band, game_height - scroll_band));
 }
 
-/// Whether a window is the desktop or the taskbar.
-fn isShell(target: windows.HWND) bool {
-	const shell_classes = [_][]const u8{ "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd" };
-	var name: [32]u8 = undefined;
-	const length = windows.GetClassNameA(target, &name, name.len);
-
-	if (length <= 0)
-		return false;
-	for (shell_classes) |class| {
-		if (std.mem.eql(u8, name[0..@intCast(length)], class))
-			return true;
-	}
-	return false;
-}
-
-/// Whether the Windows cursor, off the picture, still pushes at its edge: over
-/// the window, such as its frame or the bars beside a picture narrower than
-/// the window, or over the desktop or the taskbar within reach of the window.
-fn pushesAtEdge(target: windows.HWND, point: windows.POINT, reach: i32) bool {
-	const under = windows.GetAncestor(windows.WindowFromPoint(point) orelse return false, windows.GA_ROOT) orelse return false;
-	var rect: windows.RECT = .{};
-
-	if (under == target)
-		return true;
-	if (!isShell(under) or windows.GetWindowRect(target, &rect) == 0)
-		return false;
-	return point.x >= rect.left - reach and point.x < rect.right + reach and
-		point.y >= rect.top - reach and point.y < rect.bottom + reach;
-}
-
 /// Moves the game's cursor to follow the Windows cursor, and returns whether
 /// the Windows cursor is over the game's picture, where the game takes the
 /// buttons and the wheel too.
 ///
-/// Off the picture the game's cursor stays on the picture's nearest edge while
-/// the Windows cursor pushes at it, so the view scrolls as at the edge of a
-/// full screen and overshooting doesn't stop it. Anywhere else, and while
-/// another window is in front, the game's cursor stays out of the scroll band,
-/// so the view doesn't scroll by itself while the user is elsewhere.
+/// Over the bars beside a picture narrower than the client area, as in
+/// borderless fullscreen on a wide monitor, the game's cursor stays on the
+/// picture's nearest edge, so pushing at the screen's edge scrolls as it does
+/// in fullscreen. Anywhere outside the client area, the title bar included,
+/// and while another window is in front, the game's cursor stays out of the
+/// scroll band, so the view stops scrolling as soon as the mouse leaves.
 fn followCursor() bool {
 	const target = window orelse return false;
 	const width = view.right - view.left;
 	const height = view.bottom - view.top;
 	var point: windows.POINT = .{};
+	var client: windows.RECT = .{};
 
 	if (!inFront() or width <= 0 or height <= 0 or windows.GetCursorPos(&point) == 0) {
 		keepOutOfBand(cursor_x.*, cursor_y.*);
 		return false;
 	}
-	const screen_point = point;
+	const over_window = cursorOverWindow(target);
 	_ = windows.ScreenToClient(target, &point);
+	_ = windows.GetClientRect(target, &client);
 	const x = @divFloor((point.x - view.left) * game_width, width);
 	const y = @divFloor((point.y - view.top) * game_height, height);
+	const in_client = over_window and point.x >= 0 and point.x < client.right and point.y >= 0 and point.y < client.bottom;
 
-	if (x >= 0 and x < game_width and y >= 0 and y < game_height) {
+	if (in_client and x >= 0 and x < game_width and y >= 0 and y < game_height) {
 		setCursor(x, y);
 		return true;
 	}
-	if (pushesAtEdge(target, screen_point, @divTrunc(scroll_band * width, game_width)))
+	if (in_client)
 		setCursor(std.math.clamp(x, 0, game_width - 1), std.math.clamp(y, 0, game_height - 1))
 	else
 		keepOutOfBand(x, y);

@@ -102,7 +102,7 @@ The save routine takes its arguments in registers, so the backend calls it throu
 
 `ddraw.dll`'s part for Avernum 5 (`src/windowing/avernum5.zig`) forwards DirectDraw to Windows' own in windowed mode, makes every surface 16-bit in system memory, and draws the primary surface into the window after each blit to it.
 It hooks DirectDraw, DirectInput and DirectSound by replacing methods in their shared vtables, because DirectDraw checks its interface pointers by their vtables.
-The game scrolls its view while its cursor is within 30 pixels of the screen's edge; in a window, the game's cursor stays on the picture's nearest edge while the Windows cursor is just past it, and out of that band when the mouse is elsewhere or another window is in front.
+The game scrolls its view while its cursor is within 30 pixels of the screen's edge; in a window, the game's cursor stays on the picture's nearest edge while the Windows cursor is in the client area beside the picture, and out of that band when the mouse is outside the client area or another window is in front.
 
 ## 5. Findings
 
