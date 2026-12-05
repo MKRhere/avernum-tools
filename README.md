@@ -176,6 +176,7 @@ The count reads the whole town's terrain but gives only the numbers, so it shows
 | `use` | Uses an object by its id, walking up to it first: opens or closes a door, searches a container and lists what it holds for `get_items`, pulls a lever, reads a sign. |
 | `get_items` | Picks up items in reach through the game's inventory screen, all of them or by the ids the state gives them, into a chosen party member's pack, leaving others' property alone unless asked. |
 | `equip`, `unequip` | Equips an item from a party member's pack, the item it replaces going to the pack, or takes an equipped item off into the pack, through the game's own routines; in combat only the acting member can, and equipping costs an action point. |
+| `use_item` | Uses an item, such as a potion, a scroll or a wand, from a party member's pack or quick use slots, as the inventory's sun button and the quick use buttons do; an item for another party member goes to the one named. |
 | `saves`, `save`, `load` | Lists the slots that hold a game; saves to a slot, the first empty one unless one is given; loads a slot, also from the title screen. |
 | `screenshot` | The game's screen as the game last drew it, 1024 × 768 pixels before scaling. The game doesn't need to be in front. |
 | `launch` | Starts the game if it isn't running. |

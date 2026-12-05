@@ -103,6 +103,8 @@ Objects are records of 0x350 bytes, 1000 for the loaded area; their types name t
 Searching a container opens the inventory with the container's items in the On Ground area, where `get_items` takes them as it takes items in reach.
 `equip` and `unequip` call the routines that the inventory screen uses with the item on the cursor: one that equips an item, handing back the one it replaced, and one that puts an item in the pack.
 Both take the member's record in a register and the item's 0x44 bytes on the stack, which their naked functions copy there.
+`use_item` calls the routine that the inventory's sun button and the quick use buttons call, with the item's place among the member's items and the ability it calls.
+The ability's record says how it is aimed: at oneself, which takes effect at once, or at a party member, a creature or a space, for which the game asks on a screen of its own.
 `save` and `load` call the game's own routines as its quick save and its load screen do.
 The save routine takes its arguments in registers, so the backend calls it through a small naked function that moves a C function's arguments into them.
 

@@ -172,6 +172,22 @@ const tools = [_]Tool{
 			"\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":12}},\"required\":[\"member\",\"slot\"]}",
 	},
 	.{
+		.name = "use_item",
+		.kind = .{ .agent = "use_item" },
+		.description = "Uses an item, such as a potion, a scroll or a wand, from a party member's pack by its slot, or " ++
+			"from their quick use slots by quick, through the game's own routine, as the inventory's sun button and " ++
+			"the quick use buttons do. In combat only the acting member can, for 5 action points. An item for " ++
+			"oneself, such as a healing potion, takes effect at once. For an item for another party member the game " ++
+			"asks whom (screen 2), which target answers; without it the result has screen 2 open, where the number " ++
+			"keys 1 to 4 choose and escape cancels. An item aimed at a creature or a space leaves the game asking for " ++
+			"it (screen 3 or 7). In the world, an item aimed at a creature starts combat first. " ++ action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{\"member\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":7}," ++
+			"\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":32,\"description\":\"The item's pack slot.\"}," ++
+			"\"quick\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3,\"description\":\"The item's quick use slot, " ++
+			"in place of slot.\"},\"target\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3,\"description\":" ++
+			"\"The party member an item for someone else is for.\"}},\"required\":[\"member\"]}",
+	},
+	.{
 		.name = "saves",
 		.kind = .{ .agent = "saves" },
 		.description = "Lists the slots that hold a saved game, with each one's name and area. Slot 18 holds the " ++

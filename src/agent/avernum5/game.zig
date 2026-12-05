@@ -224,6 +224,12 @@ pub const Item = struct {
 		return if (slot < 0) null else @intCast(slot);
 	}
 
+	/// The ability that using the item calls, such as healing for a potion, or
+	/// -1 for an item that can't be used (0x4365E0).
+	pub fn ability(self: Item) i16 {
+		return @as(*const volatile i16, @ptrFromInt(item_types + self.itemType() * item_type_size + 0x32)).*;
+	}
+
 	/// The weight of one, in tenths of a pound.
 	pub fn weight(self: Item) i16 {
 		return @as(*const volatile i16, @ptrFromInt(item_types + self.itemType() * item_type_size + 0x2E)).*;
