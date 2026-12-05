@@ -9,23 +9,52 @@ pub const HRESULT = c_long;
 pub const HANDLE = *anyopaque;
 pub const HMODULE = *opaque {};
 pub const HINSTANCE = HMODULE;
+pub const HWND = *opaque {};
+pub const HDC = *opaque {};
+pub const HGDIOBJ = *opaque {};
+pub const HBITMAP = HGDIOBJ;
+pub const HGLOBAL = *anyopaque;
 pub const FARPROC = *const fn () callconv(.winapi) isize;
 pub const ThreadProc = *const fn (?*anyopaque) callconv(.winapi) DWORD;
+pub const WindowEnumProc = *const fn (HWND, isize) callconv(.winapi) BOOL;
 
 pub const INVALID_HANDLE_VALUE: HANDLE = @ptrFromInt(~@as(usize, 0));
 pub const MAX_PATH = 260;
+pub const S_OK: HRESULT = 0;
 pub const E_FAIL: HRESULT = @bitCast(@as(u32, 0x80004005));
 
 pub const DLL_PROCESS_ATTACH = 1;
 pub const WAIT_OBJECT_0 = 0;
+pub const ERROR_FILE_NOT_FOUND = 2;
+pub const ERROR_PIPE_BUSY = 231;
 pub const ERROR_PIPE_CONNECTED = 535;
 pub const PAGE_READWRITE = 0x04;
 pub const PAGE_EXECUTE_READWRITE = 0x40;
+pub const MEM_COMMIT = 0x1000;
+pub const MEM_RESERVE = 0x2000;
+pub const MEM_RELEASE = 0x8000;
 pub const PIPE_ACCESS_DUPLEX = 0x3;
 pub const PIPE_TYPE_BYTE = 0x0;
 pub const PIPE_READMODE_BYTE = 0x0;
 pub const PIPE_WAIT = 0x0;
 pub const PIPE_REJECT_REMOTE_CLIENTS = 0x8;
+pub const GENERIC_READ = 0x80000000;
+pub const GENERIC_WRITE = 0x40000000;
+pub const OPEN_EXISTING = 3;
+pub const STD_INPUT_HANDLE: DWORD = @bitCast(@as(i32, -10));
+pub const STD_OUTPUT_HANDLE: DWORD = @bitCast(@as(i32, -11));
+pub const PROCESS_CREATE_THREAD = 0x0002;
+pub const PROCESS_VM_OPERATION = 0x0008;
+pub const PROCESS_VM_READ = 0x0010;
+pub const PROCESS_VM_WRITE = 0x0020;
+pub const PROCESS_QUERY_INFORMATION = 0x0400;
+pub const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: isize = -4;
+pub const PW_CLIENTONLY = 0x1;
+pub const PW_RENDERFULLCONTENT = 0x2;
+pub const SRCCOPY = 0x00CC0020;
+pub const HALFTONE = 4;
+pub const BI_RGB = 0;
+pub const DIB_RGB_COLORS = 0;
 
 pub const CRITICAL_SECTION = extern struct {
 	debug_info: ?*anyopaque,
@@ -36,7 +65,160 @@ pub const CRITICAL_SECTION = extern struct {
 	spin_count: usize,
 };
 
+pub const POINT = extern struct {
+	x: i32 = 0,
+	y: i32 = 0,
+};
+
+pub const RECT = extern struct {
+	left: i32 = 0,
+	top: i32 = 0,
+	right: i32 = 0,
+	bottom: i32 = 0,
+};
+
+pub const FILETIME = extern struct {
+	low: u32,
+	high: u32,
+};
+
+pub const WIN32_FIND_DATAA = extern struct {
+	file_attributes: DWORD,
+	creation_time: FILETIME,
+	last_access_time: FILETIME,
+	last_write_time: FILETIME,
+	file_size_high: DWORD,
+	file_size_low: DWORD,
+	reserved0: DWORD,
+	reserved1: DWORD,
+	file_name: [MAX_PATH]u8,
+	alternate_file_name: [14]u8,
+};
+
+pub const STARTUPINFOA = extern struct {
+	cb: DWORD = @sizeOf(STARTUPINFOA),
+	reserved: ?[*:0]u8 = null,
+	desktop: ?[*:0]u8 = null,
+	title: ?[*:0]u8 = null,
+	x: DWORD = 0,
+	y: DWORD = 0,
+	x_size: DWORD = 0,
+	y_size: DWORD = 0,
+	x_count_chars: DWORD = 0,
+	y_count_chars: DWORD = 0,
+	fill_attribute: DWORD = 0,
+	flags: DWORD = 0,
+	show_window: u16 = 0,
+	reserved2_size: u16 = 0,
+	reserved2: ?*u8 = null,
+	std_input: ?HANDLE = null,
+	std_output: ?HANDLE = null,
+	std_error: ?HANDLE = null,
+};
+
+pub const PROCESS_INFORMATION = extern struct {
+	process: HANDLE,
+	thread: HANDLE,
+	process_id: DWORD,
+	thread_id: DWORD,
+};
+
+pub const BITMAPINFOHEADER = extern struct {
+	size: DWORD = @sizeOf(BITMAPINFOHEADER),
+	width: i32,
+	height: i32,
+	planes: u16 = 1,
+	bit_count: u16,
+	compression: DWORD = BI_RGB,
+	size_image: DWORD = 0,
+	x_pels_per_meter: i32 = 0,
+	y_pels_per_meter: i32 = 0,
+	clr_used: DWORD = 0,
+	clr_important: DWORD = 0,
+};
+
+pub const BITMAPINFO = extern struct {
+	header: BITMAPINFOHEADER,
+	colors: [1]u32 = .{0},
+};
+
+/// The part of IStream that the server uses: Release is method 2 and Stat method 12.
+pub const IStream = extern struct {
+	vtable: *const [14]*const anyopaque,
+};
+
+pub const STATSTG = extern struct {
+	name: ?[*:0]u16,
+	type: DWORD,
+	size: u64,
+	modification_time: FILETIME,
+	creation_time: FILETIME,
+	access_time: FILETIME,
+	mode: DWORD,
+	locks_supported: DWORD,
+	clsid: GUID,
+	state_bits: DWORD,
+	reserved: DWORD,
+};
+
+pub const STATFLAG_NONAME = 1;
+
+pub const GUID = extern struct {
+	data1: u32,
+	data2: u16,
+	data3: u16,
+	data4: [8]u8,
+};
+
 pub extern "kernel32" fn CloseHandle(handle: HANDLE) callconv(.winapi) BOOL;
+pub extern "kernel32" fn CopyFileA(existing: [*:0]const u8, new: [*:0]const u8, fail_if_exists: BOOL) callconv(.winapi) BOOL;
+pub extern "kernel32" fn CreateDirectoryA(path: [*:0]const u8, attributes: ?*anyopaque) callconv(.winapi) BOOL;
+pub extern "kernel32" fn CreateFileA(name: [*:0]const u8, access: DWORD, share_mode: DWORD, attributes: ?*anyopaque, disposition: DWORD, flags: DWORD, template: ?HANDLE) callconv(.winapi) HANDLE;
+pub extern "kernel32" fn CreateProcessA(application: ?[*:0]const u8, command_line: ?[*:0]u8, process_attributes: ?*anyopaque, thread_attributes: ?*anyopaque, inherit_handles: BOOL, flags: DWORD, environment: ?*anyopaque, directory: ?[*:0]const u8, startup: *STARTUPINFOA, information: *PROCESS_INFORMATION) callconv(.winapi) BOOL;
+pub extern "kernel32" fn CreateRemoteThread(process: HANDLE, attributes: ?*anyopaque, stack_size: usize, start: *const anyopaque, parameter: ?*anyopaque, flags: DWORD, thread_id: ?*DWORD) callconv(.winapi) ?HANDLE;
+pub extern "kernel32" fn DeleteFileA(name: [*:0]const u8) callconv(.winapi) BOOL;
+pub extern "kernel32" fn FindClose(search: HANDLE) callconv(.winapi) BOOL;
+pub extern "kernel32" fn FindFirstFileA(pattern: [*:0]const u8, found: *WIN32_FIND_DATAA) callconv(.winapi) HANDLE;
+pub extern "kernel32" fn FindNextFileA(search: HANDLE, found: *WIN32_FIND_DATAA) callconv(.winapi) BOOL;
+pub extern "kernel32" fn GetEnvironmentVariableA(name: [*:0]const u8, buffer: [*]u8, size: DWORD) callconv(.winapi) DWORD;
+pub extern "kernel32" fn GetExitCodeThread(thread: HANDLE, code: *DWORD) callconv(.winapi) BOOL;
+pub extern "kernel32" fn GetModuleFileNameA(module: ?HMODULE, name: [*]u8, size: DWORD) callconv(.winapi) DWORD;
+pub extern "kernel32" fn GetStdHandle(which: DWORD) callconv(.winapi) ?HANDLE;
+pub extern "kernel32" fn GlobalLock(memory: HGLOBAL) callconv(.winapi) ?[*]u8;
+pub extern "kernel32" fn GlobalUnlock(memory: HGLOBAL) callconv(.winapi) BOOL;
+pub extern "kernel32" fn OpenProcess(access: DWORD, inherit: BOOL, process_id: DWORD) callconv(.winapi) ?HANDLE;
+pub extern "kernel32" fn Sleep(milliseconds: DWORD) callconv(.winapi) void;
+pub extern "kernel32" fn VirtualAllocEx(process: HANDLE, address: ?*anyopaque, size: usize, allocation: DWORD, protection: DWORD) callconv(.winapi) ?*anyopaque;
+pub extern "kernel32" fn VirtualFreeEx(process: HANDLE, address: *anyopaque, size: usize, free_type: DWORD) callconv(.winapi) BOOL;
+pub extern "kernel32" fn WaitNamedPipeA(name: [*:0]const u8, timeout: DWORD) callconv(.winapi) BOOL;
+pub extern "kernel32" fn WriteProcessMemory(process: HANDLE, address: *anyopaque, buffer: *const anyopaque, size: usize, written: ?*usize) callconv(.winapi) BOOL;
+
+pub extern "user32" fn ClientToScreen(window: HWND, point: *POINT) callconv(.winapi) BOOL;
+pub extern "user32" fn EnumThreadWindows(thread_id: DWORD, callback: WindowEnumProc, parameter: isize) callconv(.winapi) BOOL;
+pub extern "user32" fn FindWindowA(class_name: ?[*:0]const u8, title: ?[*:0]const u8) callconv(.winapi) ?HWND;
+pub extern "user32" fn GetClassNameA(window: HWND, name: [*]u8, size: c_int) callconv(.winapi) c_int;
+pub extern "user32" fn GetClientRect(window: HWND, rect: *RECT) callconv(.winapi) BOOL;
+pub extern "user32" fn GetDC(window: ?HWND) callconv(.winapi) ?HDC;
+pub extern "user32" fn GetWindowRect(window: HWND, rect: *RECT) callconv(.winapi) BOOL;
+pub extern "user32" fn GetWindowThreadProcessId(window: HWND, process_id: ?*DWORD) callconv(.winapi) DWORD;
+pub extern "user32" fn IsWindowVisible(window: HWND) callconv(.winapi) BOOL;
+pub extern "user32" fn PrintWindow(window: HWND, dc: HDC, flags: UINT) callconv(.winapi) BOOL;
+pub extern "user32" fn ReleaseDC(window: ?HWND, dc: HDC) callconv(.winapi) c_int;
+pub extern "user32" fn SetProcessDpiAwarenessContext(context: isize) callconv(.winapi) BOOL;
+
+pub extern "gdi32" fn BitBlt(dc: HDC, x: c_int, y: c_int, width: c_int, height: c_int, source: HDC, source_x: c_int, source_y: c_int, operation: DWORD) callconv(.winapi) BOOL;
+pub extern "gdi32" fn CreateCompatibleBitmap(dc: HDC, width: c_int, height: c_int) callconv(.winapi) ?HBITMAP;
+pub extern "gdi32" fn CreateCompatibleDC(dc: ?HDC) callconv(.winapi) ?HDC;
+pub extern "gdi32" fn CreateDIBSection(dc: ?HDC, info: *const BITMAPINFO, usage: UINT, bits: *?*anyopaque, section: ?HANDLE, offset: DWORD) callconv(.winapi) ?HBITMAP;
+pub extern "gdi32" fn DeleteDC(dc: HDC) callconv(.winapi) BOOL;
+pub extern "gdi32" fn DeleteObject(object: HGDIOBJ) callconv(.winapi) BOOL;
+pub extern "gdi32" fn SelectObject(dc: HDC, object: HGDIOBJ) callconv(.winapi) ?HGDIOBJ;
+pub extern "gdi32" fn SetBrushOrgEx(dc: HDC, x: c_int, y: c_int, previous: ?*POINT) callconv(.winapi) BOOL;
+pub extern "gdi32" fn SetStretchBltMode(dc: HDC, mode: c_int) callconv(.winapi) c_int;
+pub extern "gdi32" fn StretchBlt(dc: HDC, x: c_int, y: c_int, width: c_int, height: c_int, source: HDC, source_x: c_int, source_y: c_int, source_width: c_int, source_height: c_int, operation: DWORD) callconv(.winapi) BOOL;
+
+pub extern "ole32" fn CreateStreamOnHGlobal(memory: ?HGLOBAL, delete_on_release: BOOL, stream: *?*IStream) callconv(.winapi) HRESULT;
+pub extern "ole32" fn GetHGlobalFromStream(stream: *IStream, memory: *HGLOBAL) callconv(.winapi) HRESULT;
 pub extern "kernel32" fn ConnectNamedPipe(pipe: HANDLE, overlapped: ?*anyopaque) callconv(.winapi) BOOL;
 pub extern "kernel32" fn CreateEventA(attributes: ?*anyopaque, manual_reset: BOOL, initial_state: BOOL, name: ?[*:0]const u8) callconv(.winapi) ?HANDLE;
 pub extern "kernel32" fn CreateNamedPipeA(name: [*:0]const u8, open_mode: DWORD, pipe_mode: DWORD, max_instances: DWORD, out_buffer_size: DWORD, in_buffer_size: DWORD, default_timeout: DWORD, attributes: ?*anyopaque) callconv(.winapi) HANDLE;

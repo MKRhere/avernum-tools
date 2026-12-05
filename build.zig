@@ -9,9 +9,9 @@
 //! The game is a 32-bit program, so everything is built for x86. The MCP server
 //! is 32-bit as well, so that it can pass the 32-bit LoadLibraryA to the game.
 //!
-//! The shared code in src/common, the agent's core and ddraw.dll's entry are
-//! Zig; the games' backends and the server are C, and use the shared code
-//! through the C headers in src/common and src/agent.
+//! Everything is Zig except Avernum 3's backend in the agent and its window
+//! code in ddraw.dll, which are C and reach the Zig code through the headers in
+//! src/common and src/agent.
 const std = @import("std");
 
 const c_flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Wno-unused-parameter" };
@@ -62,29 +62,14 @@ pub fn build(b: *std.Build) void {
 	agent.root_module.linkSystemLibrary("gdi32", .{});
 	install(b, agent);
 
-	// The server is C for now, and links the JSON functions that json.h declares as a library.
-	const json_library = b.addLibrary(.{
-		.name = "json",
-		.linkage = .static,
-		.root_module = module(b, target, optimize, b.path("src/mcp/json_exports.zig")),
-	});
-	json_library.root_module.addImport("common", common);
+	const server_options = b.addOptions();
+	server_options.addOption([]const u8, "version", version);
 	const server = b.addExecutable(.{
 		.name = "avernum3-mcp",
-		.root_module = b.createModule(.{
-			.target = target,
-			.optimize = optimize,
-			.link_libc = true,
-			.strip = optimize != .debug,
-		}),
+		.root_module = module(b, target, optimize, b.path("src/mcp/main.zig")),
 	});
-	server.root_module.linkLibrary(json_library);
-	server.root_module.addIncludePath(b.path("src/common"));
-	server.root_module.addCMacro("SERVER_VERSION", b.fmt("\"{s}\"", .{version}));
-	server.root_module.addCSourceFiles(.{
-		.files = &.{ "src/mcp/main.c", "src/mcp/tools.c", "src/mcp/game.c", "src/mcp/screenshot.c" },
-		.flags = c_flags,
-	});
+	server.root_module.addImport("common", common);
+	server.root_module.addOptions("build_options", server_options);
 	server.root_module.linkSystemLibrary("user32", .{});
 	server.root_module.linkSystemLibrary("gdi32", .{});
 	server.root_module.linkSystemLibrary("ole32", .{});

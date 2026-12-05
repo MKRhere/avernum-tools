@@ -1,0 +1,419 @@
+//! Avernum 3 (Spiderweb Software, 2002), as GOG sells it for Windows.
+
+const game = @import("game.zig");
+const Tool = game.Tool;
+
+pub const description = game.Game{
+	.title = "Avernum 3",
+	.server_name = "avernum3",
+	.instructions = "Plays Avernum 3 (Spiderweb Software, 2002) through an agent inside the running game. " ++
+		"Call state to see the party and the map, move to walk, and press for the game's keyboard commands. " ++
+		"Every action returns once the game is ready for input again, with the new message log lines.",
+	.window_class = "Avernum 3",
+	.dialog_class = "Avernum 3 Dialogs",
+	.default_executable = "C:\\GOG Games\\Avernum 3\\Avernum 3.exe",
+	.executable_variable = "AVERNUM3_EXE",
+	.tools = &tools,
+};
+
+const no_arguments = "{\"type\":\"object\",\"properties\":{}}";
+
+const pc_property = "\"pc\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3,\"description\":\"Party member number from the state.\"}";
+
+const slot_property = "\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":31," ++
+	"\"description\":\"Item slot from the state: 0 to 12 equipped, 13 to 31 in the pack. Pack slots shift after every change.\"}";
+
+const item_arguments = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "," ++ slot_property ++ "},\"required\":[\"pc\",\"slot\"]}";
+
+/// What counts as an enemy in enemies lists, by the monsters' own rule for what they go for.
+const enemies_meaning = "each hostile creature the party can see, or that can go for the party (within 7 tiles of a " ++
+	"party member on a clear line, light or not, invisible ones included)";
+
+/// When a walk in town stops for enemies.
+const enemy_stop = "an enemy is on screen (within the view's reach) or can go for the party, other than one in a " ++
+	"forcecage";
+
+/// Appended to the descriptions of the combat actions.
+const combat_turns = " The last action in a party member's turn succeeds even without enough action points for it. " ++
+	"In combat, enemies in the result lists " ++ enemies_meaning ++ " with its distance from the acting party member " ++
+	"and walk_distance, the steps to a tile next to it (left out when there is no way there). in_forcecage " ++
+	"marks one that can't be attacked or fired at, and can't attack either; in_dark one the game doesn't draw or " ++
+	"offer as a target until there is light; invisible one the game never draws or offers as a target, though " ++
+	"it attacks.";
+
+const ignore_enemies_property = "\"ignore_enemies\":{\"type\":\"boolean\",\"description\":\"Walk on in town while " ++
+	"enemies threaten the party. Default false: in town mode, the walk stops before any step while " ++ enemy_stop ++ ".\"}";
+
+/// The steps that move and goto don't take without accept_damaging_terrain.
+const harmful_step = "onto ground that hurts (x on the map, such as lava, an icy or zap floor, or swamp), into a spell " ++
+	"field that hurts (f on the map) or, outside combat, off a ledge into a fall";
+
+const harmful_step_safe = "In town the party walks in a line, each member stepping onto the tile of the one ahead, " ++
+	"so the steps of the members behind the leader count too. Hovering feet on any party member makes such ground " ++
+	"safe, safe travel makes swamp safe, and featherfall makes a fall safe; those steps aren't stopped.";
+
+const accept_damaging_terrain_property = "\"accept_damaging_terrain\":{\"type\":\"boolean\",\"description\":\"Step " ++
+	harmful_step ++ " anyway. Only with a strong reason, such as there being no other way on. Refused when the walk " ++
+	"has no such step.\"}";
+
+const count_property = "\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100," ++
+	"\"description\":\"How many of a stack to move; the rest stay in the slot. Default: the whole slot.\"}";
+
+const tools = [_]Tool{
+	.{
+		.name = "state",
+		.op = "state",
+		.description = "Returns the game state as JSON: mode (outdoors, town, combat), screen, area, date, gold, reputation, " ++
+			"the number of current quests (the quests tool lists them), the party " ++
+			"(HP, SP, conditions, equipped items and pack; weight and weight_max in pounds, with overloaded when " ++
+			"over the limit, and each item's weight), the creatures the game's view shows with their attitude, " ++
+			"items on the ground in view, the open dialog, conversation, shop or targets, and the latest log lines. " ++
+			"The view reaches 8 tiles from the party, or 9 in town and 10 outdoors with the game's larger view. " ++
+			"Every enemy that can go for the party is listed too, even beyond the view; one standing in the dark, " ++
+			"which the game doesn't draw, has in_dark, and an invisible one, which the game never draws or offers as " ++
+			"a target though it attacks, has invisible. The map tool draws the map. Positions are [x, y]: x grows to " ++
+			"the east and y to the south, so north is y - 1; outdoors they are world coordinates.",
+		.schema = "{\"type\":\"object\",\"properties\":{" ++
+			"\"skills\":{\"type\":\"boolean\",\"description\":\"Also list each party member's skills and spells.\"}," ++
+			"\"log_lines\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":69,\"description\":\"Default 12.\"}}}",
+	},
+	.{
+		.name = "map",
+		.op = "map",
+		.description = "Draws the map around the party as text, with north at the top, and lists the features in view. " ++
+			"Positions are [x, y] as in the state; position is the party's. The rows run north to south and are " ++
+			"labelled with y; the ruler lines above give the digits of x for each tile column. Each tile is one " ++
+			"character, and the character between two tiles says what separates them. The map stops at the edges " ++
+			"of the town or of the loaded outdoor area, and creatures show only while the party can see them.\n" ++
+			"Tiles: 0 to 3 party members; @ the party outdoors; E hostile creature; A allied creature; N other " ++
+			"creature; G wandering group; T town or dungeon entrance; b boat and h horses (walk onto them to use " ++
+			"them); ! switch or lever; C container (look at it to search); S sign (look at it to read); ^ slope or " ++
+			"stairs; v trapdoor (walking onto it opens it); X edge of the town or dungeon (walking onto it leaves); " ++
+			"? scripted event, which may already have happened; B magic barrier; w web; c crate and o barrel (both " ++
+			"pushable); m mirror; f spell field; x damaging ground; * items on the ground; ~ water; # impassable " ++
+			"(wall, rock, boulder, darkness or pit); r road; . open ground; , unexplored.\n" ++
+			"Between tiles: | and - a wall or fence; D closed door (walk through it to open it); L locked door; d " ++
+			"open door; : and = a ledge, whose higher side can't be reached from the lower, while walking off the " ++
+			"higher side asks whether to jump; + where walls meet. A door's entry in features gives the tile it " ++
+			"belongs to and its side.\n" ++
+			"features names the doors, signs, containers, boats, horses, town entrances and scripted events in view.\n" ++
+			"In a town or dungeon, explored says how much of it the party has seen: walkable_tiles counts the tiles " ++
+			"of the town proper (inside the X edge) that aren't impassable, and seen how many of those the party has " ++
+			"seen. Solid rock and darkness aren't counted; well below 100 percent, much of the town is still " ++
+			"unexplored.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"radius\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":20," ++
+			"\"description\":\"How many tiles around the party. Default: as far as the game's view reaches, 8, or 9 in " ++
+			"town and 10 outdoors with the larger view.\"}}}",
+	},
+	.{
+		.name = "quests",
+		.op = "quests",
+		.description = "Lists the party's current quests, as the character info screen shows them under Current Quests.",
+		.schema = no_arguments,
+	},
+	.{
+		.name = "spells",
+		.op = "spells",
+		.description = "Lists every mage and priest spell as the character info screen shows them for a party member: the " ++
+			"level the member knows it at (0 if not known, otherwise 1 to 3), the Mage Spells or Priest Spells skill needed to " ++
+			"cast it, when it can be cast, and its description.",
+		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "},\"required\":[\"pc\"]}",
+	},
+	.{
+		.name = "move",
+		.op = "move",
+		.description = "Moves the party one or more steps in a compass direction: n (y - 1), s (y + 1), e (x + 1), w (x - 1), " ++
+			"or a diagonal. Each step waits until the game has finished with it. Stops early when the party is " ++
+			"blocked, when the mode changes (for example when combat starts) or when a dialog opens. In town mode " ++
+			"it doesn't take a step while " ++ enemy_stop ++ " (stopped: enemies near), unless ignore_enemies is true. " ++
+			"Unless accept_damaging_terrain is true, it doesn't step " ++ harmful_step ++ ": such a first step is refused with " ++
+			"the reason, and a walk under way stops before one (stopped: damaging terrain ahead). " ++ harmful_step_safe ++ " " ++
+			"Returns the number of steps taken, why it stopped, the enemies (" ++ enemies_meaning ++ ", or outdoors the " ++
+			"wandering groups the view shows; left out when there are none), in town explored as the map tool gives it, the new position and the new message log " ++
+			"lines.",
+		.schema = "{\"type\":\"object\",\"properties\":{" ++
+			"\"direction\":{\"type\":\"string\",\"enum\":[\"n\",\"ne\",\"e\",\"se\",\"s\",\"sw\",\"w\",\"nw\"]}," ++
+			"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":64,\"description\":\"Default 1.\"}," ++ ignore_enemies_property ++ "," ++
+			accept_damaging_terrain_property ++ "}," ++
+			"\"required\":[\"direction\"]}",
+	},
+	.{
+		.name = "goto",
+		.op = "goto",
+		.description = "Walks the party to a position in the current town, or in the loaded outdoor area, by the shortest route " ++
+			"over tiles it has explored, opening closed doors on the way. It keeps off damaging ground, spell fields, " ++
+			"objects, trapdoors, creatures, the town's edge (X on the map, which leaves the town) and, outdoors, town " ++
+			"entrances and wandering groups, unless the position is one of them; it never jumps off a ledge. A position " ++
+			"on ground that hurts or in a spell field that hurts needs accept_damaging_terrain, and so do members walking " ++
+			"behind the leader on such ground: without it, the walk stops before that step (stopped: damaging terrain " ++
+			"ahead), or is refused with the reason when it is the first. " ++ harmful_step_safe ++ " It crosses a scripted-event tile (? on the map) only when the way around is about 30 steps " ++
+			"longer or there is none. It stops when it arrives, when the mode changes (combat, a town " ++
+			"entered), when a dialog or screen opens, in town when " ++ enemy_stop ++ " (before the first step too, " ++
+			"unless ignore_enemies is true), when a message appears, or when the way is blocked; stopped says which, and " ++
+			"steps_left how far the position still is. enemies lists " ++ enemies_meaning ++ ", or outdoors the " ++
+			"wandering groups the view shows, and is left out when there are none; in town, explored is as the map tool gives it. Not in combat or in a boat.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"}," ++
+			"\"minItems\":2,\"maxItems\":2,\"description\":\"[x, y] as the state gives positions.\"}," ++
+			"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":250,\"description\":\"The most steps to take. Default 100.\"}," ++
+			ignore_enemies_property ++ "," ++ accept_damaging_terrain_property ++ "}," ++
+			"\"required\":[\"position\"]}",
+	},
+	.{
+		.name = "press",
+		.op = "keys",
+		.description = "Presses keys in the game one at a time, waiting after each until the game is ready for input again, " ++
+			"so no key is dropped. Keys go to the open game dialog if there is one. Key names: one character " ++
+			"(\"g\", \"1\", \"?\"), left, right, up, down, escape, enter, space, tab, backspace, numpad0 to " ++
+			"numpad9, f1 to f12, each with optional ctrl+ or shift+ prefixes (ctrl+s saves the game). In an " ++
+			"outdoor combat with items on the ground, e is refused unless skip_outdoor_loot is true, because ending " ++
+			"the combat loses those items; pick them up with get_items first. skip_outdoor_loot is refused when no " ++
+			"items would be left behind. In combat, d (defend) ends the acting party member's turn, so it is refused " ++
+			"while that member has action points left and an enemy is adjacent, or a missile is ready and an enemy is " ++
+			"in missile range, unless skip_attack_and_defend is true; that flag is refused otherwise." ++ combat_turns,
+		.schema = "{\"type\":\"object\",\"properties\":{\"keys\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}," ++
+			"\"minItems\":1,\"maxItems\":64},\"skip_outdoor_loot\":{\"type\":\"boolean\",\"description\":\"End an " ++
+			"outdoor combat with e even though items lie on the ground, which are then lost. Only accepted when " ++
+			"that is the case.\"},\"skip_attack_and_defend\":{\"type\":\"boolean\",\"description\":\"Defend with d " ++
+			"even though the acting party member could still attack. Only accepted when that is the case.\"}}," ++
+			"\"required\":[\"keys\"]}",
+	},
+	.{
+		.name = "choose",
+		.op = "choose",
+		.description = "Answers the open dialog (a button by its number or part of its label) or the conversation (an option " ++
+			"by its number or part of its text). For a dialog with a text box (text_field in the state), text fills " ++
+			"the box and confirms it. The result shows what the game shows next.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"option\":{\"type\":\"integer\",\"minimum\":1}," ++
+			"\"label\":{\"type\":\"string\"},\"text\":{\"type\":\"string\",\"description\":\"What to type into " ++
+			"the dialog's text box.\"}}}",
+	},
+	.{
+		.name = "look",
+		.op = "look",
+		.description = "Looks at a creature or a tile, as the game's Look command. Next to a container this searches it; " ++
+			"next to a sign it reads it; next to an open door it closes it. The description goes to the log.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\",\"description\":\"Creature id " ++
+			"from the state.\"},\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},\"minItems\":2," ++
+			"\"maxItems\":2}}}",
+	},
+	.{
+		.name = "talk",
+		.op = "talk",
+		.description = "Starts a conversation with a creature in town. The result has the conversation: what is said and the " ++
+			"numbered options for choose. Escape (press) ends it.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\"}},\"required\":[\"creature\"]}",
+	},
+	.{
+		.name = "attack",
+		.op = "attack",
+		.description = "Attacks a creature next to the attacker with the equipped melee weapon, the way the game does: by " ++
+			"moving into it. In combat the attacker is the party member whose turn it is; in town it is the " ++
+			"leader. Returns the log with the hits and, in combat, whose turn it is now (the monsters may have " ++
+			"acted in between). Refuses creatures that aren't hostile unless force is true." ++ combat_turns,
+		.schema = "{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\",\"description\":\"Creature id " ++
+			"from the state.\"},\"force\":{\"type\":\"boolean\"}},\"required\":[\"creature\"]}",
+	},
+	.{
+		.name = "fire",
+		.op = "fire",
+		.description = "In combat, the acting party member shoots or throws the equipped missile weapon at a creature. Missiles " ++
+			"reach creatures up to distance 8, with a clear line of fire." ++ combat_turns,
+		.schema = "{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\"}},\"required\":[\"creature\"]}",
+	},
+	.{
+		.name = "cast",
+		.op = "cast",
+		.description = "Casts a spell. Outside combat the caster becomes the active party member; in combat the acting party " ++
+			"member casts. Give targets for spells on creatures, or target_pc for spells on a party member. With " ++
+			"skills true, the state lists each party member's spells." ++ combat_turns,
+		.schema = "{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\",\"enum\":[\"mage\",\"priest\"]}," ++
+			"\"spell\":{\"type\":\"string\",\"description\":\"Spell name, such as Bolt of Fire or Healing.\"}," ++
+			"\"caster\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3},\"targets\":{\"type\":\"array\"," ++
+			"\"items\":{\"type\":\"integer\"},\"description\":\"Creature ids.\"},\"target_pc\":{\"type\":\"integer\"," ++
+			"\"minimum\":0,\"maximum\":3}},\"required\":[\"kind\",\"spell\"]}",
+	},
+	.{
+		.name = "get_items",
+		.op = "get_items",
+		.description = "Picks up items within reach, like the game's Get command, into the active party member's pack. " ++
+			"Without names it takes everything that is yours to take; items marked not_yours are left unless " ++
+			"steal is true (taking them in sight of their owner turns the town hostile).",
+		.schema = "{\"type\":\"object\",\"properties\":{\"names\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}," ++
+			"\"description\":\"Parts of item names to take.\"},\"steal\":{\"type\":\"boolean\"}}}",
+	},
+	.{
+		.name = "click",
+		.op = "click",
+		.description = "Clicks a point in the game. x and y are in the game's own coordinates: 0 to 799 and 0 to 599 in the " ++
+			"main window, or the dialog's client area when window is \"dialog\". Use the other tools where they " ++
+			"cover what you need.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\",\"minimum\":0}," ++
+			"\"y\":{\"type\":\"integer\",\"minimum\":0},\"window\":{\"type\":\"string\",\"enum\":[\"main\",\"dialog\"]}," ++
+			"\"button\":{\"type\":\"string\",\"enum\":[\"left\",\"right\"]}},\"required\":[\"x\",\"y\"]}",
+	},
+	.{
+		.name = "scroll",
+		.op = "scroll",
+		.description = "Scrolls a list as the mouse wheel does: the message log, the inventory, a shop, or a list on the " ++
+			"Character Info screen. Clicking a scrollbar doesn't scroll. x and y are a point on the list's rows or on " ++
+			"its scrollbar, in the coordinates click takes. The result's scroll has the list's new position (0 at the " ++
+			"top) and its maximum.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\",\"minimum\":0}," ++
+			"\"y\":{\"type\":\"integer\",\"minimum\":0},\"lines\":{\"type\":\"integer\",\"minimum\":-100," ++
+			"\"maximum\":100,\"description\":\"Rows to move; positive scrolls down.\"}},\"required\":[\"x\",\"y\",\"lines\"]}",
+	},
+	.{
+		.name = "wait",
+		.op = "wait",
+		.description = "Waits until the game is ready for input, then returns the mode, the position and the message log " ++
+			"lines written since the call started.",
+		.schema = no_arguments,
+	},
+	.{
+		.name = "equip",
+		.op = "equip",
+		.description = "Equips an item from a party member's pack. An item already in that body position goes back to the pack. " ++
+			"In town and combat this takes a turn, as in the game.",
+		.schema = item_arguments,
+	},
+	.{
+		.name = "unequip",
+		.op = "unequip",
+		.description = "Takes off an equipped item and puts it in the pack.",
+		.schema = item_arguments,
+	},
+	.{
+		.name = "give",
+		.op = "give",
+		.description = "Gives an item to another party member, or part of a stack. In combat the two must stand next to each " ++
+			"other, and it costs an action point. For a stack, the result's note says how many moved.",
+		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "," ++ slot_property ++ ",\"to\":{\"type\":\"integer\"," ++
+			"\"minimum\":0,\"maximum\":3,\"description\":\"The party member who receives the item.\"}," ++ count_property ++ "}," ++
+			"\"required\":[\"pc\",\"slot\",\"to\"]}",
+	},
+	.{
+		.name = "drop",
+		.op = "drop",
+		.description = "Drops an item, or part of a stack, on the party member's tile, in town or combat. Refused outdoors, " ++
+			"where the game destroys dropped items. For a stack, the result's note says how many moved.",
+		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "," ++ slot_property ++ "," ++ count_property ++ "}," ++
+			"\"required\":[\"pc\",\"slot\"]}",
+	},
+	.{
+		.name = "use_item",
+		.op = "use",
+		.description = "Uses an item from the pack, like its use button: potions, food, candles, scrolls and wands. A scroll or " ++
+			"wand that needs a target leaves the game waiting for one; answer with press (party member numbers, " ++
+			"target letters, space or escape).",
+		.schema = item_arguments,
+	},
+	.{
+		.name = "select",
+		.op = "select",
+		.description = "Makes a party member the active one: the first to try spells and getting items, and the shopper.",
+		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "},\"required\":[\"pc\"]}",
+	},
+	.{
+		.name = "switch_places",
+		.op = "switch_places",
+		.description = "Swaps two party members' places in the marching order. Not in combat.",
+		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ ",\"with\":{\"type\":\"integer\",\"minimum\":0," ++
+			"\"maximum\":3}},\"required\":[\"pc\",\"with\"]}",
+	},
+	.{
+		.name = "train",
+		.op = "train",
+		.description = "Buys levels of a skill with skill points and gold. Only works in a training hall.",
+		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ ",\"skill\":{\"type\":\"string\"," ++
+			"\"description\":\"Skill name, such as Melee Weapons or Mage Spells.\"},\"levels\":{\"type\":\"integer\"," ++
+			"\"minimum\":1,\"maximum\":20,\"description\":\"Default 1.\"}},\"required\":[\"pc\",\"skill\"]}",
+	},
+	.{
+		.name = "buy",
+		.op = "buy",
+		.description = "Buys an entry from the open shop (items, spells, recipes, training or healing). The state lists the " ++
+			"entries with their prices when a shop is open; a spell entry also has the level the shopper knows the " ++
+			"spell at. After buying a spell, the result says which level the shopper learned, or that the shop " ++
+			"didn't sell it.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"entry\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":29}," ++
+			"\"pc\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3,\"description\":\"Who buys. Default: the " ++
+			"active party member. Changing the shopper can change the entries.\"}},\"required\":[\"entry\"]}",
+	},
+	.{
+		.name = "sell",
+		.op = "sell",
+		.description = "Sells an identified, uncursed item from a pack to the open shop, if the shop buys items. The state " ++
+			"gives each pack item's sell_price while such a shop is open; the price is for the whole stack. The " ++
+			"result has the seller's pack after the sale, because the items after the sold one move up a slot.",
+		.schema = item_arguments,
+	},
+	.{
+		.name = "identify",
+		.op = "identify",
+		.description = "Pays the fee to identify an item, after choosing the identification service in a conversation. " ++
+			"Works on the active party member's pack.",
+		.schema = item_arguments,
+	},
+	.{
+		.name = "leave_shop",
+		.op = "leave_shop",
+		.description = "Leaves the open shop, like its Done button.",
+		.schema = no_arguments,
+	},
+	.{
+		.name = "save",
+		.op = "save",
+		.description = "Saves the game. Without a path it overwrites the file the game last loaded or saved, like Ctrl+S; " ++
+			"with a path it saves to that file instead, like Save As, and later saves go there. Returns the file.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"," ++
+			"\"description\":\"Absolute path of a .sav file to save to.\"}}}",
+	},
+	.{
+		.name = "load",
+		.op = "load",
+		.description = "Loads a saved game from a file. If the game asks to confirm first, the result has dialog_open true; " ++
+			"answer the dialog with press.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"," ++
+			"\"description\":\"Absolute path of a .sav file.\"}},\"required\":[\"path\"]}",
+	},
+	.{
+		.name = "screenshot",
+		.op = null,
+		.description = "Returns a picture of the game window and its open dialogs. The game doesn't need to be in front. " ++
+			"The state tool is the reliable source for positions and walls; use the picture for context.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"max_width\":{\"type\":\"integer\",\"minimum\":200," ++
+			"\"maximum\":3000,\"description\":\"Scales the picture down to this width. Default 800.\"}}}",
+	},
+	.{
+		.name = "automap",
+		.op = null,
+		.description = "Returns the game's AutoMap as a picture, drawn by the game itself without showing it on screen: the " ++
+			"explored part of the town, or of the outdoors around the party, 4 pixels per tile before scaling. " ++
+			"The text part gives the party's position and the area, and in a town or dungeon explored, as the map " ++
+			"tool gives it.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"scale\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":4," ++
+			"\"description\":\"Pixels per AutoMap pixel. Default 2.\"}}}",
+	},
+	.{
+		.name = "terrain",
+		.op = null,
+		.description = "Returns the terrain area, the part of the screen that shows the party and what is around it, as the " ++
+			"game last drew it: 496 by 376 game pixels before scaling, without the rest of the window. Use it to " ++
+			"look closer than a screenshot shows. The text part gives the party's position and the area.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"scale\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":4," ++
+			"\"description\":\"Pixels per game pixel. Default 2.\"}}}",
+	},
+	.{
+		.name = "launch",
+		.op = null,
+		.description = "Starts Avernum 3 if it isn't running.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"executable\":{\"type\":\"string\"," ++
+			"\"description\":\"Path of Avernum 3.exe. Default: " ++ "C:\\\\GOG Games\\\\Avernum 3\\\\Avernum 3.exe" ++ ".\"}}}",
+	},
+	.{
+		.name = "reload_agent",
+		.op = null,
+		.description = "Unloads the agent from the running game and loads the current build of it. For development.",
+		.schema = no_arguments,
+	},
+};

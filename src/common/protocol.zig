@@ -3,8 +3,6 @@
 //! The server writes one request per line and the agent answers each with one
 //! line. Both are JSON objects. A request has an "op" member and the op's
 //! arguments; a response has either the result members or "error".
-//!
-//! protocol.h holds the same values for the server, until it is ported.
 
 const std = @import("std");
 

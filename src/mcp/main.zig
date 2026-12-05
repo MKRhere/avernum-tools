@@ -1,0 +1,165 @@
+//! avernum3-mcp.exe: an MCP server over stdio for playing Avernum 3.
+//!
+//! Messages are JSON-RPC 2.0, one per line on stdin and stdout.
+
+const std = @import("std");
+const common = @import("common");
+const build_options = @import("build_options");
+const json = common.json;
+const windows = common.windows;
+const avernum3 = @import("avernum3.zig");
+const tools = @import("tools.zig");
+const Game = @import("game.zig").Game;
+
+/// A panic stops the server without the default handler's stack traces, which add over 300 KB.
+pub const panic = std.debug.no_panic;
+
+const max_tokens = 4096;
+const protocol_versions = [_][]const u8{ "2025-06-18", "2025-03-26", "2024-11-05" };
+
+var output: windows.HANDLE = undefined;
+var tokens: [max_tokens]json.Token = undefined;
+
+fn send(message: *const json.Buffer) void {
+	var written: windows.DWORD = 0;
+	const text = message.items();
+
+	_ = windows.WriteFile(output, text.ptr, @intCast(text.len), &written, null);
+	_ = windows.WriteFile(output, "\n", 1, &written, null);
+}
+
+/// Starts a response: {"jsonrpc":"2.0","id":<id>,
+fn beginResponse(out: *json.Writer, request: *const json.Json, id: c_int) void {
+	out.objectBegin();
+	out.key("jsonrpc");
+	out.string("2.0");
+	out.key("id");
+	if (id >= 0) {
+		// The id is echoed as it was sent: a number, or a string with its quotes.
+		const token = request.tokens[@intCast(id)];
+		const quoted: c_int = @intFromBool(token.type == .string);
+
+		out.raw(request.text[@intCast(token.start - quoted)..@intCast(token.end + quoted)]);
+	} else {
+		out.@"null"();
+	}
+}
+
+fn sendError(request: *const json.Json, id: c_int, code: i64, message: []const u8) void {
+	var buffer: json.Buffer = .{};
+	defer buffer.free();
+	var out = json.Writer.init(&buffer);
+
+	beginResponse(&out, request, id);
+	out.key("error");
+	out.objectBegin();
+	out.key("code");
+	out.int(code);
+	out.key("message");
+	out.string(message);
+	out.objectEnd();
+	out.objectEnd();
+	send(&buffer);
+}
+
+fn initialize(game: *const Game, request: *const json.Json, params: c_int, out: *json.Writer) void {
+	const requested = request.get(params, "protocolVersion");
+	var version = protocol_versions[0];
+
+	for (protocol_versions) |supported| {
+		if (request.equals(requested, supported))
+			version = supported;
+	}
+	out.key("protocolVersion");
+	out.string(version);
+	out.key("capabilities");
+	out.raw("{\"tools\":{\"listChanged\":false}}");
+	out.key("serverInfo");
+	out.objectBegin();
+	out.key("name");
+	out.string(game.server_name);
+	out.key("version");
+	out.string(build_options.version);
+	out.objectEnd();
+	out.key("instructions");
+	out.string(game.instructions);
+}
+
+fn handle(game: *const Game, request: *const json.Json) void {
+	const id = request.get(0, "id");
+	const method = request.get(0, "method");
+	const params = request.get(0, "params");
+
+	// A response from the client, which this server never asks for.
+	if (request.typeOf(method) != .string)
+		return;
+	// Notifications have no id and get no response.
+	if (id < 0)
+		return;
+
+	var buffer: json.Buffer = .{};
+	defer buffer.free();
+	var out = json.Writer.init(&buffer);
+
+	beginResponse(&out, request, id);
+	out.key("result");
+	out.objectBegin();
+	if (request.equals(method, "initialize")) {
+		initialize(game, request, params, &out);
+	} else if (request.equals(method, "ping")) {
+		// An empty result.
+	} else if (request.equals(method, "tools/list")) {
+		tools.writeTools(game, &out);
+	} else if (request.equals(method, "tools/call")) {
+		tools.callTool(game, request, request.get(params, "name"), request.get(params, "arguments"), &out);
+	} else {
+		sendError(request, id, -32601, "method not found");
+		return;
+	}
+	out.objectEnd();
+	out.objectEnd();
+	send(&buffer);
+}
+
+fn handleLine(game: *const Game, line: []u8) void {
+	var end = line.len;
+	while (end > 0 and (line[end - 1] == '\r' or line[end - 1] == ' '))
+		end -= 1;
+	if (end == 0)
+		return;
+	const text = line[0..end];
+	var request: json.Json = undefined;
+
+	if (request.parse(text, &tokens) < 0 or tokens[0].type != .object) {
+		request = .{ .text = text.ptr, .tokens = &tokens, .count = 0 };
+		sendError(&request, -1, -32700, "parse error");
+		return;
+	}
+	handle(game, &request);
+}
+
+pub fn main() void {
+	const game = &avernum3.description;
+	const input = windows.GetStdHandle(windows.STD_INPUT_HANDLE) orelse return;
+	var line: json.Buffer = .{};
+	defer line.free();
+	var chunk: [4096]u8 = undefined;
+	var length: windows.DWORD = 0;
+
+	output = windows.GetStdHandle(windows.STD_OUTPUT_HANDLE) orelse return;
+	// Window sizes and screenshots in real pixels, whatever the display scaling.
+	_ = windows.SetProcessDpiAwarenessContext(windows.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+	while (windows.ReadFile(input, &chunk, chunk.len, &length, null) != 0 and length != 0) {
+		var rest: []const u8 = chunk[0..length];
+		while (std.mem.findScalar(u8, rest, '\n')) |newline| {
+			line.append(rest[0..newline]);
+			handleLine(game, line.items());
+			line.clear();
+			rest = rest[newline + 1 ..];
+		}
+		line.append(rest);
+	}
+	// The last line may end without a newline.
+	if (line.length > 0)
+		handleLine(game, line.items());
+}

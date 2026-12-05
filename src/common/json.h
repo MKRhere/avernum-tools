@@ -1,7 +1,6 @@
 /*
  * The C interface of the JSON reader and writer in json.zig, for the agent's
- * backends and the MCP server. The types here must stay laid out as json.zig
- * declares them.
+ * backends. The types here must stay laid out as json.zig declares them.
  *
  * The reader splits a text into tokens without copying it, like jsmn. The
  * writer appends to a growable buffer and places commas itself.
