@@ -454,6 +454,101 @@ pub fn beginMove(action: *core.Action) bool {
 	return true;
 }
 
+/// The game's walk to a tile, as a click on the ground or a step with the
+/// keypad starts it: it finds a path for the party member who moves and sets
+/// them walking it, which the world's ticks then do. It writes in the log why
+/// it can't, and doesn't go 40 tiles or more.
+const walk_to: *const fn (c_int, c_int) callconv(.c) void = @ptrFromInt(0x46BE70);
+
+/// The game walks to tiles closer than this, counted in steps any way.
+const walk_range = 40;
+
+// goto: action.values from 3 on.
+const target_x = 3;
+const target_y = 4;
+const walked = 5;
+const start_x = 6;
+const start_y = 7;
+const walk_log = 8;
+
+fn distanceTo(member: game.Creature, x: i32, y: i32) u32 {
+	return @max(@abs(member.x() - x), @abs(member.y() - y));
+}
+
+/// goto: walks to a tile by the game's own path, and waits until the walk ends.
+fn gotoStep(action: *core.Action) callconv(.c) core.StepResult {
+	if (timedOut(action))
+		return .done;
+	if (!isReady(action))
+		return .wait;
+	const index = game.mover() orelse {
+		core.fail(action, "no party member can walk");
+		return finish(action);
+	};
+	const member = game.creature(index);
+	if (action.values[walked] == 0) {
+		if (game.screen.* != 0) {
+			core.fail(action, "a screen is open over the world; answer or close it first");
+			return finish(action);
+		}
+		action.values[start_x] = member.x();
+		action.values[start_y] = member.y();
+		action.values[walk_log] = game.log_next.*;
+		walk_to(action.values[target_x], action.values[target_y]);
+		action.values[walked] = 1;
+		waitAgain(action);
+		return .wait;
+	}
+	const distance = distanceTo(member, action.values[target_x], action.values[target_y]);
+	const moved = member.x() != action.values[start_x] or member.y() != action.values[start_y];
+	action.out.key("reached");
+	action.out.boolean(distance == 0);
+	if (distance != 0) {
+		action.out.key("distance");
+		action.out.int(distance);
+		if (game.screen.* != 0) {
+			action.out.key("stopped");
+			action.out.string("screen");
+		} else if (!moved and linesSince(action.values[walk_log]) == 0) {
+			// The game turns some walks down without a word, such as one to a tile that is blocked.
+			action.out.key("stopped");
+			action.out.string("no path");
+		}
+	}
+	return finish(action);
+}
+
+pub fn beginGoto(action: *core.Action) bool {
+	const request = action.request;
+	const position = request.get(0, "position");
+	const x = request.int(request.element(position, 0), -1);
+	const y = request.int(request.element(position, 1), -1);
+
+	if (x < 0 or y < 0 or request.element(position, 2) >= 0) {
+		core.fail(action, "position must be [x, y] on the map");
+		return false;
+	}
+	if (game.mode.* != game.mode_world and game.mode.* != game.mode_combat) {
+		core.fail(action, "the party can only walk in the world or in combat");
+		return false;
+	}
+	if (game.screen.* != 0) {
+		core.fail(action, "a screen is open over the world; answer or close it first");
+		return false;
+	}
+	if (game.mover()) |index| {
+		if (distanceTo(game.creature(index), x, y) >= walk_range) {
+			core.fail(action, "the game walks fewer than 40 tiles at a time; go to a nearer position first");
+			return false;
+		}
+	}
+	action.values[target_x] = x;
+	action.values[target_y] = y;
+	action.values[walked] = 0;
+	begin(action, &gotoStep);
+	return true;
+}
+
 /// wait: returns once the game takes input.
 fn waitStep(action: *core.Action) callconv(.c) core.StepResult {
 	if (timedOut(action))

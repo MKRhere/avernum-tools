@@ -3,7 +3,7 @@
 Tools for Spiderweb Software's Avernum games: a resizable window, and an MCP server that lets a Claude session play the game.
 
 The window works with Avernum 3 and Avernum 5, the Windows releases from 2002 and 2008 as GOG sells them.
-The MCP server plays Avernum 3; with Avernum 5 it can so far read the party and what the game is asking, walk, press keys, click, save and load.
+The MCP server plays Avernum 3; with Avernum 5 it can so far read the party and what the game is asking, walk, go to a position, press keys, click, save and load.
 The tools rely on addresses in those executables, and check that they are running in one of those exact builds before they change anything.
 
 To build the tools from source, see [DEVELOPMENT.md](https://github.com/MKRhere/avernum-tools/blob/master/DEVELOPMENT.md).
@@ -163,6 +163,7 @@ The count reads the whole town's terrain but gives only the numbers, so it shows
 | Tool | What it does |
 |---|---|
 | `state` | Mode, the screen open over the world, with the text and options of a script's message or a conversation, area, coins, the party (position, HP, energy), the party member acting in combat, and the creatures within 12 tiles on the party's level with their attitude. |
+| `goto` | Walks to a position by the game's own path, as a click on the ground does, fewer than 40 tiles away. Says whether the position was reached and, if not, how far it still is and why the walk stopped. |
 | `move` | Walks one or more steps in a compass direction. Stops when blocked, when a screen opens, when the mode changes, when another party member's turn begins in combat, or when a message appears. |
 | `press` | Presses the game's keys, one at a time, without dropping any. |
 | `click` | Clicks a point in the screenshot's 1024 × 768 coordinates, with the left or right button. |

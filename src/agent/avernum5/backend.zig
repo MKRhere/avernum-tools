@@ -165,6 +165,7 @@ const ops = [_]struct { name: []const u8, begin: *const fn (*core.Action) bool }
 	.{ .name = "keys", .begin = &actions.beginKeys },
 	.{ .name = "click", .begin = &actions.beginClick },
 	.{ .name = "move", .begin = &actions.beginMove },
+	.{ .name = "goto", .begin = &actions.beginGoto },
 	.{ .name = "wait", .begin = &actions.beginWait },
 	.{ .name = "saves", .begin = &saves.beginSaves },
 	.{ .name = "save", .begin = &saves.beginSave },

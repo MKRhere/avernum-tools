@@ -48,6 +48,18 @@ const tools = [_]Tool{
 			"\"required\":[\"direction\"]}",
 	},
 	.{
+		.name = "goto",
+		.kind = .{ .agent = "goto" },
+		.description = "Walks to a position by the game's own path, as a click on the ground does, and returns once " ++
+			"the walk ends: whether the position was reached and, if not, how far it still is and why it stopped " ++
+			"(screen: a scripted spot or a creature opened one on the way; no path: the game didn't start the walk, " ++
+			"as for a blocked tile). The game walks fewer than 40 tiles at a time, and says in the log why it can't " ++
+			"get somewhere when it does. " ++ action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"," ++
+			"\"minimum\":0},\"minItems\":2,\"maxItems\":2,\"description\":\"[x, y] on the map.\"}}," ++
+			"\"required\":[\"position\"]}",
+	},
+	.{
 		.name = "press",
 		.kind = .{ .agent = "keys" },
 		.description = "Presses keys in the game one at a time, waiting after each until the game takes input again. " ++
