@@ -84,7 +84,8 @@ The game reads the keyboard and the mouse through DirectInput, once per frame, a
 The backend replaces `GetDeviceState` in the devices' vtable, after `ddraw.dll`'s replacement if there is one, and adds its own keys to each keyboard read; for a click it puts the game's cursor at the point and gives the game its buttons.
 It counts the reads of the game's input handler, which the frame calls only while the game takes input, and holds each input until the handler has read it.
 The game acts on a key when it goes down, but it takes the party's moves on the world's ticks, every 32 milliseconds, from the keys that the last frame read; a direction key therefore stays down until a tick after the handler read it, and no longer, since one held for 15 ticks moves the party on every tick.
-An action counts the game as ready once the handler has run in two frames in a row with nothing keeping the game from taking input: no frames left of the delay after loading or changing area, no script holding the input, no party member in an action such as walking a path, and in combat nothing moving by the game's own test.
+An action counts the game as ready once the handler has run in two frames in a row with nothing keeping the game from taking input: no frames left of the delay after loading or changing area, no script holding the input, no party member in an action such as walking a path, and in combat nothing moving by the game's own test and, unless a screen is open, a party member's turn.
+The game keeps whose turn it is in one variable for the party and the creatures alike, and handles input during a creature's turn too.
 
 The state comes from the game's creature records, where the party has the first eight, and from the screen that scripts' messages and conversations share, which keeps up to eight paragraphs and eight options as text.
 The area is the name of the 64 × 64-tile map sector that the party stands in, which is also what a save records.
@@ -97,6 +98,7 @@ The game keeps 3 × 3 sectors loaded around the party, and grids of 192 × 192 t
 Walls and objects are boxes in 256ths of a tile; walls run through the middle of whole tiles.
 `map` tests each tile with the game's own test of a box around the tile's middle, the one its walk uses for the target, and draws a blocked step between two tiles as A3's map draws a wall.
 `goto` calls the routine that a click on the ground and a step with the keypad both end in: it finds a path for the party member who moves and sets them walking it, and the world's ticks then walk it.
+`attack` calls the routine that a click on a creature runs, and that a step into a creature or a door runs too; it takes the creature in a register, so the backend calls it through a naked function like the save routine's.
 `save` and `load` call the game's own routines as its quick save and its load screen do.
 The save routine takes its arguments in registers, so the backend calls it through a small naked function that moves a C function's arguments into them.
 

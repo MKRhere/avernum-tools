@@ -144,6 +144,10 @@ fn writeGroundItems(out: *json.Writer, centre: game.Creature) void {
 /// is asking, and where the party member who moves stands.
 pub fn writeBrief(out: *json.Writer) void {
 	writeMode(out);
+	if (game.mode.* == game.mode_combat) {
+		out.key("acting");
+		out.int(game.acting.*);
+	}
 	if (game.mode.* != game.mode_title) {
 		if (game.mover()) |index|
 			writePosition(out, game.creature(index));
@@ -187,6 +191,11 @@ pub fn write(out: *json.Writer) void {
 		out.int(member.energy());
 		out.key("energy_max");
 		out.int(member.energyMax());
+		if (game.mode.* == game.mode_combat) {
+			// As the game shows them: whole points, of 8 at the start of a turn.
+			out.key("action_points");
+			out.int(@divTrunc(member.actionPoints(), 1000));
+		}
 		out.key("equipped");
 		writeMemberItems(out, index, 0, game.equipment_slots);
 		out.key("quick");

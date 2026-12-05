@@ -19,8 +19,9 @@ pub const description = game.Game{
 };
 
 /// What every action returns.
-const action_result = "Returns the mode, the screen and the script's message if one is open, the position of the party " ++
-	"member who moves, and the message log lines written meanwhile.";
+const action_result = "Returns the mode, the screen and the script's message if one is open, in combat the party " ++
+	"member acting, the position of the party member who moves, and the message log lines written meanwhile. In " ++
+	"combat an action returns once it is a party member's turn again.";
 
 const tools = [_]Tool{
 	.{
@@ -28,8 +29,9 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "state" },
 		.description = "Returns the mode (title, world or combat), the screen open over the world by its number, with " ++
 			"the text and options of a script's message (screen 18; press the option's number to choose it), the " ++
-			"area, the coins, the party (slot, name, position, hp, energy, and the items equipped, for quick use and " ++
-			"in the pack, each by its slot), in combat the slot of the party member acting, the creatures within 12 " ++
+			"area, the coins, the party (slot, name, position, hp, energy, in combat the action points left of 8 a " ++
+			"turn, and the items equipped, for quick use and in the pack, each by its slot), in combat the slot of " ++
+			"the party member acting (space ends that member's turn, and f ends combat), the creatures within 12 " ++
 			"tiles on the party's level (id, name, attitude, position, distance, hp), and the items on the ground " ++
 			"within 12 tiles that the party has seen (id, name, position, distance). An item has charges when it is a " ++
 			"stack or has uses, its weight for one in pounds, and not_yours when taking it is stealing; items still " ++
@@ -102,6 +104,16 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "wait" },
 		.description = "Waits until the game takes input, with nothing moving that keeps it from doing so. " ++ action_result,
 		.schema = "{\"type\":\"object\",\"properties\":{}}",
+	},
+	.{
+		.name = "attack",
+		.kind = .{ .agent = "attack" },
+		.description = "Attacks a hostile creature by the id the state gives it, as a click on it does: in combat the " ++
+			"acting party member attacks with the default attack, walking up to the creature first when it fights " ++
+			"with a melee weapon. An attack costs 9 action points, and any action is allowed while any are left. " ++
+			"Returns once it is a party member's turn again, with the creature's hp, or dead, and what everyone did " ++
+			"in between in the log. " ++ action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\",\"minimum\":8}},\"required\":[\"id\"]}",
 	},
 	.{
 		.name = "get_items",

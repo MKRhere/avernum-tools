@@ -177,6 +177,11 @@ pub const Creature = struct {
 		return .friendly;
 	}
 
+	/// What the creature has left of its action points in combat, in thousandths.
+	pub fn actionPoints(self: Creature) i16 {
+		return self.word(0x125C);
+	}
+
 	/// Frames left of the creature's current action, such as walking a path.
 	fn actionFrames(self: Creature) i16 {
 		return self.word(0x122A);
@@ -312,7 +317,9 @@ pub fn busy() bool {
 
 	if (input_delay.* > 0)
 		return true;
-	if (shown == mode_combat and animating() != 0)
+	// In combat the world takes input only on the party's turns; the creatures' turns come in between.
+	// A screen such as a script's message takes input on anyone's turn.
+	if (shown == mode_combat and (animating() != 0 or (screen.* == 0 and (acting.* < 0 or acting.* >= party_slots))))
 		return true;
 	if ((shown == mode_world or shown == mode_combat) and screen.* == 0)
 		return script_holds_input.* != 0 or partyActing();

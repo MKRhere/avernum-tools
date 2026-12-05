@@ -171,6 +171,7 @@ The count reads the whole town's terrain but gives only the numbers, so it shows
 | `press` | Presses the game's keys, one at a time, without dropping any. |
 | `click` | Clicks a point in the screenshot's 1024 × 768 coordinates, with the left or right button. |
 | `wait` | Waits until the game takes input. |
+| `attack` | Attacks a hostile creature by its id, as a click on it does: in combat the acting party member walks up to it if needed and attacks. |
 | `get_items` | Picks up items in reach through the game's inventory screen, all of them or by the ids the state gives them, into a chosen party member's pack, leaving others' property alone unless asked. |
 | `saves`, `save`, `load` | Lists the slots that hold a game; saves to a slot, the first empty one unless one is given; loads a slot, also from the title screen. |
 | `screenshot` | The game's screen as the game last drew it, 1024 × 768 pixels before scaling. The game doesn't need to be in front. |
@@ -181,7 +182,8 @@ Positions are `[x, y]` on the map, as in Avernum 3: x grows to the east and y to
 The game draws north towards the upper right of the screen.
 
 Every action waits until the game takes input again and returns the mode, the screen and what it asks, the position of the party member who moves, and the message log lines it caused.
-The game takes input once nothing keeps it from doing so: the party isn't walking a path, no scene holds the game's input, and in combat nothing is moving.
+The game takes input once nothing keeps it from doing so: the party isn't walking a path, no scene holds the game's input, and in combat nothing is moving and it is a party member's turn.
+In combat every action therefore returns once it is a party member's turn again, with what the creatures did in between in the log; the state then gives the acting member and each member's action points.
 Scripts' messages and conversations are one kind of screen, screen 18, and the number keys choose their options.
 
 The game keeps 20 save slots in `Avernum 5 Saved Games` in the user's documents.
