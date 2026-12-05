@@ -7,8 +7,8 @@ pub const description = game.Game{
 	.title = "Avernum 5",
 	.server_name = "avernum5",
 	.instructions = "Plays Avernum 5 (Spiderweb Software, 2008) through an agent inside the running game. " ++
-		"So far the tools show the game's screen, press keys and click; each action returns once the game takes input " ++
-		"again, with the new message log lines.",
+		"Call state to see the party and what the game is asking, move to walk, and press for the game's keys. " ++
+		"Every action returns once the game takes input again, with the new message log lines.",
 	// Avernum 4 and 6 have windows of the same class.
 	.window_class = "WINXCLASS",
 	.window_title = "Avernum 5",
@@ -18,22 +18,42 @@ pub const description = game.Game{
 	.tools = &tools,
 };
 
+/// What every action returns.
+const action_result = "Returns the mode, the screen and the script's message if one is open, the position of the party " ++
+	"member who moves, and the message log lines written meanwhile.";
+
 const tools = [_]Tool{
 	.{
-		.name = "screenshot",
-		.kind = .{ .picture = .{ .op = "screenshot", .default_scale = 1 } },
-		.description = "Returns a picture of the game's screen as the game last drew it, 1024 by 768 game pixels " ++
-			"before scaling. The game doesn't need to be in front.",
-		.schema = "{\"type\":\"object\",\"properties\":{\"scale\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":2," ++
-			"\"description\":\"Pixels per game pixel. Default 1.\"}}}",
+		.name = "state",
+		.kind = .{ .agent = "state" },
+		.description = "Returns the mode (title, world or combat), the screen open over the world by its number, with " ++
+			"the text and options of a script's message (screen 18; press the option's number to choose it), the " ++
+			"area, the coins, the party (slot, name, position, hp, energy), in combat the slot of the party member " ++
+			"acting, and the creatures within 12 tiles on the party's level (id, name, attitude, position, distance, " ++
+			"hp). Positions are [x, y] on the map: x grows to the east and y to the south; on the screen north is up " ++
+			"and to the right.",
+		.schema = "{\"type\":\"object\",\"properties\":{}}",
+	},
+	.{
+		.name = "move",
+		.kind = .{ .agent = "move" },
+		.description = "Moves the party one or more steps in a compass direction: n (y - 1), s (y + 1), e (x + 1), " ++
+			"w (x - 1), or a diagonal, with the keypad. In combat the acting party member moves. Each step waits " ++
+			"until the game takes input again. Stops early when the party is blocked, when a screen opens, when the " ++
+			"mode changes, when another party member's turn begins, or when a message appears. Returns the steps " ++
+			"taken and why it stopped. " ++ action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{" ++
+			"\"direction\":{\"type\":\"string\",\"enum\":[\"n\",\"ne\",\"e\",\"se\",\"s\",\"sw\",\"w\",\"nw\"]}," ++
+			"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":64,\"description\":\"Default 1.\"}}," ++
+			"\"required\":[\"direction\"]}",
 	},
 	.{
 		.name = "press",
 		.kind = .{ .agent = "keys" },
-		.description = "Presses keys in the game one at a time, waiting after each until the game takes input again, " ++
-			"and returns the message log lines they caused. Key names: one character (\"g\", \"1\", \"?\"), left, " ++
-			"right, up, down, escape, enter, space, tab, backspace, delete, home, end, pageup, pagedown, numpad0 to " ++
-			"numpad9, f1 to f12, each with optional ctrl+ or shift+ prefixes.",
+		.description = "Presses keys in the game one at a time, waiting after each until the game takes input again. " ++
+			"Key names: one character (\"g\", \"1\", \"?\"), left, right, up, down, escape, enter, space, tab, " ++
+			"backspace, delete, home, end, pageup, pagedown, numpad0 to numpad9, f1 to f12, each with optional ctrl+ " ++
+			"or shift+ prefixes. " ++ action_result,
 		.schema = "{\"type\":\"object\",\"properties\":{\"keys\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}," ++
 			"\"minItems\":1,\"maxItems\":64}},\"required\":[\"keys\"]}",
 	},
@@ -41,7 +61,7 @@ const tools = [_]Tool{
 		.name = "click",
 		.kind = .{ .agent = "click" },
 		.description = "Clicks a point in the game, in the screenshot's 1024 by 768 coordinates, once the game takes " ++
-			"input, and returns the message log lines it caused. The mouse is the user's again after the click.",
+			"input. The mouse is the user's again after the click. " ++ action_result,
 		.schema = "{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":1023}," ++
 			"\"y\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":767},\"button\":{\"type\":\"string\"," ++
 			"\"enum\":[\"left\",\"right\"]}},\"required\":[\"x\",\"y\"]}",
@@ -49,9 +69,39 @@ const tools = [_]Tool{
 	.{
 		.name = "wait",
 		.kind = .{ .agent = "wait" },
-		.description = "Waits until the game takes input, with nothing moving that keeps it from doing so, and returns " ++
-			"the message log lines written meanwhile.",
+		.description = "Waits until the game takes input, with nothing moving that keeps it from doing so. " ++ action_result,
 		.schema = "{\"type\":\"object\",\"properties\":{}}",
+	},
+	.{
+		.name = "saves",
+		.kind = .{ .agent = "saves" },
+		.description = "Lists the slots that hold a saved game, with each one's name and area. Slot 18 holds the " ++
+			"game's quick save and slot 19 its autosave.",
+		.schema = "{\"type\":\"object\",\"properties\":{}}",
+	},
+	.{
+		.name = "save",
+		.kind = .{ .agent = "save" },
+		.description = "Saves the game in the world, outside combat, with no screen open. Without a slot it saves " ++
+			"to the first empty slot; a slot that holds a game is saved over. Returns the slot, the name and the area.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":17}," ++
+			"\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":39,\"description\":\"Default: Saved Game.\"}}}",
+	},
+	.{
+		.name = "load",
+		.kind = .{ .agent = "load" },
+		.description = "Loads the game in a slot, from the title screen or during a game, and returns once the game " ++
+			"takes input. The progress since the last save is lost. " ++ action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":19}}," ++
+			"\"required\":[\"slot\"]}",
+	},
+	.{
+		.name = "screenshot",
+		.kind = .{ .picture = .{ .op = "screenshot", .default_scale = 1 } },
+		.description = "Returns a picture of the game's screen as the game last drew it, 1024 by 768 game pixels " ++
+			"before scaling. The game doesn't need to be in front.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"scale\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":2," ++
+			"\"description\":\"Pixels per game pixel. Default 1.\"}}}",
 	},
 	.{
 		.name = "launch",

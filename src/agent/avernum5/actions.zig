@@ -11,6 +11,7 @@ const windows = @import("common").windows;
 const core = @import("root");
 const game = @import("game.zig");
 const input = @import("input.zig");
+const state = @import("state.zig");
 
 /// How long an action waits for the game to take input before it gives up.
 const timeout = 30000;
@@ -126,7 +127,7 @@ fn framesInStage(action: *const core.Action) u32 {
 }
 
 /// Whether the game has taken input in the last frames in a row without anything moving.
-fn isReady(action: *core.Action) bool {
+pub fn isReady(action: *core.Action) bool {
 	const reads: u32 = @bitCast(action.values[stage_reads]);
 
 	if (input.handler_reads == reads)
@@ -140,19 +141,30 @@ fn isReady(action: *core.Action) bool {
 	return action.values[ready_count] >= ready_frames;
 }
 
-fn begin(action: *core.Action, step: *const fn (*core.Action) callconv(.c) core.StepResult) void {
+pub fn begin(action: *core.Action, step: *const fn (*core.Action) callconv(.c) core.StepResult) void {
 	action.step = step;
 	action.values[log_start] = game.log_next.*;
 	startStage(action, ready);
 }
 
-/// Writes the message log's lines since the action started, and ends the action.
-fn finish(action: *core.Action) core.StepResult {
+/// Starts waiting afresh for the game to take input, after the action has done something to the game.
+pub fn waitAgain(action: *core.Action) void {
+	startStage(action, ready);
+}
+
+/// The number of log lines written since a line index that game.log_next had.
+fn linesSince(start: c_int) usize {
+	return @intCast(@mod(game.log_next.* - start, game.log_lines));
+}
+
+/// Writes the mode, the position and the message log's lines since the action started, and ends the action.
+pub fn finish(action: *core.Action) core.StepResult {
 	const start: usize = @intCast(action.values[log_start]);
 	const end: usize = @intCast(game.log_next.*);
 	var index = start;
 
 	input.release();
+	state.writeBrief(action.out);
 	action.out.key("log");
 	action.out.arrayBegin();
 	while (index != end) : (index = (index + 1) % game.log_lines)
@@ -162,7 +174,7 @@ fn finish(action: *core.Action) core.StepResult {
 }
 
 /// Ends the action if it has waited too long for the game.
-fn timedOut(action: *core.Action) bool {
+pub fn timedOut(action: *core.Action) bool {
 	if (windows.GetTickCount() -% action.start_time < timeout)
 		return false;
 	input.release();
@@ -300,6 +312,145 @@ pub fn beginClick(action: *core.Action) bool {
 		return false;
 	}
 	begin(action, &clickStep);
+	return true;
+}
+
+/// The compass directions, with the keypad key that steps that way. On the
+/// screen north is up and to the right.
+const directions = [_]struct { name: []const u8, key: u8 }{
+	.{ .name = "n", .key = 0x49 }, // keypad 9: y - 1
+	.{ .name = "ne", .key = 0x4D }, // keypad 6: x + 1, y - 1
+	.{ .name = "e", .key = 0x51 }, // keypad 3: x + 1
+	.{ .name = "se", .key = 0x50 }, // keypad 2: x + 1, y + 1
+	.{ .name = "s", .key = 0x4F }, // keypad 1: y + 1
+	.{ .name = "sw", .key = 0x4B }, // keypad 4: x - 1, y + 1
+	.{ .name = "w", .key = 0x47 }, // keypad 7: x - 1
+	.{ .name = "nw", .key = 0x48 }, // keypad 8: x - 1, y - 1
+};
+
+// move: action.values from 3 on.
+const move_key = 3;
+const step_x = 4;
+const step_y = 5;
+const step_log = 7;
+const start_mode = 8;
+const stopped = 9;
+const step_mover = 10;
+
+/// Why a walk stopped before all its steps.
+const Stop = enum(c_int) {
+	none,
+	blocked,
+	/// A screen opened, such as a conversation or a script's message.
+	screen,
+	mode,
+	message,
+	/// In combat, another party member's turn began.
+	turn,
+	/// No party member can move.
+	nobody,
+};
+
+fn stopMove(action: *core.Action, reason: Stop) core.StepResult {
+	action.values[stopped] = @intFromEnum(reason);
+	return finishMove(action);
+}
+
+fn finishMove(action: *core.Action) core.StepResult {
+	const reason: Stop = @enumFromInt(action.values[stopped]);
+
+	action.out.key("moved");
+	action.out.int(action.count);
+	if (reason != .none) {
+		action.out.key("stopped");
+		action.out.string(@tagName(reason));
+	}
+	return finish(action);
+}
+
+/// After a step: takes it back from the count if the party didn't move, and
+/// says whether something should stop the walk.
+fn stepStop(action: *core.Action) Stop {
+	const member = game.creature(@intCast(action.values[step_mover]));
+	const moved = member.x() != action.values[step_x] or member.y() != action.values[step_y];
+
+	if (!moved)
+		action.count -= 1;
+	if (game.mode.* != action.values[start_mode])
+		return .mode;
+	const index = game.mover() orelse return .nobody;
+	if (index != action.values[step_mover])
+		return .turn;
+	if (game.screen.* != 0)
+		return .screen;
+	if (!moved)
+		return .blocked;
+	if (linesSince(action.values[step_log]) != 0)
+		return .message;
+	return .none;
+}
+
+/// move: one step at a time with the keypad, waiting after each until the game takes input again.
+fn moveStep(action: *core.Action) callconv(.c) core.StepResult {
+	if (timedOut(action))
+		return .done;
+	switch (action.stage) {
+		ready => if (isReady(action)) {
+			if (action.count > 0) {
+				const reason = stepStop(action);
+				if (reason != .none)
+					return stopMove(action, reason);
+			}
+			if (action.count == action.limit)
+				return finishMove(action);
+			const index = game.mover() orelse return stopMove(action, .nobody);
+			const member = game.creature(index);
+			action.values[step_mover] = @intCast(index);
+			action.values[step_x] = member.x();
+			action.values[step_y] = member.y();
+			action.values[step_log] = game.log_next.*;
+			action.values[start_mode] = game.mode.*;
+			input.hold(@intCast(action.values[move_key]), true);
+			action.values[hold_tick] = -1;
+			startStage(action, holding);
+		},
+		holding => if (keyRead(action)) {
+			input.hold(@intCast(action.values[move_key]), false);
+			action.count += 1;
+			startStage(action, ready);
+		},
+		else => unreachable,
+	}
+	return .wait;
+}
+
+pub fn beginMove(action: *core.Action) bool {
+	const request = action.request;
+	const direction = request.get(0, "direction");
+	const steps = request.int(request.get(0, "steps"), 1);
+
+	action.values[move_key] = for (directions) |entry| {
+		if (request.equals(direction, entry.name))
+			break entry.key;
+	} else {
+		core.fail(action, "direction must be n, ne, e, se, s, sw, w or nw");
+		return false;
+	};
+	if (steps < 1 or steps > 64) {
+		core.fail(action, "steps must be 1 to 64");
+		return false;
+	}
+	if (game.mode.* != game.mode_world and game.mode.* != game.mode_combat) {
+		core.fail(action, "the party can only move in the world or in combat");
+		return false;
+	}
+	if (game.screen.* != 0) {
+		core.fail(action, "a screen is open over the world; answer or close it first");
+		return false;
+	}
+	action.limit = steps;
+	action.values[stopped] = 0;
+	begin(action, &moveStep);
 	return true;
 }
 

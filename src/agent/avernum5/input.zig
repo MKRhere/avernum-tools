@@ -67,21 +67,18 @@ fn getDeviceState(device: *anyopaque, size: windows.DWORD, data: [*]u8) callconv
 	return result;
 }
 
-/// Why the agent can't put in its input, or null.
-pub fn check() ?[*:0]const u8 {
-	if (keyboard.* == null or mouse.* == null)
-		return "the game hasn't set up its keyboard and mouse yet";
-	return null;
-}
-
-/// Replaces GetDeviceState. Called on the game's thread, between frames, so the game is never inside it.
+/// Replaces GetDeviceState. Called on the game's thread, between frames, so
+/// the game is never inside it. The game makes its devices before it runs its
+/// first frame.
 pub fn hook() void {
 	if (hooked)
 		return;
+	const keyboard_device = keyboard.* orelse return;
+	const mouse_device = mouse.* orelse return;
 	hooked = true;
-	const previous = directx.replaceMethod(keyboard.*.?, direct_input.get_device_state, @intFromPtr(&getDeviceState)) orelse return;
+	const previous = directx.replaceMethod(keyboard_device, direct_input.get_device_state, @intFromPtr(&getDeviceState)) orelse return;
 	keyboard_previous = @ptrFromInt(previous);
-	if (directx.replaceMethod(mouse.*.?, direct_input.get_device_state, @intFromPtr(&getDeviceState))) |own|
+	if (directx.replaceMethod(mouse_device, direct_input.get_device_state, @intFromPtr(&getDeviceState))) |own|
 		mouse_previous = @ptrFromInt(own);
 }
 

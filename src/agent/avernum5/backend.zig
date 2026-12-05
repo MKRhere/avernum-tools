@@ -19,6 +19,8 @@ const common = @import("common");
 const core = @import("root");
 const actions = @import("actions.zig");
 const input = @import("input.zig");
+const saves = @import("saves.zig");
+const state = @import("state.zig");
 const directx = common.directx;
 const json = common.json;
 const windows = common.windows;
@@ -70,7 +72,7 @@ fn check() callconv(.c) ?[*:0]const u8 {
 		return "the game's main loop is not what the agent expects";
 	if (main_window.* == null)
 		return "the game's main window doesn't exist yet";
-	return input.check();
+	return null;
 }
 
 fn start() callconv(.c) void {
@@ -146,12 +148,27 @@ fn beginScreenshot(action: *core.Action) bool {
 	return true;
 }
 
+fn stateStep(action: *core.Action) callconv(.c) core.StepResult {
+	state.write(action.out);
+	return .done;
+}
+
+fn beginState(action: *core.Action) bool {
+	action.step = &stateStep;
+	return true;
+}
+
 /// Each op sets up its action, or writes "error" and returns false.
 const ops = [_]struct { name: []const u8, begin: *const fn (*core.Action) bool }{
 	.{ .name = "screenshot", .begin = &beginScreenshot },
+	.{ .name = "state", .begin = &beginState },
 	.{ .name = "keys", .begin = &actions.beginKeys },
 	.{ .name = "click", .begin = &actions.beginClick },
+	.{ .name = "move", .begin = &actions.beginMove },
 	.{ .name = "wait", .begin = &actions.beginWait },
+	.{ .name = "saves", .begin = &saves.beginSaves },
+	.{ .name = "save", .begin = &saves.beginSave },
+	.{ .name = "load", .begin = &saves.beginLoad },
 };
 
 fn begin(action: *core.Action) callconv(.c) c_int {

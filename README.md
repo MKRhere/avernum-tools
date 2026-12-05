@@ -3,7 +3,7 @@
 Tools for Spiderweb Software's Avernum games: a resizable window, and an MCP server that lets a Claude session play the game.
 
 The window works with Avernum 3 and Avernum 5, the Windows releases from 2002 and 2008 as GOG sells them.
-The MCP server plays Avernum 3; with Avernum 5 it can so far show the game's screen, press keys and click.
+The MCP server plays Avernum 3; with Avernum 5 it can so far read the party and what the game is asking, walk, press keys, click, save and load.
 The tools rely on addresses in those executables, and check that they are running in one of those exact builds before they change anything.
 
 To build the tools from source, see [DEVELOPMENT.md](https://github.com/MKRhere/avernum-tools/blob/master/DEVELOPMENT.md).
@@ -162,15 +162,25 @@ The count reads the whole town's terrain but gives only the numbers, so it shows
 
 | Tool | What it does |
 |---|---|
-| `screenshot` | The game's screen as the game last drew it, 1024 × 768 pixels before scaling. The game doesn't need to be in front. |
+| `state` | Mode, the screen open over the world, with the text and options of a script's message or a conversation, area, coins, the party (position, HP, energy), the party member acting in combat, and the creatures within 12 tiles on the party's level with their attitude. |
+| `move` | Walks one or more steps in a compass direction. Stops when blocked, when a screen opens, when the mode changes, when another party member's turn begins in combat, or when a message appears. |
 | `press` | Presses the game's keys, one at a time, without dropping any. |
 | `click` | Clicks a point in the screenshot's 1024 × 768 coordinates, with the left or right button. |
 | `wait` | Waits until the game takes input. |
+| `saves`, `save`, `load` | Lists the slots that hold a game; saves to a slot, the first empty one unless one is given; loads a slot, also from the title screen. |
+| `screenshot` | The game's screen as the game last drew it, 1024 × 768 pixels before scaling. The game doesn't need to be in front. |
 | `launch` | Starts the game if it isn't running. |
 | `reload_agent` | Loads a new build of the agent into the running game. |
 
-Every action waits until the game takes input again and returns the message log lines it caused.
+Positions are `[x, y]` on the map, as in Avernum 3: x grows to the east and y to the south.
+The game draws north towards the upper right of the screen.
+
+Every action waits until the game takes input again and returns the mode, the screen and what it asks, the position of the party member who moves, and the message log lines it caused.
 The game takes input once nothing keeps it from doing so: the party isn't walking a path, no scene holds the game's input, and in combat nothing is moving.
+Scripts' messages and conversations are one kind of screen, screen 18, and the number keys choose their options.
+
+The game keeps 20 save slots in `Avernum 5 Saved Games` in the user's documents.
+`save` writes to slots 0 to 17 only, since the game itself writes its quick save (F3) to slot 18 and its autosave to slot 19.
 Keys and clicks go to the game alone, not to the real keyboard and mouse, and the game window doesn't need to be in front.
 A click takes the game's cursor for a few frames, and then the mouse is the user's again.
 

@@ -61,6 +61,7 @@ The agent is loaded from a copy in `zig-out\bin\loaded`, so `zig build` can repl
 ## 4. How it works
 
 The agent's core takes requests from the pipe on a thread of its own and hands them to the game's thread, where the backend gives it its turns.
+The server may load the agent while the game is still starting, before the backend can put in its hooks; the core then tries again on each request, and answers the server's greeting and its request to unload in the meantime.
 
 Avernum 3's backend replaces the game's import of `GetMessageA`.
 The game calls it in its main loop and in its dialog loop, so the backend runs on the game's thread whenever the game waits for input.
@@ -84,6 +85,11 @@ The backend replaces `GetDeviceState` in the devices' vtable, after `ddraw.dll`'
 It counts the reads of the game's input handler, which the frame calls only while the game takes input, and holds each input until the handler has read it.
 The game acts on a key when it goes down, but it takes the party's moves on the world's ticks, every 32 milliseconds, from the keys that the last frame read; a direction key therefore stays down until a tick after the handler read it, and no longer, since one held for 15 ticks moves the party on every tick.
 An action counts the game as ready once the handler has run in two frames in a row with nothing keeping the game from taking input: no frames left of the delay after loading or changing area, no script holding the input, no party member in an action such as walking a path, and in combat nothing moving by the game's own test.
+
+The state comes from the game's creature records, where the party has the first eight, and from the screen that scripts' messages and conversations share, which keeps up to eight paragraphs and eight options as text.
+The area is the name of the 64 × 64-tile map sector that the party stands in, which is also what a save records.
+`save` and `load` call the game's own routines as its quick save and its load screen do.
+The save routine takes its arguments in registers, so the backend calls it through a small naked function that moves a C function's arguments into them.
 
 `ddraw.dll`'s part for Avernum 5 (`src/windowing/avernum5.zig`) forwards DirectDraw to Windows' own in windowed mode, makes every surface 16-bit in system memory, and draws the primary surface into the window after each blit to it.
 It hooks DirectDraw, DirectInput and DirectSound by replacing methods in their shared vtables, because DirectDraw checks its interface pointers by their vtables.
