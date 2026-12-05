@@ -154,6 +154,24 @@ const tools = [_]Tool{
 			"\"description\":\"Take items that aren't the party's too.\"}}}",
 	},
 	.{
+		.name = "equip",
+		.kind = .{ .agent = "equip" },
+		.description = "Equips an item from a party member's pack, by its pack slot in the state, through the game's " ++
+			"own routine. An item already in that place goes to the pack, and a stack of the same kind, such as " ++
+			"arrows, takes the new ones in. In combat only the acting member can, for 1 action point. Returns the " ++
+			"item equipped and the one it replaced. " ++ action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{\"member\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":7}," ++
+			"\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":32}},\"required\":[\"member\",\"slot\"]}",
+	},
+	.{
+		.name = "unequip",
+		.kind = .{ .agent = "unequip" },
+		.description = "Takes off an item a party member has equipped, by its slot in the state's equipped list, into " ++
+			"their pack. " ++ action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{\"member\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":7}," ++
+			"\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":12}},\"required\":[\"member\",\"slot\"]}",
+	},
+	.{
 		.name = "saves",
 		.kind = .{ .agent = "saves" },
 		.description = "Lists the slots that hold a saved game, with each one's name and area. Slot 18 holds the " ++

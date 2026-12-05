@@ -216,6 +216,14 @@ pub const Item = struct {
 		return cString(item_types + self.itemType() * item_type_size, 40);
 	}
 
+	/// The equipment slot that an item of this kind goes in, or null for one
+	/// that isn't worn or wielded, such as a potion; the equip routine's table (0x447023).
+	pub fn equipmentSlot(self: Item) ?usize {
+		const kind: usize = @intCast(@as(*const volatile i16, @ptrFromInt(item_types + self.itemType() * item_type_size + 0x28)).*);
+		const slot = @as(*const volatile i16, @ptrFromInt(0x4A2658 + kind * 2)).*;
+		return if (slot < 0) null else @intCast(slot);
+	}
+
 	/// The weight of one, in tenths of a pound.
 	pub fn weight(self: Item) i16 {
 		return @as(*const volatile i16, @ptrFromInt(item_types + self.itemType() * item_type_size + 0x2E)).*;
