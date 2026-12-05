@@ -104,6 +104,22 @@ const tools = [_]Tool{
 		.schema = "{\"type\":\"object\",\"properties\":{}}",
 	},
 	.{
+		.name = "get_items",
+		.kind = .{ .agent = "get_items" },
+		.description = "Picks up items within reach of the party, through the game's inventory screen as a player " ++
+			"would, and closes it again: all of them, or the ones whose ids the state lists. Items go to member's " ++
+			"pack, or without member to the pack of the member whose inventory the game opens, and coins to the " ++
+			"party's coins. Items that aren't the party's are left unless steal " ++
+			"is true; the game then checks whether anyone sees the theft. In combat each item costs action points. " ++
+			"Returns the member, the names of the items picked up, and the ones left with why: not_yours, " ++
+			"not_in_reach, pack_full, or not_taken when the game didn't take it. " ++ action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{\"ids\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"," ++
+			"\"minimum\":0},\"minItems\":1,\"maxItems\":64,\"description\":\"Ids of items on the ground from the " ++
+			"state. Default: every item in reach.\"},\"member\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3," ++
+			"\"description\":\"The party member whose pack gets the items.\"},\"steal\":{\"type\":\"boolean\"," ++
+			"\"description\":\"Take items that aren't the party's too.\"}}}",
+	},
+	.{
 		.name = "saves",
 		.kind = .{ .agent = "saves" },
 		.description = "Lists the slots that hold a saved game, with each one's name and area. Slot 18 holds the " ++

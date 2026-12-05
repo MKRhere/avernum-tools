@@ -19,6 +19,7 @@ const common = @import("common");
 const core = @import("root");
 const actions = @import("actions.zig");
 const input = @import("input.zig");
+const items = @import("items.zig");
 const map = @import("map.zig");
 const saves = @import("saves.zig");
 const state = @import("state.zig");
@@ -169,6 +170,7 @@ const ops = [_]struct { name: []const u8, begin: *const fn (*core.Action) bool }
 	.{ .name = "move", .begin = &actions.beginMove },
 	.{ .name = "goto", .begin = &actions.beginGoto },
 	.{ .name = "wait", .begin = &actions.beginWait },
+	.{ .name = "get_items", .begin = &items.beginGetItems },
 	.{ .name = "saves", .begin = &saves.beginSaves },
 	.{ .name = "save", .begin = &saves.beginSave },
 	.{ .name = "load", .begin = &saves.beginLoad },

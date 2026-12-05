@@ -20,7 +20,7 @@ const ready_frames = 2;
 
 const max_keys = 64;
 
-const Key = struct {
+pub const Key = struct {
 	code: u8,
 	ctrl: bool = false,
 	shift: bool = false,
@@ -52,7 +52,7 @@ const names = [_]struct { name: []const u8, code: u8 }{
 /// The keypad's 0 to 9.
 const numpad = [_]u8{ 0x52, 0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49 };
 
-fn parseKey(name: []const u8) ?Key {
+pub fn parseKey(name: []const u8) ?Key {
 	var key = Key{ .code = 0 };
 	var text = name;
 
@@ -110,8 +110,13 @@ const ready = 0;
 const holding = 1;
 const releasing = 2;
 const pointing = 3;
+/// After an input, waiting until the game takes input again.
+const settling = 4;
+/// The game has taken the last input and takes the next one.
+const settled = 5;
 
 // action.values: the input handler's reads at the start of the stage, the frames in a row that the game took input, and the log line at the start.
+// The input steps also use 6 (hold_tick); each action keeps its own values in 3 to 5 and from 7.
 const stage_reads = 0;
 const ready_count = 1;
 const log_start = 2;
@@ -204,24 +209,73 @@ fn keyRead(action: *core.Action) bool {
 	return !game.ticking() or game.ticks.* != action.values[hold_tick];
 }
 
-/// keys: presses each key in turn.
-fn keysStep(action: *core.Action) callconv(.c) core.StepResult {
-	if (timedOut(action))
-		return .done;
+/// Whether the action may give the game its next input: right after the game
+/// took the last one, or once it takes input.
+fn mayStart(action: *core.Action) bool {
+	return action.stage == settled or (action.stage == ready and isReady(action));
+}
+
+/// Presses a key as one step of an action. Returns true once the game has
+/// read it and takes input again; call it on each turn until then.
+pub fn pressKey(action: *core.Action, key: Key) bool {
 	switch (action.stage) {
-		ready => if (isReady(action)) {
-			if (action.count == action.limit)
-				return finish(action);
-			holdKey(keys[@intCast(action.count)], true);
+		ready, settled => if (mayStart(action)) {
+			holdKey(key, true);
 			action.values[hold_tick] = -1;
 			startStage(action, holding);
 		},
 		holding => if (keyRead(action)) {
-			holdKey(keys[@intCast(action.count)], false);
-			action.count += 1;
-			startStage(action, ready);
+			holdKey(key, false);
+			startStage(action, settling);
+		},
+		settling => if (isReady(action)) {
+			startStage(action, settled);
+			return true;
 		},
 		else => unreachable,
+	}
+	return false;
+}
+
+/// Clicks a point as one step of an action: puts the game's cursor there, then
+/// presses and lets go of the button, each for a frame in which the game takes
+/// input; the game clicks when the button goes up, where it went down. Returns
+/// true once the game takes input again, with the mouse given back.
+pub fn clickAt(action: *core.Action, x: i32, y: i32, button: usize) bool {
+	switch (action.stage) {
+		ready, settled => if (mayStart(action)) {
+			input.takeMouse(x, y);
+			startStage(action, pointing);
+		},
+		pointing => if (framesInStage(action) >= 1) {
+			input.holdButton(button, true);
+			startStage(action, holding);
+		},
+		holding => if (framesInStage(action) >= 1) {
+			input.holdButton(button, false);
+			startStage(action, releasing);
+		},
+		releasing => if (framesInStage(action) >= 1) {
+			input.release();
+			startStage(action, settling);
+		},
+		settling => if (isReady(action)) {
+			startStage(action, settled);
+			return true;
+		},
+		else => unreachable,
+	}
+	return false;
+}
+
+/// keys: presses each key in turn.
+fn keysStep(action: *core.Action) callconv(.c) core.StepResult {
+	if (timedOut(action))
+		return .done;
+	if (pressKey(action, keys[@intCast(action.count)])) {
+		action.count += 1;
+		if (action.count == action.limit)
+			return finish(action);
 	}
 	return .wait;
 }
@@ -259,35 +313,12 @@ const click_x = 3;
 const click_y = 4;
 const click_button = 5;
 
-/// click: puts the game's cursor at the point, then presses and lets go of the
-/// button, each for a frame in which the game takes input. The game clicks when
-/// the button goes up, where it went down.
+/// click: clicks the point once the game takes input.
 fn clickStep(action: *core.Action) callconv(.c) core.StepResult {
 	if (timedOut(action))
 		return .done;
-	const button: usize = @intCast(action.values[click_button]);
-	switch (action.stage) {
-		ready => if (isReady(action)) {
-			if (action.count == 1)
-				return finish(action);
-			input.takeMouse(action.values[click_x], action.values[click_y]);
-			startStage(action, pointing);
-		},
-		pointing => if (framesInStage(action) >= 1) {
-			input.holdButton(button, true);
-			startStage(action, holding);
-		},
-		holding => if (framesInStage(action) >= 1) {
-			input.holdButton(button, false);
-			startStage(action, releasing);
-		},
-		releasing => if (framesInStage(action) >= 1) {
-			input.release();
-			action.count = 1;
-			startStage(action, ready);
-		},
-		else => unreachable,
-	}
+	if (clickAt(action, action.values[click_x], action.values[click_y], @intCast(action.values[click_button])))
+		return finish(action);
 	return .wait;
 }
 

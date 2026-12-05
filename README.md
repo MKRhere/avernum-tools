@@ -171,6 +171,7 @@ The count reads the whole town's terrain but gives only the numbers, so it shows
 | `press` | Presses the game's keys, one at a time, without dropping any. |
 | `click` | Clicks a point in the screenshot's 1024 × 768 coordinates, with the left or right button. |
 | `wait` | Waits until the game takes input. |
+| `get_items` | Picks up items in reach through the game's inventory screen, all of them or by the ids the state gives them, into a chosen party member's pack, leaving others' property alone unless asked. |
 | `saves`, `save`, `load` | Lists the slots that hold a game; saves to a slot, the first empty one unless one is given; loads a slot, also from the title screen. |
 | `screenshot` | The game's screen as the game last drew it, 1024 × 768 pixels before scaling. The game doesn't need to be in front. |
 | `launch` | Starts the game if it isn't running. |

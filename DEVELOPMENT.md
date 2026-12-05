@@ -90,6 +90,8 @@ The state comes from the game's creature records, where the party has the first 
 The area is the name of the 64 × 64-tile map sector that the party stands in, which is also what a save records.
 Items are records of 0x44 bytes: 50 in each party member's record (13 equipped, 4 for quick use and 33 in the pack), and 2000 for the loaded area's ground.
 An item on the ground that is flagged hidden, such as one in a container that hasn't been searched, is one the game neither draws nor offers to pick up.
+`get_items` opens the inventory with the g key and presses a to l, the keys that take the items in the On Ground area's boxes straight into the pack; a click there would only pick an item up onto the cursor.
+That way the game itself checks the reach, charges action points in combat, and watches for witnesses to a theft.
 
 The game keeps 3 × 3 sectors loaded around the party, and grids of 192 × 192 tiles for them: which tiles the party has seen, and for each tile the directions in which a step out of it is blocked, such as over the edge of a raised floor.
 Walls and objects are boxes in 256ths of a tile; walls run through the middle of whole tiles.
