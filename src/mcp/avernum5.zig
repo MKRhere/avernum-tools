@@ -35,6 +35,22 @@ const tools = [_]Tool{
 		.schema = "{\"type\":\"object\",\"properties\":{}}",
 	},
 	.{
+		.name = "map",
+		.kind = .{ .agent = "map" },
+		.description = "Draws the map around the party as text, with north at the top. Positions are [x, y] as in the " ++
+			"state; position is the party member's who moves. The rows run north to south and are labelled with y; " ++
+			"the ruler lines above give the digits of x for each tile column. Each tile is one character, and the " ++
+			"character between two tiles says whether a step from one to the other is blocked. The map stops at the " ++
+			"edges of the loaded area, 192 tiles across. Creatures show on every tile the party has seen, also out " ++
+			"of its sight, and the game's walk doesn't go through unexplored tiles.\n" ++
+			"Tiles: 0 to 7 party members; E hostile creature; A friendly creature; N neutral creature; # impassable " ++
+			"(wall, rock or an object such as a pillar or a table); . open ground; , unexplored.\n" ++
+			"Between tiles: | and - a step between the two tiles is blocked, as at the edge of a raised floor; + where " ++
+			"those meet.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"radius\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":20," ++
+			"\"description\":\"How many tiles around the party. Default 10.\"}}}",
+	},
+	.{
 		.name = "move",
 		.kind = .{ .agent = "move" },
 		.description = "Moves the party one or more steps in a compass direction: n (y - 1), s (y + 1), e (x + 1), " ++

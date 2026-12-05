@@ -38,6 +38,57 @@ const loaded_x: *const volatile i32 = @ptrFromInt(0x161A2DC);
 const loaded_y: *const volatile i32 = @ptrFromInt(0x161A2E0);
 const sectors = 0x1621368;
 const sector_size = 0xEF58;
+/// The loaded sectors' tiles, 192 by 192, in the grids the game keeps for them.
+const loaded_size = 192;
+
+/// A tile's place in the grids of the loaded sectors, or null outside them.
+fn loadedIndex(x: i32, y: i32) ?usize {
+	const column = x - loaded_x.* * 64;
+	const row = y - loaded_y.* * 64;
+
+	if (column < 0 or column >= loaded_size or row < 0 or row >= loaded_size)
+		return null;
+	return @intCast(column * loaded_size + row);
+}
+
+/// Whether the party has seen a tile, as the game's AutoMap shows it.
+pub fn seen(x: i32, y: i32) bool {
+	const index = loadedIndex(x, y) orelse return false;
+	return @as(*const volatile u8, @ptrFromInt(0x4E7530 + index)).* != 0;
+}
+
+/// The directions in which a step out of a tile is blocked, such as over the
+/// edge of a raised floor, a bit for each: 0 north, then counter-clockwise
+/// 1 north-west, 2 west, 3 south-west, 4 south, 5 south-east, 6 east, 7 north-east (0x42A8B0).
+pub fn blockedSteps(x: i32, y: i32) u8 {
+	const index = loadedIndex(x, y) orelse return 0;
+	return @as(*const volatile u8, @ptrFromInt(0x4CC530 + index)).*;
+}
+
+pub const step_north = 0;
+pub const step_west = 2;
+pub const step_south = 4;
+pub const step_east = 6;
+
+/// The game's test of whether a box is clear of walls, objects and, with
+/// creatures set, creatures (0x42A180). The box is a Mac rectangle in 256ths
+/// of a tile. If it isn't clear, blocker gets the creature, 1000 more than the
+/// object, or -1 for a wall.
+const box_clear: *const fn (blocker: ?*i16, creatures: c_int, top: i32, left: i32, bottom: i32, right: i32) callconv(.c) u8 =
+	@ptrFromInt(0x42A180);
+
+pub const Ground = enum { open, wall, object, outside };
+
+/// What stands on a tile, by the same box around its middle that the game's walk tests (0x46BEB1).
+pub fn ground(x: i32, y: i32) Ground {
+	var blocker: i16 = -1;
+
+	if (loadedIndex(x, y) == null)
+		return .outside;
+	if (box_clear(&blocker, 0, y * 256 + 0x40, x * 256 + 0x40, y * 256 + 0xC0, x * 256 + 0xC0) != 0)
+		return .open;
+	return if (blocker >= 1000) .object else .wall;
+}
 
 /// The name of the sector that a tile lies in, as a save names its area (0x42A070).
 pub fn area(x: i32, y: i32) []const u8 {

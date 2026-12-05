@@ -88,6 +88,10 @@ An action counts the game as ready once the handler has run in two frames in a r
 
 The state comes from the game's creature records, where the party has the first eight, and from the screen that scripts' messages and conversations share, which keeps up to eight paragraphs and eight options as text.
 The area is the name of the 64 × 64-tile map sector that the party stands in, which is also what a save records.
+
+The game keeps 3 × 3 sectors loaded around the party, and grids of 192 × 192 tiles for them: which tiles the party has seen, and for each tile the directions in which a step out of it is blocked, such as over the edge of a raised floor.
+Walls and objects are boxes in 256ths of a tile; walls run through the middle of whole tiles.
+`map` tests each tile with the game's own test of a box around the tile's middle, the one its walk uses for the target, and draws a blocked step between two tiles as A3's map draws a wall.
 `goto` calls the routine that a click on the ground and a step with the keypad both end in: it finds a path for the party member who moves and sets them walking it, and the world's ticks then walk it.
 `save` and `load` call the game's own routines as its quick save and its load screen do.
 The save routine takes its arguments in registers, so the backend calls it through a small naked function that moves a C function's arguments into them.

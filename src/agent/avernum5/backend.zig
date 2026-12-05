@@ -19,6 +19,7 @@ const common = @import("common");
 const core = @import("root");
 const actions = @import("actions.zig");
 const input = @import("input.zig");
+const map = @import("map.zig");
 const saves = @import("saves.zig");
 const state = @import("state.zig");
 const directx = common.directx;
@@ -162,6 +163,7 @@ fn beginState(action: *core.Action) bool {
 const ops = [_]struct { name: []const u8, begin: *const fn (*core.Action) bool }{
 	.{ .name = "screenshot", .begin = &beginScreenshot },
 	.{ .name = "state", .begin = &beginState },
+	.{ .name = "map", .begin = &map.beginMap },
 	.{ .name = "keys", .begin = &actions.beginKeys },
 	.{ .name = "click", .begin = &actions.beginClick },
 	.{ .name = "move", .begin = &actions.beginMove },
