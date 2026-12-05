@@ -1,6 +1,7 @@
 //! Avernum 5's state as JSON: the mode, what the game is asking, the party and
 //! the creatures around it.
 
+const std = @import("std");
 const json = @import("common").json;
 const game = @import("game.zig");
 
@@ -68,6 +69,77 @@ fn distance(a: game.Creature, b: game.Creature) u32 {
 	return @max(@abs(a.x() - b.x()), @abs(a.y() - b.y()));
 }
 
+/// A weight in pounds from the game's tenths, with the tenth only when it isn't 0.
+fn writePounds(out: *json.Writer, tenths: i16) void {
+	var text: [16]u8 = undefined;
+	const pounds = @divTrunc(tenths, 10);
+	const tenth = @rem(tenths, 10);
+
+	out.raw(if (tenth == 0)
+		std.fmt.bufPrint(&text, "{d}", .{pounds}) catch unreachable
+	else
+		std.fmt.bufPrint(&text, "{d}.{d}", .{ pounds, tenth }) catch unreachable);
+}
+
+fn writeItemMembers(out: *json.Writer, item: game.Item) void {
+	out.key("name");
+	out.string(item.name());
+	if (item.charges() > 0) {
+		out.key("charges");
+		out.int(item.charges());
+	}
+	if (item.weight() > 0) {
+		out.key("weight");
+		writePounds(out, item.weight());
+	}
+	if (item.notYours()) {
+		out.key("not_yours");
+		out.boolean(true);
+	}
+}
+
+/// A party member's items from one slot to another, each with its slot.
+fn writeMemberItems(out: *json.Writer, member: usize, first: usize, count: usize) void {
+	out.arrayBegin();
+	for (first..first + count) |slot| {
+		const item = game.memberItem(member, slot);
+		if (!item.exists())
+			continue;
+		out.objectBegin();
+		out.key("slot");
+		out.int(@intCast(slot - first));
+		writeItemMembers(out, item);
+		out.objectEnd();
+	}
+	out.arrayEnd();
+}
+
+/// The items the party could see on the ground around a creature.
+fn writeGroundItems(out: *json.Writer, centre: game.Creature) void {
+	out.arrayBegin();
+	for (0..game.ground_item_count) |index| {
+		const item = game.groundItem(index);
+		if (!item.exists() or item.hidden() or !item.onLevel() or !game.seen(item.x(), item.y()))
+			continue;
+		const away = @max(@abs(item.x() - centre.x()), @abs(item.y() - centre.y()));
+		if (away > creature_range)
+			continue;
+		out.objectBegin();
+		out.key("id");
+		out.int(@intCast(index));
+		writeItemMembers(out, item);
+		out.key("position");
+		out.arrayBegin();
+		out.int(item.x());
+		out.int(item.y());
+		out.arrayEnd();
+		out.key("distance");
+		out.int(away);
+		out.objectEnd();
+	}
+	out.arrayEnd();
+}
+
 /// What every action returns besides its own results: the mode, what the game
 /// is asking, and where the party member who moves stands.
 pub fn writeBrief(out: *json.Writer) void {
@@ -115,6 +187,12 @@ pub fn write(out: *json.Writer) void {
 		out.int(member.energy());
 		out.key("energy_max");
 		out.int(member.energyMax());
+		out.key("equipped");
+		writeMemberItems(out, index, 0, game.equipment_slots);
+		out.key("quick");
+		writeMemberItems(out, index, game.first_quick_slot, game.quick_slots);
+		out.key("pack");
+		writeMemberItems(out, index, game.first_pack_slot, game.pack_slots);
 		out.objectEnd();
 	}
 	out.arrayEnd();
@@ -140,4 +218,6 @@ pub fn write(out: *json.Writer) void {
 		out.objectEnd();
 	}
 	out.arrayEnd();
+	out.key("items");
+	writeGroundItems(out, centre);
 }

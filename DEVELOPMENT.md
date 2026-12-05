@@ -88,6 +88,8 @@ An action counts the game as ready once the handler has run in two frames in a r
 
 The state comes from the game's creature records, where the party has the first eight, and from the screen that scripts' messages and conversations share, which keeps up to eight paragraphs and eight options as text.
 The area is the name of the 64 × 64-tile map sector that the party stands in, which is also what a save records.
+Items are records of 0x44 bytes: 50 in each party member's record (13 equipped, 4 for quick use and 33 in the pack), and 2000 for the loaded area's ground.
+An item on the ground that is flagged hidden, such as one in a container that hasn't been searched, is one the game neither draws nor offers to pick up.
 
 The game keeps 3 × 3 sectors loaded around the party, and grids of 192 × 192 tiles for them: which tiles the party has seen, and for each tile the directions in which a step out of it is blocked, such as over the edge of a raised floor.
 Walls and objects are boxes in 256ths of a tile; walls run through the middle of whole tiles.

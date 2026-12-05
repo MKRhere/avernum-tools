@@ -28,10 +28,13 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "state" },
 		.description = "Returns the mode (title, world or combat), the screen open over the world by its number, with " ++
 			"the text and options of a script's message (screen 18; press the option's number to choose it), the " ++
-			"area, the coins, the party (slot, name, position, hp, energy), in combat the slot of the party member " ++
-			"acting, and the creatures within 12 tiles on the party's level (id, name, attitude, position, distance, " ++
-			"hp). Positions are [x, y] on the map: x grows to the east and y to the south; on the screen north is up " ++
-			"and to the right.",
+			"area, the coins, the party (slot, name, position, hp, energy, and the items equipped, for quick use and " ++
+			"in the pack, each by its slot), in combat the slot of the party member acting, the creatures within 12 " ++
+			"tiles on the party's level (id, name, attitude, position, distance, hp), and the items on the ground " ++
+			"within 12 tiles that the party has seen (id, name, position, distance). An item has charges when it is a " ++
+			"stack or has uses, its weight for one in pounds, and not_yours when taking it is stealing; items still " ++
+			"hidden, such as in a container that hasn't been searched, aren't listed. Positions are [x, y] on the " ++
+			"map: x grows to the east and y to the south; on the screen north is up and to the right.",
 		.schema = "{\"type\":\"object\",\"properties\":{}}",
 	},
 	.{

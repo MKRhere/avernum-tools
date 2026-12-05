@@ -187,6 +187,87 @@ pub fn creature(index: usize) Creature {
 	return .{ .address = creatures + index * creature_size };
 }
 
+/// An item, 0x44 bytes, as party members hold them and as they lie on the ground.
+pub const Item = struct {
+	address: usize,
+
+	fn word(self: Item, offset: usize) i16 {
+		return @as(*const volatile i16, @ptrFromInt(self.address + offset)).*;
+	}
+
+	fn long(self: Item, offset: usize) i32 {
+		return @as(*const volatile i32, @ptrFromInt(self.address + offset)).*;
+	}
+
+	fn itemType(self: Item) usize {
+		return @intCast(self.word(0));
+	}
+
+	pub fn exists(self: Item) bool {
+		return self.word(0) >= 0;
+	}
+
+	pub fn name(self: Item) []const u8 {
+		return cString(item_types + self.itemType() * item_type_size, 40);
+	}
+
+	/// The weight of one, in tenths of a pound.
+	pub fn weight(self: Item) i16 {
+		return @as(*const volatile i16, @ptrFromInt(item_types + self.itemType() * item_type_size + 0x2E)).*;
+	}
+
+	/// How many there are of a stackable item, or the charges left; 0 for a single item.
+	pub fn charges(self: Item) i16 {
+		return self.word(0x40);
+	}
+
+	/// The item belongs to someone, and taking it is stealing (0x40F1F7).
+	pub fn notYours(self: Item) bool {
+		return self.word(0x42) & 1 != 0;
+	}
+
+	/// The item isn't drawn and can't be taken until the party finds it, such as in a container (0x40E971).
+	pub fn hidden(self: Item) bool {
+		return self.word(0x42) & 2 != 0;
+	}
+
+	/// The tile of an item on the ground.
+	pub fn x(self: Item) i32 {
+		return self.long(0xC);
+	}
+
+	pub fn y(self: Item) i32 {
+		return self.long(0x10);
+	}
+
+	pub fn onLevel(self: Item) bool {
+		return self.long(0x14) == level.*;
+	}
+};
+
+/// Item types: the name in the first 40 bytes, and the weight of one at 0x2E.
+const item_types = 0x16D2A68;
+const item_type_size = 0x5C;
+
+/// The items on the ground in the loaded area.
+pub const ground_item_count = 2000;
+const ground_items = 0xE328B0;
+
+pub fn groundItem(index: usize) Item {
+	return .{ .address = ground_items + index * 0x44 };
+}
+
+/// A party member's items: 13 equipped, 4 for quick use, and 33 in the pack.
+pub const equipment_slots = 13;
+pub const quick_slots = 4;
+pub const pack_slots = 33;
+pub const first_quick_slot = equipment_slots;
+pub const first_pack_slot = equipment_slots + quick_slots;
+
+pub fn memberItem(member: usize, slot: usize) Item {
+	return .{ .address = creature(member).address + 0x4C0 + slot * 0x44 };
+}
+
 /// Whether a party slot holds a member who is alive, by the game's own test (0x4499B0).
 pub fn inParty(index: usize) bool {
 	const member = creature(index);
