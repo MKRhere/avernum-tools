@@ -5,7 +5,7 @@
 //! The MCP server loads the agent into the running game with LoadLibraryA. The
 //! core answers the pipe on a thread of its own and hands each request to the
 //! game's thread, where it runs on the turns that the game's backend gives it.
-//! Each game has a backend, written in C against core.h, which puts in the
+//! Each game has a backend, in C against core.h or in Zig, which puts in the
 //! hooks that give the core its turns and does each request's work.
 
 const std = @import("std");
@@ -65,6 +65,8 @@ const avernum5 = @import("avernum5/backend.zig");
 
 var module: windows.HMODULE = undefined;
 var backend: ?*const Backend = null;
+/// Whether the backend has put in its hooks. Used on the pipe thread only.
+var started = false;
 
 // Requests pass from the pipe thread to the game thread through these, under lock.
 var lock: windows.CRITICAL_SECTION = undefined;
@@ -257,8 +259,38 @@ fn contains(text: []const u8, part: []const u8) bool {
 	return std.mem.find(u8, text, part) != null;
 }
 
+/// The backend for the game this process runs, or the reason there is none.
+fn findBackend() union(enum) { found: *const Backend, missing: []const u8 } {
+	return switch (common.games.identify()) {
+		.avernum_3 => .{ .found = &avernum3_backend },
+		.avernum_5 => .{ .found = &avernum5.backend },
+		.unknown => .{ .missing = "this is not an Avernum game that the agent knows" },
+	};
+}
+
+/// Starts the backend if it hasn't started, and returns why it can't, or null.
+/// The server may load the agent while the game is still starting, so a
+/// request that finds the backend not started tries again.
+fn start() ?[]const u8 {
+	if (started)
+		return null;
+	switch (findBackend()) {
+		.found => |found| {
+			backend = found;
+			if (found.check()) |message|
+				return std.mem.span(message);
+		},
+		.missing => |message| return message,
+	}
+	backend.?.start();
+	// The game thread may be waiting for input; this sends it round its loop into the backend's hook.
+	backend.?.wake();
+	started = true;
+	return null;
+}
+
 /// Answers requests from one client until it disconnects. Returns true if the client asked the agent to unload.
-fn serve(pipe: windows.HANDLE, startup_error: ?[]const u8) bool {
+fn serve(pipe: windows.HANDLE) bool {
 	var line: json.Buffer = .{};
 	defer line.free();
 	var chunk: [4096]u8 = undefined;
@@ -274,13 +306,9 @@ fn serve(pipe: windows.HANDLE, startup_error: ?[]const u8) bool {
 			std.mem.copyForwards(u8, data[0 .. line.length - size - 1], data[size + 1 .. line.length]);
 			line.length -= size + 1;
 
-			const unload = contains(text, "\"op\":\"unload\"");
-			if (startup_error != null and !unload) {
-				writeError(pipe, startup_error.?);
+			if (contains(text, "\"op\":\"unload\"")) {
 				allocator.free(text);
-			} else if (unload) {
-				allocator.free(text);
-				if (startup_error != null or requestUnload()) {
+				if (!started or requestUnload()) {
 					writeLine(pipe, "{\"unloaded\":true}");
 					return true;
 				}
@@ -293,6 +321,11 @@ fn serve(pipe: windows.HANDLE, startup_error: ?[]const u8) bool {
 					protocol.version, windows.GetCurrentProcessId(),
 				}) catch unreachable);
 				allocator.free(text);
+			} else if (start()) |message| {
+				var reason: [256]u8 = undefined;
+
+				writeError(pipe, std.fmt.bufPrint(&reason, "the agent can't run in this game: {s}", .{message}) catch message);
+				allocator.free(text);
 			} else {
 				runRequest(pipe, text);
 			}
@@ -301,34 +334,11 @@ fn serve(pipe: windows.HANDLE, startup_error: ?[]const u8) bool {
 	return false;
 }
 
-/// The backend for the game this process runs, or the reason there is none.
-fn findBackend() union(enum) { found: *const Backend, missing: []const u8 } {
-	return switch (common.games.identify()) {
-		.avernum_3 => .{ .found = &avernum3_backend },
-		.avernum_5 => .{ .found = &avernum5.backend },
-		.unknown => .{ .missing = "this is not an Avernum game that the agent knows" },
-	};
-}
-
 fn pipeThread(parameter: ?*anyopaque) callconv(.winapi) windows.DWORD {
 	_ = parameter;
-	var startup_error: ?[]const u8 = null;
 	var name_buffer: [64]u8 = undefined;
 
-	switch (findBackend()) {
-		.found => |found| {
-			backend = found;
-			if (found.check()) |message|
-				startup_error = std.mem.span(message);
-		},
-		.missing => |message| startup_error = message,
-	}
-	if (startup_error == null) {
-		backend.?.start();
-		// The game thread may be waiting for input; this sends it round its loop into the backend's hook.
-		backend.?.wake();
-	}
-
+	_ = start();
 	const name = protocol.pipeName(&name_buffer, windows.GetCurrentProcessId());
 	while (true) {
 		const pipe = windows.CreateNamedPipeA(name, windows.PIPE_ACCESS_DUPLEX,
@@ -341,7 +351,7 @@ fn pipeThread(parameter: ?*anyopaque) callconv(.winapi) windows.DWORD {
 			_ = windows.CloseHandle(pipe);
 			continue;
 		}
-		const unload = serve(pipe, startup_error);
+		const unload = serve(pipe);
 		_ = windows.FlushFileBuffers(pipe);
 		_ = windows.DisconnectNamedPipe(pipe);
 		_ = windows.CloseHandle(pipe);
