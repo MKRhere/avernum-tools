@@ -53,6 +53,8 @@ const clicked_item = 4;
 const box_key = 5;
 /// The party member to give the items to, or -1 for the one whose inventory the g key opens.
 const member = 7;
+const close_tries = 8;
+const max_close_tries = 3;
 
 const opening = 0;
 const switching = 1;
@@ -188,9 +190,14 @@ fn getItemsStep(action: *core.Action) callconv(.c) core.StepResult {
 			}
 			action.values[phase] = choosing;
 		},
-		closing => if (game.screen.* != screen_inventory or actions.pressKey(action, actions.parseKey("escape").?)) {
-			writeResults(action);
-			return actions.finish(action);
+		closing => {
+			if (game.screen.* != screen_inventory or action.values[close_tries] == max_close_tries) {
+				writeResults(action);
+				return actions.finish(action);
+			}
+			// The game has once let an escape go by without closing the screen, so the action tries again.
+			if (actions.pressKey(action, actions.parseKey("escape").?))
+				action.values[close_tries] += 1;
 		},
 		else => unreachable,
 	}
@@ -234,6 +241,7 @@ pub fn beginGetItems(action: *core.Action) bool {
 		return false;
 	}
 	action.values[member] = receiver;
+	action.values[close_tries] = 0;
 	tried = @splat(false);
 	picked_count = 0;
 	left_count = 0;
