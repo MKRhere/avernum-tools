@@ -48,7 +48,7 @@ It changes one byte of the game's code for each, and only where that code is wha
 ### Avernum 5
 
 The game starts in the resizable window, at the largest whole-number scale that fits the screen, and never changes the display's resolution or colours.
-Its own cursor follows the mouse over the game, and the Windows cursor shows only outside it.
+Its own cursor follows the mouse over the game while the window is in front, and the Windows cursor shows everywhere else, also over the game while another window is in front.
 Pointing at the edge of the window scrolls the view, as the edge of the screen does in fullscreen; moving a little past the edge, onto the window's frame or the desktop beside it, keeps it scrolling.
 The view stops scrolling when the mouse moves further away or onto another window, and while another window is in front.
 The game keeps running while its window isn't focused, with its sounds and music, and it doesn't take keys or clicks meant for other windows.

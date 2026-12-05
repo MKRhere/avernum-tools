@@ -42,6 +42,7 @@ pub const WM_KEYDOWN = 0x0100;
 pub const WM_SIZING = 0x0214;
 pub const WA_INACTIVE = 0;
 pub const HTCLIENT = 1;
+pub const IDC_ARROW: usize = 32512;
 pub const VK_F11 = 0x7A;
 pub const SIZE_MINIMIZED = 1;
 pub const WMSZ_LEFT = 1;
@@ -252,6 +253,8 @@ pub extern "user32" fn MonitorFromWindow(window: HWND, flags: DWORD) callconv(.w
 pub extern "user32" fn MoveWindow(window: HWND, x: c_int, y: c_int, width: c_int, height: c_int, repaint: BOOL) callconv(.winapi) BOOL;
 pub extern "user32" fn ScreenToClient(window: HWND, point: *POINT) callconv(.winapi) BOOL;
 pub extern "user32" fn SetCursor(cursor: ?HCURSOR) callconv(.winapi) ?HCURSOR;
+/// name is a resource name, or a number such as IDC_ARROW for one of Windows' own cursors.
+pub extern "user32" fn LoadCursorW(instance: ?HINSTANCE, name: usize) callconv(.winapi) ?HCURSOR;
 pub extern "user32" fn SetWindowLongW(window: HWND, index: c_int, value: i32) callconv(.winapi) i32;
 pub extern "user32" fn SetWindowPos(window: HWND, after: ?HWND, x: c_int, y: c_int, width: c_int, height: c_int, flags: UINT) callconv(.winapi) BOOL;
 pub extern "user32" fn ClientToScreen(window: HWND, point: *POINT) callconv(.winapi) BOOL;

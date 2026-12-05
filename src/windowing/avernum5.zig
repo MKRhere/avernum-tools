@@ -177,6 +177,16 @@ fn inFront() bool {
 	return windows.GetForegroundWindow() == target;
 }
 
+/// Whether the Windows cursor is over a window rather than over one in front of it.
+fn cursorOverWindow(target: windows.HWND) bool {
+	var point: windows.POINT = .{};
+
+	if (windows.GetCursorPos(&point) == 0)
+		return false;
+	const under = windows.WindowFromPoint(point) orelse return false;
+	return windows.GetAncestor(under, windows.GA_ROOT) == target;
+}
+
 /// The band along the screen's edges in which the game scrolls its view while
 /// its cursor is there (0x42F570), in game pixels.
 const scroll_band = 30;
@@ -435,7 +445,12 @@ fn windowProc(target: windows.HWND, message: windows.UINT, wparam: usize, lparam
 	switch (message) {
 		// The game stops running while it isn't active, and it isn't told when another window comes in front.
 		windows.WM_ACTIVATEAPP => if (wparam == 0) return 0,
-		windows.WM_ACTIVATE => if (wparam & 0xFFFF == windows.WA_INACTIVE) return 0,
+		windows.WM_ACTIVATE => if (wparam & 0xFFFF == windows.WA_INACTIVE) {
+			// The game no longer follows the mouse, so a cursor resting over it shows again without waiting for a move.
+			if (cursorOverWindow(target))
+				_ = windows.SetCursor(windows.LoadCursorW(null, windows.IDC_ARROW));
+			return 0;
+		},
 		windows.WM_KILLFOCUS => return 0,
 		// Bit 30 marks auto-repeat.
 		windows.WM_KEYDOWN => if (wparam == windows.VK_F11) {
@@ -452,9 +467,10 @@ fn windowProc(target: windows.HWND, message: windows.UINT, wparam: usize, lparam
 			setView(@intCast(size & 0xFFFF), @intCast(size >> 16 & 0xFFFF));
 			_ = windows.InvalidateRect(target, null, 1);
 		},
-		// The game draws its own cursor; the Windows one shows only outside the client area.
+		// The game draws its own cursor while it follows the mouse, which is while the window is in front;
+		// the Windows one shows outside the client area, and over it while another window is in front.
 		windows.WM_SETCURSOR => if (lparam & 0xFFFF == windows.HTCLIENT) {
-			_ = windows.SetCursor(null);
+			_ = windows.SetCursor(if (inFront()) null else windows.LoadCursorW(null, windows.IDC_ARROW));
 			return 1;
 		},
 		windows.WM_PAINT => {
