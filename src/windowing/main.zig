@@ -8,6 +8,7 @@
 const std = @import("std");
 const common = @import("common");
 const windows = common.windows;
+const avernum5 = @import("avernum5.zig");
 
 /// Inside the game there is nowhere to show a panic's message, and the default handler's stack traces add over 300 KB.
 pub const panic = std.debug.no_panic;
@@ -43,15 +44,23 @@ export fn DirectDrawCreate(guid: ?*anyopaque, ddraw: *?*anyopaque, outer: ?*anyo
 	if (system_direct_draw_create == null)
 		system_direct_draw_create = systemDirectDrawCreate();
 	const create = system_direct_draw_create orelse return windows.E_FAIL;
-	return create(guid, ddraw, outer);
+	const result = create(guid, ddraw, outer);
+	if (game == .avernum_5 and result >= 0) {
+		if (ddraw.*) |created|
+			avernum5.directDrawCreated(created);
+	}
+	return result;
 }
 
 pub export fn DllMain(instance: windows.HINSTANCE, reason: windows.DWORD, reserved: ?*anyopaque) callconv(.winapi) windows.BOOL {
 	_ = reserved;
 	if (reason == windows.DLL_PROCESS_ATTACH) {
 		game = common.games.identify();
-		if (game == .avernum_3)
-			avernum3_window_start(instance);
+		switch (game) {
+			.avernum_3 => avernum3_window_start(instance),
+			.avernum_5 => avernum5.start(),
+			.unknown => {},
+		}
 	}
 	return 1;
 }

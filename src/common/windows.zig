@@ -17,6 +17,45 @@ pub const HGLOBAL = *anyopaque;
 pub const FARPROC = *const fn () callconv(.winapi) isize;
 pub const ThreadProc = *const fn (?*anyopaque) callconv(.winapi) DWORD;
 pub const WindowEnumProc = *const fn (HWND, isize) callconv(.winapi) BOOL;
+pub const WNDPROC = *const fn (HWND, UINT, usize, isize) callconv(.winapi) isize;
+pub const HMONITOR = *opaque {};
+pub const HCURSOR = *opaque {};
+
+pub const WS_POPUP: DWORD = 0x80000000;
+pub const WS_VISIBLE: DWORD = 0x10000000;
+pub const WS_CLIPCHILDREN: DWORD = 0x02000000;
+pub const WS_OVERLAPPEDWINDOW: DWORD = 0x00CF0000;
+pub const GWL_STYLE: c_int = -16;
+pub const GWL_WNDPROC: c_int = -4;
+pub const SWP_NOZORDER = 0x0004;
+pub const SWP_NOACTIVATE = 0x0010;
+pub const SWP_FRAMECHANGED = 0x0020;
+pub const MONITOR_DEFAULTTONEAREST = 2;
+pub const WM_SIZE = 0x0005;
+pub const WM_ACTIVATE = 0x0006;
+pub const WM_KILLFOCUS = 0x0008;
+pub const WM_PAINT = 0x000F;
+pub const WM_ACTIVATEAPP = 0x001C;
+pub const WM_SETCURSOR = 0x0020;
+pub const WM_KEYDOWN = 0x0100;
+pub const WM_SIZING = 0x0214;
+pub const WA_INACTIVE = 0;
+pub const HTCLIENT = 1;
+pub const VK_F11 = 0x7A;
+pub const SIZE_MINIMIZED = 1;
+pub const WMSZ_LEFT = 1;
+pub const WMSZ_TOP = 3;
+pub const WMSZ_TOPLEFT = 4;
+pub const WMSZ_TOPRIGHT = 5;
+pub const WMSZ_BOTTOM = 6;
+pub const WMSZ_BOTTOMLEFT = 7;
+
+pub const MONITORINFO = extern struct {
+	size: DWORD = @sizeOf(MONITORINFO),
+	monitor: RECT = .{},
+	work: RECT = .{},
+	flags: DWORD = 0,
+};
 
 pub const INVALID_HANDLE_VALUE: HANDLE = @ptrFromInt(~@as(usize, 0));
 pub const MAX_PATH = 260;
@@ -53,6 +92,7 @@ pub const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: isize = -4;
 pub const PW_CLIENTONLY = 0x1;
 pub const PW_RENDERFULLCONTENT = 0x2;
 pub const SRCCOPY = 0x00CC0020;
+pub const COLORONCOLOR = 3;
 pub const HALFTONE = 4;
 pub const BI_RGB = 0;
 pub const DIB_RGB_COLORS = 0;
@@ -196,6 +236,23 @@ pub extern "kernel32" fn VirtualFreeEx(process: HANDLE, address: *anyopaque, siz
 pub extern "kernel32" fn WaitNamedPipeA(name: [*:0]const u8, timeout: DWORD) callconv(.winapi) BOOL;
 pub extern "kernel32" fn WriteProcessMemory(process: HANDLE, address: *anyopaque, buffer: *const anyopaque, size: usize, written: ?*usize) callconv(.winapi) BOOL;
 
+pub extern "user32" fn AdjustWindowRectExForDpi(rect: *RECT, style: DWORD, menu: BOOL, extended_style: DWORD, dpi: UINT) callconv(.winapi) BOOL;
+pub extern "user32" fn CallWindowProcW(procedure: WNDPROC, window: HWND, message: UINT, wparam: usize, lparam: isize) callconv(.winapi) isize;
+pub extern "user32" fn CreateWindowExW(extended_style: DWORD, class_name: ?[*:0]const u16, title: ?[*:0]const u16, style: DWORD, x: c_int, y: c_int, width: c_int, height: c_int, parent: ?HWND, menu: ?*anyopaque, instance: ?HINSTANCE, parameter: ?*anyopaque) callconv(.winapi) ?HWND;
+pub extern "user32" fn GetCursorPos(point: *POINT) callconv(.winapi) BOOL;
+pub extern "user32" fn GetDesktopWindow() callconv(.winapi) HWND;
+pub extern "user32" fn GetDpiForWindow(window: HWND) callconv(.winapi) UINT;
+pub extern "user32" fn GetForegroundWindow() callconv(.winapi) ?HWND;
+pub extern "user32" fn GetMonitorInfoW(monitor: HMONITOR, information: *MONITORINFO) callconv(.winapi) BOOL;
+pub extern "user32" fn GetWindowLongW(window: HWND, index: c_int) callconv(.winapi) i32;
+pub extern "user32" fn InvalidateRect(window: ?HWND, rect: ?*const RECT, erase: BOOL) callconv(.winapi) BOOL;
+pub extern "user32" fn IsIconic(window: HWND) callconv(.winapi) BOOL;
+pub extern "user32" fn MonitorFromWindow(window: HWND, flags: DWORD) callconv(.winapi) ?HMONITOR;
+pub extern "user32" fn MoveWindow(window: HWND, x: c_int, y: c_int, width: c_int, height: c_int, repaint: BOOL) callconv(.winapi) BOOL;
+pub extern "user32" fn ScreenToClient(window: HWND, point: *POINT) callconv(.winapi) BOOL;
+pub extern "user32" fn SetCursor(cursor: ?HCURSOR) callconv(.winapi) ?HCURSOR;
+pub extern "user32" fn SetWindowLongW(window: HWND, index: c_int, value: i32) callconv(.winapi) i32;
+pub extern "user32" fn SetWindowPos(window: HWND, after: ?HWND, x: c_int, y: c_int, width: c_int, height: c_int, flags: UINT) callconv(.winapi) BOOL;
 pub extern "user32" fn ClientToScreen(window: HWND, point: *POINT) callconv(.winapi) BOOL;
 pub extern "user32" fn EnumThreadWindows(thread_id: DWORD, callback: WindowEnumProc, parameter: isize) callconv(.winapi) BOOL;
 pub extern "user32" fn FindWindowA(class_name: ?[*:0]const u8, title: ?[*:0]const u8) callconv(.winapi) ?HWND;

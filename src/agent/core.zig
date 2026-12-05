@@ -100,18 +100,12 @@ export fn request_int(action: *Action, key: [*:0]const u8, fallback: c_int) c_in
 }
 
 export fn import_slot(library: [*:0]const u8, function: [*:0]const u8) ?*usize {
-	return common.image.importSlot(std.mem.span(library), std.mem.span(function));
+	return common.image.importSlot(std.mem.span(library), .{ .name = std.mem.span(function) });
 }
 
 /// Replaces an import of the game and returns what was there.
 export fn replace_import(library: [*:0]const u8, function: [*:0]const u8, replacement: usize) usize {
-	const slot = import_slot(library, function) orelse return 0;
-	var protection: windows.DWORD = undefined;
-
-	_ = windows.VirtualProtect(slot, @sizeOf(usize), windows.PAGE_READWRITE, &protection);
-	const previous = @atomicRmw(usize, slot, .Xchg, replacement, .seq_cst);
-	_ = windows.VirtualProtect(slot, @sizeOf(usize), protection, &protection);
-	return previous;
+	return common.image.replaceImport(std.mem.span(library), .{ .name = std.mem.span(function) }, replacement);
 }
 
 /// Overwrites the game's code.

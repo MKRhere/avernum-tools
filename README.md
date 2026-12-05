@@ -2,8 +2,8 @@
 
 Tools for Spiderweb Software's Avernum games: a resizable window, and an MCP server that lets a Claude session play the game.
 
-So far only Avernum 3 has been worked on: the Windows release from 2002, as GOG sells it.
-The agent relies on addresses in that executable, and checks that it is running in that exact build before it changes anything.
+The window works with Avernum 3 and Avernum 5, and the MCP server with Avernum 3: the Windows releases from 2002 and 2008, as GOG sells them.
+The tools rely on addresses in those executables, and check that they are running in one of those exact builds before they change anything.
 
 To build the tools from source, see [DEVELOPMENT.md](https://github.com/MKRhere/avernum-tools/blob/master/DEVELOPMENT.md).
 
@@ -30,14 +30,25 @@ Keep `avernum-mcp.exe` and `avernum-agent.dll` together in a folder you can writ
 
 ## 2. The window
 
-Copy `ddraw.dll` into the game folder, next to `Avernum 3.exe`.
-The game's "Avernum takes up full screen" setting then chooses between a borderless window that covers the monitor and a normal resizable one.
-F11 switches between the two while playing, until the game next applies its setting.
+Copy `ddraw.dll` into the game folder, next to `Avernum 3.exe` or `Avernum 5.exe`.
+The game then runs in a window that keeps the picture at 4:3, scaled to the window's size, or in a borderless window that covers the monitor.
+F11 switches between the two while playing.
+In any other program the DLL passes DirectDraw on to Windows' own and changes nothing.
+
+### Avernum 3
+
+The game's "Avernum takes up full screen" setting chooses which window the game starts in, and applies again when it changes.
 The mouse wheel scrolls the list under the pointer: the message log, the inventory, a shop, or a list on the character info screen.
 Tab shows the game's AutoMap enlarged over the game, drawn by the game itself; Tab, Escape or a click hides it, and other keys still reach the game.
 
 The DLL also keeps the game going while its window isn't focused: sounds and music keep playing, and creatures' speech and AutoCombat carry on.
 It changes one byte of the game's code for each, and only where that code is what the DLL expects.
+
+### Avernum 5
+
+The game starts in the resizable window, at the largest whole-number scale that fits the screen, and never changes the display's resolution or colours.
+Its own cursor follows the mouse over the game, and the Windows cursor shows only outside it.
+The game keeps running while its window isn't focused, with its sounds and music, and it doesn't take keys or clicks meant for other windows.
 
 ## 3. The MCP server
 

@@ -85,8 +85,14 @@ fn text(rva: u32) [:0]const u8 {
 	return std.mem.span(@as([*:0]const u8, @ptrCast(base() + rva)));
 }
 
-/// The import address table slot of a function the executable imports by name, or null.
-pub fn importSlot(library: []const u8, function: []const u8) ?*usize {
+/// A function the executable imports, by name or by ordinal.
+pub const Import = union(enum) {
+	name: []const u8,
+	ordinal: u16,
+};
+
+/// The import address table slot of a function the executable imports, or null.
+pub fn importSlot(library: []const u8, function: Import) ?*usize {
 	const start = base();
 	const directory = headers().optional_header.data_directory[import_directory];
 	var descriptor: [*]const ImportDescriptor = @ptrCast(@alignCast(start + directory.virtual_address));
@@ -98,12 +104,26 @@ pub fn importSlot(library: []const u8, function: []const u8) ?*usize {
 		const slots: [*]usize = @ptrCast(@alignCast(start + descriptor[0].first_thunk));
 		var i: usize = 0;
 		while (names[i] != 0) : (i += 1) {
-			if (names[i] & import_by_ordinal != 0)
-				continue;
-			// The name follows a two-byte hint.
-			if (std.mem.eql(u8, text(names[i] + 2), function))
+			const by_ordinal = names[i] & import_by_ordinal != 0;
+			const found = switch (function) {
+				.ordinal => |ordinal| by_ordinal and names[i] & 0xFFFF == ordinal,
+				// The name follows a two-byte hint.
+				.name => |name| !by_ordinal and std.mem.eql(u8, text(names[i] + 2), name),
+			};
+			if (found)
 				return &slots[i];
 		}
 	}
 	return null;
+}
+
+/// Replaces an import of the executable and returns what was there, or 0 if the executable doesn't import it.
+pub fn replaceImport(library: []const u8, function: Import, replacement: usize) usize {
+	const slot = importSlot(library, function) orelse return 0;
+	var protection: windows.DWORD = undefined;
+
+	_ = windows.VirtualProtect(slot, @sizeOf(usize), windows.PAGE_READWRITE, &protection);
+	const previous = @atomicRmw(usize, slot, .Xchg, replacement, .seq_cst);
+	_ = windows.VirtualProtect(slot, @sizeOf(usize), protection, &protection);
+	return previous;
 }
