@@ -1,9 +1,9 @@
 /*
- * Replacement ddraw.dll for Avernum 3 (Windows, 2002).
+ * ddraw.dll's window for Avernum 3 (Windows, 2002).
  *
  * The game imports DirectDrawCreate from ddraw.dll and uses DirectDraw only to
- * switch the display to 800x600. Windows loads this DLL from the game folder
- * instead of the system ddraw.dll.
+ * switch the display to 800x600; main.c makes that call fail, so the game
+ * keeps the display as it is.
  *
  * The game draws with GDI to the device contexts of its main window and of its
  * dialogs, which are separate top-level windows. This DLL gives the game a
@@ -18,6 +18,8 @@
  */
 #include <windows.h>
 #include <string.h>
+
+#include "avernum3.h"
 
 #define GAME_WIDTH 800
 #define GAME_HEIGHT 600
@@ -1566,55 +1568,39 @@ static void patch_background_play(void)
 	}
 }
 
-/*
- * The game treats a failed DirectDrawCreate as "DirectDraw is not installed":
- * it doesn't ask about the resolution and doesn't switch the display mode.
- */
-HRESULT WINAPI DirectDrawCreate(GUID *guid, void **ddraw, IUnknown *outer)
-{
-	(void)guid;
-	(void)outer;
-	*ddraw = NULL;
-	return E_FAIL;
-}
-
-BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
+void avernum3_window_start(HINSTANCE instance)
 {
 	module_instance = instance;
-	(void)reserved;
-	if (reason == DLL_PROCESS_ATTACH) {
-		/* Without this, Windows gives the game a smaller desktop and stretches its windows with smoothing. */
-		SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-		/*
-		 * Cutscenes run for longer than five seconds without handling messages.
-		 * After a click in one, Windows would replace the game's window with a
-		 * "Not Responding" copy that takes the clicks the cutscene waits for.
-		 */
-		DisableProcessWindowsGhosting();
+	/* Without this, Windows gives the game a smaller desktop and stretches its windows with smoothing. */
+	SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+	/*
+	 * Cutscenes run for longer than five seconds without handling messages.
+	 * After a click in one, Windows would replace the game's window with a
+	 * "Not Responding" copy that takes the clicks the cutscene waits for.
+	 */
+	DisableProcessWindowsGhosting();
 
-		hook("USER32.dll", "RegisterClassA", hooked_RegisterClassA);
-		hook("USER32.dll", "CreateWindowExA", hooked_CreateWindowExA);
-		hook("USER32.dll", "CreateDialogParamA", hooked_CreateDialogParamA);
-		hook("USER32.dll", "GetDialogBaseUnits", hooked_GetDialogBaseUnits);
-		hook("USER32.dll", "MoveWindow", hooked_MoveWindow);
-		hook("USER32.dll", "ShowWindow", hooked_ShowWindow);
-		hook("USER32.dll", "GetWindowRect", hooked_GetWindowRect);
-		hook("USER32.dll", "GetClientRect", hooked_GetClientRect);
-		hook("USER32.dll", "ScreenToClient", hooked_ScreenToClient);
-		hook("USER32.dll", "InvalidateRect", hooked_InvalidateRect);
-		hook("USER32.dll", "ValidateRect", hooked_ValidateRect);
-		hook("USER32.dll", "GetDC", hooked_GetDC);
-		hook("USER32.dll", "ReleaseDC", hooked_ReleaseDC);
-		hook("USER32.dll", "LoadCursorA", hooked_LoadCursorA);
-		hook("USER32.dll", "SetCursor", hooked_SetCursor);
-		hook("USER32.dll", "DrawTextA", hooked_DrawTextA);
-		hook("GDI32.dll", "DeleteDC", hooked_DeleteDC);
-		hook("GDI32.dll", "BitBlt", hooked_BitBlt);
-		hook("GDI32.dll", "StretchBlt", hooked_StretchBlt);
-		hook("GDI32.dll", "Rectangle", hooked_Rectangle);
-		hook("GDI32.dll", "LineTo", hooked_LineTo);
-		patch_background_play();
-		automap.available = check_automap_routines();
-	}
-	return TRUE;
+	hook("USER32.dll", "RegisterClassA", hooked_RegisterClassA);
+	hook("USER32.dll", "CreateWindowExA", hooked_CreateWindowExA);
+	hook("USER32.dll", "CreateDialogParamA", hooked_CreateDialogParamA);
+	hook("USER32.dll", "GetDialogBaseUnits", hooked_GetDialogBaseUnits);
+	hook("USER32.dll", "MoveWindow", hooked_MoveWindow);
+	hook("USER32.dll", "ShowWindow", hooked_ShowWindow);
+	hook("USER32.dll", "GetWindowRect", hooked_GetWindowRect);
+	hook("USER32.dll", "GetClientRect", hooked_GetClientRect);
+	hook("USER32.dll", "ScreenToClient", hooked_ScreenToClient);
+	hook("USER32.dll", "InvalidateRect", hooked_InvalidateRect);
+	hook("USER32.dll", "ValidateRect", hooked_ValidateRect);
+	hook("USER32.dll", "GetDC", hooked_GetDC);
+	hook("USER32.dll", "ReleaseDC", hooked_ReleaseDC);
+	hook("USER32.dll", "LoadCursorA", hooked_LoadCursorA);
+	hook("USER32.dll", "SetCursor", hooked_SetCursor);
+	hook("USER32.dll", "DrawTextA", hooked_DrawTextA);
+	hook("GDI32.dll", "DeleteDC", hooked_DeleteDC);
+	hook("GDI32.dll", "BitBlt", hooked_BitBlt);
+	hook("GDI32.dll", "StretchBlt", hooked_StretchBlt);
+	hook("GDI32.dll", "Rectangle", hooked_Rectangle);
+	hook("GDI32.dll", "LineTo", hooked_LineTo);
+	patch_background_play();
+	automap.available = check_automap_routines();
 }

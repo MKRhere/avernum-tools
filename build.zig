@@ -23,7 +23,11 @@ pub fn build(b: *std.Build) void {
 		.root_module = module(b, target, optimize),
 		.win32_module_definition = b.path("src/windowing/ddraw.def"),
 	});
-	windowing.root_module.addCSourceFiles(.{ .files = &.{"src/windowing/ddraw.c"}, .flags = c_flags });
+	windowing.root_module.addIncludePath(b.path("src/common"));
+	windowing.root_module.addCSourceFiles(.{
+		.files = &.{ "src/windowing/main.c", "src/windowing/avernum3.c", "src/common/games.c" },
+		.flags = c_flags,
+	});
 	windowing.root_module.linkSystemLibrary("user32", .{});
 	windowing.root_module.linkSystemLibrary("gdi32", .{});
 	install(b, windowing);
