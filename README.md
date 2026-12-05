@@ -165,13 +165,15 @@ The count reads the whole town's terrain but gives only the numbers, so it shows
 | Tool | What it does |
 |---|---|
 | `state` | Mode, the screen open over the world, with the text and options of a script's message or a conversation, area, coins, the party (position, HP, energy, equipment, quick-use items and pack), the party member acting in combat, and the creatures and the items on the ground within 12 tiles on the party's level. |
-| `map` | The map around the party as text, with north at the top, drawn as Avernum 3's map is: walls and objects that block the way, the edges of raised floors between tiles, unexplored tiles, the party and the creatures by attitude. |
+| `map` | The map around the party as text, with north at the top, drawn as Avernum 3's map is: walls and objects that block the way, the edges of raised floors between tiles, unexplored tiles, the party, the creatures by attitude, and the objects the party can use, such as doors, containers, levers, signs and stairs, which `features` lists with their ids. |
 | `goto` | Walks to a position by the game's own path, as a click on the ground does, fewer than 40 tiles away. Says whether the position was reached and, if not, how far it still is and why the walk stopped. |
 | `move` | Walks one or more steps in a compass direction. Stops when blocked, when a screen opens, when the mode changes, when another party member's turn begins in combat, or when a message appears. |
 | `press` | Presses the game's keys, one at a time, without dropping any. |
 | `click` | Clicks a point in the screenshot's 1024 × 768 coordinates, with the left or right button. |
 | `wait` | Waits until the game takes input. |
 | `attack` | Attacks a hostile creature by its id, as a click on it does: in combat the acting party member walks up to it if needed and attacks. |
+| `talk` | Talks to a creature that isn't hostile, by its id, walking up to it first. |
+| `use` | Uses an object by its id, walking up to it first: opens or closes a door, searches a container and lists what it holds for `get_items`, pulls a lever, reads a sign. |
 | `get_items` | Picks up items in reach through the game's inventory screen, all of them or by the ids the state gives them, into a chosen party member's pack, leaving others' property alone unless asked. |
 | `saves`, `save`, `load` | Lists the slots that hold a game; saves to a slot, the first empty one unless one is given; loads a slot, also from the title screen. |
 | `screenshot` | The game's screen as the game last drew it, 1024 × 768 pixels before scaling. The game doesn't need to be in front. |

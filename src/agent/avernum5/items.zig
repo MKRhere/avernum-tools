@@ -14,13 +14,39 @@ const core = @import("root");
 const actions = @import("actions.zig");
 const game = @import("game.zig");
 
-/// The inventory screen, which the g key opens.
-const screen_inventory = 10;
+/// The inventory screen, which the g key opens, and searching a container too.
+pub const screen_inventory = 10;
 /// The party member whose inventory is open.
 const inventory_member: *const volatile i16 = @ptrFromInt(0x4B3A40);
-/// The items in reach that the On Ground area offers, by their index on the
-/// ground, -1 after the last; the area shows the first 12.
+/// The items that the On Ground area offers, by their index on the ground, -1
+/// after the last: those in reach, or a searched container's; the area shows
+/// the first 12.
 const ground_list: *const volatile [1000]i16 = @ptrFromInt(0x4B70C8);
+
+/// Writes the items that the open inventory's On Ground area offers, with the ids that get_items takes.
+pub fn writeOffered(out: anytype) void {
+	out.arrayBegin();
+	for (ground_list) |id| {
+		if (id < 0)
+			break;
+		const item = game.groundItem(@intCast(id));
+		out.objectBegin();
+		out.key("id");
+		out.int(id);
+		out.key("name");
+		out.string(item.name());
+		if (item.charges() > 0) {
+			out.key("charges");
+			out.int(item.charges());
+		}
+		if (item.notYours()) {
+			out.key("not_yours");
+			out.boolean(true);
+		}
+		out.objectEnd();
+	}
+	out.arrayEnd();
+}
 /// The page of the On Ground area: it shows the list from page × 10.
 const ground_page: *const volatile i16 = @ptrFromInt(0x559154);
 /// The On Ground area's boxes, which the keys a to l take from.
@@ -212,7 +238,9 @@ pub fn beginGetItems(action: *core.Action) bool {
 		core.fail(action, "there is no game to get items in");
 		return false;
 	}
-	if (game.screen.* != 0) {
+	// The inventory is open after use searched a container, with the container's items in the On Ground area.
+	const open = game.screen.* == screen_inventory;
+	if (game.screen.* != 0 and !open) {
 		core.fail(action, "a screen is open over the world; answer or close it first");
 		return false;
 	}
@@ -245,7 +273,7 @@ pub fn beginGetItems(action: *core.Action) bool {
 	tried = @splat(false);
 	picked_count = 0;
 	left_count = 0;
-	action.values[phase] = opening;
+	action.values[phase] = if (!open) opening else if (receiver >= 0 and receiver != inventory_member.*) switching else choosing;
 	actions.begin(action, &getItemsStep);
 	return true;
 }

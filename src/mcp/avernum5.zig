@@ -48,10 +48,13 @@ const tools = [_]Tool{
 			"character between two tiles says whether a step from one to the other is blocked. The map stops at the " ++
 			"edges of the loaded area, 192 tiles across. Creatures show on every tile the party has seen, also out " ++
 			"of its sight, and the game's walk doesn't go through unexplored tiles.\n" ++
-			"Tiles: 0 to 7 party members; E hostile creature; A friendly creature; N neutral creature; # impassable " ++
-			"(wall, rock or an object such as a pillar or a table); . open ground; , unexplored.\n" ++
+			"Tiles: 0 to 7 party members; E hostile creature; A friendly creature; N neutral creature; objects the " ++
+			"party can use (the use tool): D closed door, d open door, C container such as a box or a crate (use it to " ++
+			"search it), ! lever, switch or wheel, S sign, ^ stairs, ladder or trapdoor, O portal, x trap, o other; " ++
+			"# impassable (wall, rock or an object such as a pillar or a table); . open ground; , unexplored.\n" ++
 			"Between tiles: | and - a step between the two tiles is blocked, as at the edge of a raised floor; + where " ++
-			"those meet.",
+			"those meet.\n" ++
+			"features lists the usable objects on tiles the party has seen, with the ids that use takes.",
 		.schema = "{\"type\":\"object\",\"properties\":{\"radius\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":20," ++
 			"\"description\":\"How many tiles around the party. Default 10.\"}}}",
 	},
@@ -116,10 +119,29 @@ const tools = [_]Tool{
 		.schema = "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\",\"minimum\":8}},\"required\":[\"id\"]}",
 	},
 	.{
+		.name = "talk",
+		.kind = .{ .agent = "talk" },
+		.description = "Talks to a creature that isn't hostile, by the id the state gives it, as a click on it does; " ++
+			"the party walks up to it first. The conversation shows as screen 18 in the result, and the number keys " ++
+			"choose its options. " ++ action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\",\"minimum\":8}},\"required\":[\"id\"]}",
+	},
+	.{
+		.name = "use",
+		.kind = .{ .agent = "use" },
+		.description = "Uses an object by the id the map's features give it, as a click on it does: opens or closes a " ++
+			"door, searches a container, pulls a lever, reads a sign, climbs stairs. The party walks up to it first. " ++
+			"Returns the object, and for a door whether it is open. Searching a container leaves the inventory open " ++
+			"(screen 10) with the container's contents, which the result lists with ids for get_items; escape " ++
+			"closes it. " ++ action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\",\"minimum\":0}},\"required\":[\"id\"]}",
+	},
+	.{
 		.name = "get_items",
 		.kind = .{ .agent = "get_items" },
 		.description = "Picks up items within reach of the party, through the game's inventory screen as a player " ++
-			"would, and closes it again: all of them, or the ones whose ids the state lists. Items go to member's " ++
+			"would, and closes it again: all of them, or the ones whose ids the state lists, or the ones a searched " ++
+			"container holds while use has the inventory open. Items go to member's " ++
 			"pack, or without member to the pack of the member whose inventory the game opens, and coins to the " ++
 			"party's coins. Items that aren't the party's are left unless steal " ++
 			"is true; the game then checks whether anyone sees the theft. In combat each item costs action points. " ++

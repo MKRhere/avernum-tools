@@ -250,6 +250,95 @@ pub const Item = struct {
 	}
 };
 
+/// What an object is for, by the script its type names.
+pub const ObjectKind = enum { door, container, @"switch", sign, stairs, portal, trap, other };
+
+const object_kinds = [_]struct { script: []const u8, kind: ObjectKind }{
+	.{ .script = "door", .kind = .door },
+	.{ .script = "box", .kind = .container },
+	.{ .script = "basin", .kind = .container },
+	.{ .script = "dirt", .kind = .container },
+	.{ .script = "eggsac", .kind = .container },
+	.{ .script = "doorlever", .kind = .@"switch" },
+	.{ .script = "secdoor", .kind = .@"switch" },
+	.{ .script = "wheel", .kind = .@"switch" },
+	.{ .script = "talkobj", .kind = .sign },
+	.{ .script = "jobboard", .kind = .sign },
+	.{ .script = "stairs", .kind = .stairs },
+	.{ .script = "portal", .kind = .portal },
+	.{ .script = "teleport", .kind = .portal },
+	.{ .script = "floortrap", .kind = .trap },
+};
+
+/// Object types, 100 bytes each: the class, then the name and the script's name.
+const object_types = 0x16DDE48;
+const object_type_size = 0x64;
+/// The class of the objects that the party can use, such as doors, boxes and levers.
+const usable_class = 11;
+
+/// An object in the area, such as a door, a box, a lever or a lamp, 0x350 bytes.
+pub const Object = struct {
+	address: usize,
+
+	fn word(self: Object, offset: usize) i16 {
+		return @as(*const volatile i16, @ptrFromInt(self.address + offset)).*;
+	}
+
+	fn long(self: Object, offset: usize) i32 {
+		return @as(*const volatile i32, @ptrFromInt(self.address + offset)).*;
+	}
+
+	fn objectType(self: Object) usize {
+		return @intCast(self.word(2));
+	}
+
+	pub fn exists(self: Object) bool {
+		return self.word(2) >= 0;
+	}
+
+	pub fn name(self: Object) []const u8 {
+		return cString(object_types + self.objectType() * object_type_size + 2, 0x1C);
+	}
+
+	/// Whether the party can use the object, as a click on it does.
+	pub fn usable(self: Object) bool {
+		return @as(*const volatile i16, @ptrFromInt(object_types + self.objectType() * object_type_size)).* == usable_class;
+	}
+
+	pub fn kind(self: Object) ObjectKind {
+		const script = cString(object_types + self.objectType() * object_type_size + 0x1E, 0x22);
+		for (object_kinds) |entry| {
+			if (std.mem.eql(u8, script, entry.script))
+				return entry.kind;
+		}
+		return .other;
+	}
+
+	/// Whether the object stands in the way, as a closed door does.
+	pub fn blocks(self: Object) bool {
+		return self.word(6) != 0;
+	}
+
+	pub fn x(self: Object) i32 {
+		return self.long(0x14);
+	}
+
+	pub fn y(self: Object) i32 {
+		return self.long(0x18);
+	}
+
+	pub fn onLevel(self: Object) bool {
+		return self.word(0x1C) == level.*;
+	}
+};
+
+pub const object_count = 1000;
+const objects = 0xD63830;
+
+pub fn object(index: usize) Object {
+	return .{ .address = objects + index * 0x350 };
+}
+
 /// Item types: the name in the first 40 bytes, and the weight of one at 0x2E.
 const item_types = 0x16D2A68;
 const item_type_size = 0x5C;

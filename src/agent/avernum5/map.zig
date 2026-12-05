@@ -25,17 +25,34 @@ const View = struct {
 	rows: i32,
 	/// The symbols of the creatures in view, by tile; 0 where none stands.
 	creatures: [max_columns * max_columns]u8 = @splat(0),
+	/// The symbols of the objects the party can use, by tile; 0 where there is none.
+	objects: [max_columns * max_columns]u8 = @splat(0),
 
-	fn place(view: *View, x: i32, y: i32, symbol: u8) void {
+	/// A tile's cell in the view's grids, or null outside the view.
+	fn cell(view: *const View, x: i32, y: i32) ?usize {
 		const column = x - view.left;
 		const row = y - view.top;
 
 		if (column < 0 or column >= view.columns or row < 0 or row >= view.rows)
-			return;
-		const index: usize = @intCast(row * max_columns + column);
+			return null;
+		return @intCast(row * max_columns + column);
+	}
+
+	fn place(view: *View, x: i32, y: i32, symbol: u8) void {
+		const at = view.cell(x, y) orelse return;
 		// A party member shows over another creature.
-		if (view.creatures[index] == 0 or std.ascii.isDigit(symbol))
-			view.creatures[index] = symbol;
+		if (view.creatures[at] == 0 or std.ascii.isDigit(symbol))
+			view.creatures[at] = symbol;
+	}
+
+	fn placeObjects(view: *View) void {
+		for (0..game.object_count) |id| {
+			const object = game.object(id);
+			if (!object.exists() or !object.usable() or !object.onLevel())
+				continue;
+			const at = view.cell(object.x(), object.y()) orelse continue;
+			view.objects[at] = objectSymbol(object);
+		}
 	}
 
 	fn placeCreatures(view: *View) void {
@@ -59,15 +76,58 @@ const View = struct {
 	fn tile(view: *const View, x: i32, y: i32) u8 {
 		if (!game.seen(x, y))
 			return unexplored;
-		const creature = view.creatures[@intCast((y - view.top) * max_columns + (x - view.left))];
-		if (creature != 0)
-			return creature;
+		const at = view.cell(x, y).?;
+		if (view.creatures[at] != 0)
+			return view.creatures[at];
+		if (view.objects[at] != 0)
+			return view.objects[at];
 		return switch (game.ground(x, y)) {
 			.open => '.',
 			.wall, .object, .outside => '#',
 		};
 	}
 };
+
+fn objectSymbol(object: game.Object) u8 {
+	return switch (object.kind()) {
+		.door => if (object.blocks()) 'D' else 'd',
+		.container => 'C',
+		.@"switch" => '!',
+		.sign => 'S',
+		.stairs => '^',
+		.portal => 'O',
+		.trap => 'x',
+		.other => 'o',
+	};
+}
+
+/// The objects the party can use on the tiles of the view that it has seen.
+fn writeFeatures(action: *core.Action, view: *const View) void {
+	action.out.arrayBegin();
+	for (0..game.object_count) |id| {
+		const object = game.object(id);
+		if (!object.exists() or !object.usable() or !object.onLevel())
+			continue;
+		if (view.cell(object.x(), object.y()) == null or !game.seen(object.x(), object.y()))
+			continue;
+		action.out.objectBegin();
+		action.out.key("id");
+		action.out.int(@intCast(id));
+		action.out.key("symbol");
+		action.out.string(&.{objectSymbol(object)});
+		action.out.key("name");
+		action.out.string(object.name());
+		action.out.key("kind");
+		action.out.string(@tagName(object.kind()));
+		action.out.key("position");
+		action.out.arrayBegin();
+		action.out.int(object.x());
+		action.out.int(object.y());
+		action.out.arrayEnd();
+		action.out.objectEnd();
+	}
+	action.out.arrayEnd();
+}
 
 /// Whether a step from a tile to its neighbour on one side is blocked, from either tile.
 fn stepBlocked(x: i32, y: i32, side: u3) bool {
@@ -145,6 +205,7 @@ fn mapStep(action: *core.Action) callconv(.c) core.StepResult {
 		.rows = 2 * radius + 1,
 	};
 	view.placeCreatures();
+	view.placeObjects();
 
 	action.out.key("area");
 	action.out.string(game.area(centre.x(), centre.y()));
@@ -157,6 +218,8 @@ fn mapStep(action: *core.Action) callconv(.c) core.StepResult {
 	action.out.arrayBegin();
 	writeRows(action, &view);
 	action.out.arrayEnd();
+	action.out.key("features");
+	writeFeatures(action, &view);
 	return .done;
 }
 
