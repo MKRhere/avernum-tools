@@ -24,6 +24,7 @@ const inventory = @import("inventory.zig");
 const items = @import("items.zig");
 const map = @import("map.zig");
 const saves = @import("saves.zig");
+const spells = @import("spells.zig");
 const state = @import("state.zig");
 const directx = common.directx;
 const json = common.json;
@@ -176,6 +177,8 @@ const ops = [_]struct { name: []const u8, begin: *const fn (*core.Action) bool }
 	.{ .name = "equip", .begin = &inventory.beginEquip },
 	.{ .name = "unequip", .begin = &inventory.beginUnequip },
 	.{ .name = "use_item", .begin = &inventory.beginUseItem },
+	.{ .name = "spells", .begin = &spells.beginSpells },
+	.{ .name = "cast", .begin = &spells.beginCast },
 	.{ .name = "attack", .begin = &act.beginAttack },
 	.{ .name = "talk", .begin = &act.beginTalk },
 	.{ .name = "use", .begin = &act.beginUse },

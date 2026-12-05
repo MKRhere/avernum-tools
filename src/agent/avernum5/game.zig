@@ -376,6 +376,31 @@ pub fn memberItem(member: usize, slot: usize) Item {
 	return .{ .address = creature(member).address + 0x4C0 + slot * 0x44 };
 }
 
+/// Calls the game's routine for a creature's statistic (0x4465D0), which takes
+/// the record in ESI and the statistic in DI and adds the bonuses of items and
+/// species to the base value.
+fn statisticRoutine() callconv(.naked) void {
+	asm volatile (
+		\\pushl %%esi
+		\\pushl %%edi
+		\\movl 12(%%esp), %%esi
+		\\movl 16(%%esp), %%edi
+		\\movl $0x4465D0, %%eax
+		\\calll *%%eax
+		\\popl %%edi
+		\\popl %%esi
+		\\retl
+	);
+}
+
+/// A creature's statistic as the game counts it: its skills, and from 40 on
+/// the level at which it knows each spell. The type must say that it
+/// returns: Zig calls the routine directly and trusts its own type.
+pub fn statistic(index: usize, which: usize) i16 {
+	const routine: *const fn (record: usize, which: u32) callconv(.c) i16 = @ptrCast(&statisticRoutine);
+	return routine(creature(index).address, @intCast(which));
+}
+
 /// Whether a party slot holds a member who is alive, by the game's own test (0x4499B0).
 pub fn inParty(index: usize) bool {
 	const member = creature(index);

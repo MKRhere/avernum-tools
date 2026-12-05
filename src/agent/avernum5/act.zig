@@ -33,9 +33,13 @@ const ActOn = *const fn (number: u32, screen_x: i32, screen_y: i32, x: i32, y: i
 
 /// The game's number for an object in the act routine: 1000 more than its id.
 const object_target = 1000;
+/// The act routine's number for no creature or object: it acts on the tile, as a click on open ground does.
+pub const nothing: u32 = 0xFFFF;
 
-/// Acts on the creature or object with the game's number for it, which stands on a tile.
-fn act(number: u32, x: i32, y: i32) void {
+/// Acts on the creature or object with the game's number for it, which
+/// stands on a tile, or on the tile itself. While the game asks for a spell's
+/// target, this is how a click answers it (0x457991, 0x458092).
+pub fn act(number: u32, x: i32, y: i32) void {
 	const routine: ActOn = @ptrCast(&actRoutine);
 	_ = routine(number, 0, 0, x * 256 + 128, y * 256 + 128);
 }

@@ -177,6 +177,8 @@ The count reads the whole town's terrain but gives only the numbers, so it shows
 | `get_items` | Picks up items in reach through the game's inventory screen, all of them or by the ids the state gives them, into a chosen party member's pack, leaving others' property alone unless asked. |
 | `equip`, `unequip` | Equips an item from a party member's pack, the item it replaces going to the pack, or takes an equipped item off into the pack, through the game's own routines; in combat only the acting member can, and equipping costs an action point. |
 | `use_item` | Uses an item, such as a potion, a scroll or a wand, from a party member's pack or quick use slots, as the inventory's sun button and the quick use buttons do; an item for another party member goes to the one named. |
+| `spells` | Lists the mage and priest spells for a party member: the level the member knows each at, the skill and the energy it needs, what it is aimed at, and whether the member can cast it now. |
+| `cast` | Casts a spell by its name, as the spell screen does, and answers the game's question of its target: a party member, a creature or a space. Says whether the game cast it; in the world a spell aimed at a creature or a space only starts combat. |
 | `saves`, `save`, `load` | Lists the slots that hold a game; saves to a slot, the first empty one unless one is given; loads a slot, also from the title screen. |
 | `screenshot` | The game's screen as the game last drew it, 1024 × 768 pixels before scaling. The game doesn't need to be in front. |
 | `launch` | Starts the game if it isn't running. |

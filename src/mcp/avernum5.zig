@@ -188,6 +188,34 @@ const tools = [_]Tool{
 			"\"The party member an item for someone else is for.\"}},\"required\":[\"member\"]}",
 	},
 	.{
+		.name = "spells",
+		.kind = .{ .agent = "spells" },
+		.description = "Lists the 20 mage and 20 priest spells for a party member: each one's name, kind, the level " ++
+			"the member knows it at (0 when not known), the Mage Spells or Priest Spells skill it needs, the energy " ++
+			"it costs, what it is aimed at (creature, space or party_member; left out for a spell with no target), and " ++
+			"castable when the member can cast it now, or for a known spell cannot_cast with why not.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"member\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3}}," ++
+			"\"required\":[\"member\"]}",
+	},
+	.{
+		.name = "cast",
+		.kind = .{ .agent = "cast" },
+		.description = "Casts a spell by its name, as the spells tool lists them, through the game's own routine, as " ++
+			"the spell screen does. In the world the caster becomes the selected party member; in combat only the " ++
+			"acting member can cast. A spell aimed at a party member needs target_pc, one aimed at a creature needs " ++
+			"target, a creature's id from the state, and one aimed at a space needs position; cast answers the game's " ++
+			"question for it (screen 2, 3 or 7). Returns cast with the spell's name when the game cast it, or not_cast " ++
+			"and why: in the world a spell aimed at a creature or a space only starts combat, and is cast again on the " ++
+			"caster's turn; a target out of sight or out of range shows in the log. " ++ action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{\"spell\":{\"type\":\"string\",\"description\":\"Spell name, " ++
+			"such as Bolt of Fire or Minor Heal.\"},\"caster\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3," ++
+			"\"description\":\"Default: in combat the acting member, otherwise the selected one.\"},\"target\":{" ++
+			"\"type\":\"integer\",\"minimum\":8,\"description\":\"The creature a spell is aimed at.\"},\"target_pc\":{" ++
+			"\"type\":\"integer\",\"minimum\":0,\"maximum\":3,\"description\":\"The party member a spell is for.\"}," ++
+			"\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\",\"minimum\":0},\"minItems\":2,\"maxItems\":2," ++
+			"\"description\":\"[x, y] on the map that a spell is aimed at.\"}},\"required\":[\"spell\"]}",
+	},
+	.{
 		.name = "saves",
 		.kind = .{ .agent = "saves" },
 		.description = "Lists the slots that hold a saved game, with each one's name and area. Slot 18 holds the " ++

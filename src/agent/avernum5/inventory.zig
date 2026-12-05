@@ -62,9 +62,10 @@ fn packRoutine() callconv(.naked) void {
 	);
 }
 
-/// Calls the game's routine that uses an item (0x4401C0), which takes the
-/// item's place among the member's items in EBX and, on the stack, the
-/// member's record, -1 and the item's ability, and pops them.
+/// Calls the game's routine that uses an item or casts a spell (0x4401C0),
+/// which takes the item's place among the member's items in EBX, -1 for a
+/// spell, and on the stack the member's record, where the ability comes from
+/// and the ability, and pops them.
 fn useRoutine() callconv(.naked) void {
 	asm volatile (
 		\\pushl %%ebx
@@ -81,7 +82,21 @@ fn useRoutine() callconv(.naked) void {
 
 const Equip = *const fn (record: usize, item: *const Item, replaced: *Item) callconv(.c) u8;
 const Pack = *const fn (record: usize, item: *const Item) callconv(.c) u8;
-const Use = *const fn (place: u32, record: usize, unknown: i32, ability: i32) callconv(.c) void;
+const Use = *const fn (place: u32, record: usize, source: i32, ability: i32) callconv(.c) void;
+
+/// The use routine's place for a spell, which no item holds.
+pub const no_item: u32 = 0xFFFFFFFF;
+/// What the use routine is told the ability comes from: an item, or a spell
+/// cast from the spell screen or a quick spell button (0x41ECD5, 0x4141A1).
+pub const from_item = -1;
+pub const from_spell = 1;
+
+/// Calls an ability as the use routine does for the item in a slot among the
+/// member's items, or for a spell with no_item.
+pub fn useAbility(slot: u32, record: usize, source: i32, ability: i32) void {
+	const use: Use = @ptrCast(&useRoutine);
+	use(slot, record, source, ability);
+}
 /// Brings a member up to date after an item comes off (0x447190).
 const unequipped: *const fn (record: usize) callconv(.winapi) void = @ptrFromInt(0x447190);
 
@@ -178,12 +193,11 @@ fn useStep(action: *core.Action) callconv(.c) core.StepResult {
 				return .wait;
 			const index: usize = @intCast(action.values[member]);
 			const item = game.memberItem(index, @intCast(action.values[place]));
-			const use: Use = @ptrCast(&useRoutine);
 			const name = item.name();
 
 			used_name = @splat(0);
 			@memcpy(used_name[0..name.len], name);
-			use(@intCast(action.values[place]), game.creature(index).address, -1, item.ability());
+			useAbility(@intCast(action.values[place]), game.creature(index).address, from_item, item.ability());
 			action.values[used] = 1;
 			actions.waitAgain(action);
 		},
