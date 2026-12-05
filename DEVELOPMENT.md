@@ -103,6 +103,7 @@ Walls and objects are boxes in 256ths of a tile; walls run through the middle of
 `attack`, `talk` and `use` call the routine that a click on a creature or an object runs, and that a step into one runs too; it takes the creature, or 1000 more than the object, in a register, so the backend calls it through a naked function like the save routine's.
 Each member has a default attack, the weapon or the missile weapon, which the bottom bar's two weapon buttons set and the game reads when the attack begins.
 `fire` sets it to the missile weapon, acts on the creature as `attack` does, and sets it back once it is a party member's turn again.
+After a missile attack the game takes one charge from the missile weapon if it has any, and removes it when the last one goes; a bow has none, so it fires without ammunition.
 Objects are records of 0x350 bytes, 1000 for the loaded area; their types name the script that says what they are for, such as a door, a box or a lever, and the class of those the party can use.
 Searching a container opens the inventory with the container's items in the On Ground area, where `get_items` takes them as it takes items in reach.
 `equip` and `unequip` call the routines that the inventory screen uses with the item on the cursor: one that equips an item, handing back the one it replaced, and one that puts an item in the pack.

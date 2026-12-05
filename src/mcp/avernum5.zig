@@ -123,8 +123,10 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "fire" },
 		.description = "In combat, the acting party member shoots or throws their missile weapon (equipment slot 10) at a " ++
 			"hostile creature by the id the state gives it, as a click on it does with the missile weapon as the " ++
-			"default attack; the default attack is the same afterwards. A target out of range or out of the line of " ++
-			"fire shows in the log. Returns once it is a party member's turn again, with the creature's hp, or dead. " ++
+			"default attack; the default attack is the same afterwards. A bow doesn't use ammunition; a thrown weapon, " ++
+			"such as a stack of javelins, loses a charge with each throw and is gone when none are left. A target out " ++
+			"of range or out of the line of fire shows in the log. Returns once it is a party member's turn again, " ++
+			"with the creature's hp, or dead. " ++
 			action_result,
 		.schema = "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\",\"minimum\":8}},\"required\":[\"id\"]}",
 	},
