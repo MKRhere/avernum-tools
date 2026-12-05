@@ -1,5 +1,6 @@
 //! The code shared by ddraw.dll, the agent and the MCP server.
 
+pub const directx = @import("directx.zig");
 pub const games = @import("games.zig");
 pub const image = @import("image.zig");
 pub const json = @import("json.zig");

@@ -20,6 +20,10 @@
 const std = @import("std");
 const common = @import("common");
 const windows = common.windows;
+const directx = common.directx;
+const surface = directx.surface;
+const direct_input = directx.direct_input;
+const direct_sound = directx.direct_sound;
 
 const game_width = 1024;
 const game_height = 768;
@@ -42,102 +46,13 @@ var fullscreen = false;
 /// Where the window was when it last left windowed mode; empty until then.
 var windowed_rect: windows.RECT = .{};
 
-// COM interfaces, by the index of each method in their vtables.
+const succeeded = directx.succeeded;
+const method = directx.method;
+const replaceMethod = directx.replaceMethod;
 
-/// A COM object: its first field points to the methods of its interface.
-const Object = extern struct {
-	methods: [*]usize,
-};
+// DirectDraw.
 
-fn method(object: *anyopaque, index: usize) usize {
-	return @as(*Object, @ptrCast(@alignCast(object))).methods[index];
-}
-
-/// Replaces a method in the vtable of an object's interface and returns the one that was there,
-/// or null if it was already replaced through another object of the interface.
-fn replaceMethod(object: *anyopaque, index: usize, replacement: usize) ?usize {
-	const slot = &@as(*Object, @ptrCast(@alignCast(object))).methods[index];
-	var protection: windows.DWORD = undefined;
-
-	if (slot.* == replacement)
-		return null;
-	const previous = slot.*;
-	_ = windows.VirtualProtect(slot, @sizeOf(usize), windows.PAGE_EXECUTE_READWRITE, &protection);
-	slot.* = replacement;
-	_ = windows.VirtualProtect(slot, @sizeOf(usize), protection, &protection);
-	return previous;
-}
-
-fn succeeded(result: windows.HRESULT) bool {
-	return result >= 0;
-}
-
-// DirectDraw (version 1 interfaces).
-
-const direct_draw_create_surface = 6;
-const direct_draw_restore_display_mode = 19;
-const direct_draw_set_cooperative_level = 20;
-const direct_draw_set_display_mode = 21;
-const surface_blt = 5;
-const surface_blt_fast = 7;
-const surface_get_dc = 17;
-const surface_release_dc = 26;
-
-const caps_flag = 0x1;
-const height_flag = 0x2;
-const width_flag = 0x4;
-const pixel_format_flag = 0x1000;
-const caps_offscreen_plain = 0x40;
-const caps_primary_surface = 0x200;
-const caps_system_memory = 0x800;
-const caps_video_memory = 0x4000;
-const pixel_format_rgb = 0x40;
-const cooperative_normal = 0x8;
-
-const PixelFormat = extern struct {
-	size: u32,
-	flags: u32,
-	four_cc: u32,
-	bit_count: u32,
-	red_mask: u32,
-	green_mask: u32,
-	blue_mask: u32,
-	alpha_mask: u32,
-};
-
-const SurfaceDesc = extern struct {
-	size: u32,
-	flags: u32,
-	height: u32,
-	width: u32,
-	pitch: i32,
-	back_buffer_count: u32,
-	refresh_rate: u32,
-	alpha_bit_depth: u32,
-	reserved: u32,
-	surface: ?*anyopaque,
-	color_keys: [4][2]u32,
-	pixel_format: PixelFormat,
-	caps: u32,
-};
-
-comptime {
-	// DDSURFACEDESC, which the game passes as 0x6C bytes.
-	std.debug.assert(@sizeOf(SurfaceDesc) == 0x6C);
-}
-
-const rgb565 = PixelFormat{
-	.size = @sizeOf(PixelFormat),
-	.flags = pixel_format_rgb,
-	.four_cc = 0,
-	.bit_count = 16,
-	.red_mask = 0xF800,
-	.green_mask = 0x07E0,
-	.blue_mask = 0x001F,
-	.alpha_mask = 0,
-};
-
-const CreateSurface = *const fn (*anyopaque, *SurfaceDesc, *?*anyopaque, ?*anyopaque) callconv(.winapi) windows.HRESULT;
+const CreateSurface = *const fn (*anyopaque, *surface.Desc, *?*anyopaque, ?*anyopaque) callconv(.winapi) windows.HRESULT;
 const SetCooperativeLevel = *const fn (*anyopaque, ?windows.HWND, windows.DWORD) callconv(.winapi) windows.HRESULT;
 const Blt = *const fn (*anyopaque, ?*windows.RECT, ?*anyopaque, ?*windows.RECT, windows.DWORD, ?*anyopaque) callconv(.winapi) windows.HRESULT;
 const BltFast = *const fn (*anyopaque, windows.DWORD, windows.DWORD, ?*anyopaque, ?*windows.RECT, windows.DWORD) callconv(.winapi) windows.HRESULT;
@@ -152,14 +67,14 @@ var real_blt_fast: BltFast = undefined;
 /// Draws the primary surface into the window, scaled to the view.
 fn present() void {
 	const target = window orelse return;
-	const surface = primary orelse return;
-	const get_dc: GetSurfaceDc = @ptrFromInt(method(surface, surface_get_dc));
-	const release_dc: ReleaseSurfaceDc = @ptrFromInt(method(surface, surface_release_dc));
+	const source = primary orelse return;
+	const get_dc: GetSurfaceDc = @ptrFromInt(method(source, surface.get_dc));
+	const release_dc: ReleaseSurfaceDc = @ptrFromInt(method(source, surface.release_dc));
 	var surface_dc: ?windows.HDC = null;
 
-	if (windows.IsIconic(target) != 0 or !succeeded(get_dc(surface, &surface_dc)))
+	if (windows.IsIconic(target) != 0 or !succeeded(get_dc(source, &surface_dc)))
 		return;
-	defer _ = release_dc(surface, surface_dc.?);
+	defer _ = release_dc(source, surface_dc.?);
 	const window_dc = windows.GetDC(target) orelse return;
 	defer _ = windows.ReleaseDC(target, window_dc);
 	const width = view.right - view.left;
@@ -175,25 +90,25 @@ fn present() void {
 	_ = windows.StretchBlt(window_dc, view.left, view.top, width, height, surface_dc.?, 0, 0, game_width, game_height, windows.SRCCOPY);
 }
 
-fn blt(surface: *anyopaque, rect: ?*windows.RECT, source: ?*anyopaque, source_rect: ?*windows.RECT, flags: windows.DWORD, effects: ?*anyopaque) callconv(.winapi) windows.HRESULT {
-	const result = real_blt(surface, rect, source, source_rect, flags, effects);
+fn blt(target: *anyopaque, rect: ?*windows.RECT, source: ?*anyopaque, source_rect: ?*windows.RECT, flags: windows.DWORD, effects: ?*anyopaque) callconv(.winapi) windows.HRESULT {
+	const result = real_blt(target, rect, source, source_rect, flags, effects);
 
-	if (surface == primary and succeeded(result))
+	if (target == primary and succeeded(result))
 		present();
 	return result;
 }
 
-fn bltFast(surface: *anyopaque, x: windows.DWORD, y: windows.DWORD, source: ?*anyopaque, source_rect: ?*windows.RECT, flags: windows.DWORD) callconv(.winapi) windows.HRESULT {
-	const result = real_blt_fast(surface, x, y, source, source_rect, flags);
+fn bltFast(target: *anyopaque, x: windows.DWORD, y: windows.DWORD, source: ?*anyopaque, source_rect: ?*windows.RECT, flags: windows.DWORD) callconv(.winapi) windows.HRESULT {
+	const result = real_blt_fast(target, x, y, source, source_rect, flags);
 
-	if (surface == primary and succeeded(result))
+	if (target == primary and succeeded(result))
 		present();
 	return result;
 }
 
 fn setCooperativeLevel(ddraw: *anyopaque, target: ?windows.HWND, flags: windows.DWORD) callconv(.winapi) windows.HRESULT {
 	_ = flags;
-	return real_set_cooperative_level(ddraw, target, cooperative_normal);
+	return real_set_cooperative_level(ddraw, target, directx.direct_draw.cooperative_normal);
 }
 
 fn setDisplayMode(ddraw: *anyopaque, width: windows.DWORD, height: windows.DWORD, bits: windows.DWORD) callconv(.winapi) windows.HRESULT {
@@ -209,27 +124,27 @@ fn restoreDisplayMode(ddraw: *anyopaque) callconv(.winapi) windows.HRESULT {
 	return windows.S_OK;
 }
 
-fn createSurface(ddraw: *anyopaque, desc: *SurfaceDesc, surface: *?*anyopaque, outer: ?*anyopaque) callconv(.winapi) windows.HRESULT {
-	const is_primary = desc.flags & caps_flag != 0 and desc.caps & caps_primary_surface != 0;
+fn createSurface(ddraw: *anyopaque, desc: *surface.Desc, created_surface: *?*anyopaque, outer: ?*anyopaque) callconv(.winapi) windows.HRESULT {
+	const is_primary = desc.flags & surface.caps_flag != 0 and desc.caps & surface.caps_primary_surface != 0;
 	var copy = desc.*;
 
 	if (is_primary) {
-		copy.flags = caps_flag | width_flag | height_flag;
-		copy.caps = caps_offscreen_plain;
+		copy.flags = surface.caps_flag | surface.width_flag | surface.height_flag;
+		copy.caps = surface.caps_offscreen_plain;
 		copy.width = game_width;
 		copy.height = game_height;
 	}
-	copy.caps = (copy.caps & ~@as(u32, caps_video_memory)) | caps_system_memory;
-	if (copy.flags & pixel_format_flag == 0) {
-		copy.flags |= pixel_format_flag;
-		copy.pixel_format = rgb565;
+	copy.caps = (copy.caps & ~@as(u32, surface.caps_video_memory)) | surface.caps_system_memory;
+	if (copy.flags & surface.pixel_format_flag == 0) {
+		copy.flags |= surface.pixel_format_flag;
+		copy.pixel_format = surface.rgb565;
 	}
-	const result = real_create_surface(ddraw, &copy, surface, outer);
+	const result = real_create_surface(ddraw, &copy, created_surface, outer);
 	if (succeeded(result)) {
-		if (surface.*) |created| {
-			if (replaceMethod(created, surface_blt, @intFromPtr(&blt))) |previous|
+		if (created_surface.*) |created| {
+			if (replaceMethod(created, surface.blt, @intFromPtr(&blt))) |previous|
 				real_blt = @ptrFromInt(previous);
-			if (replaceMethod(created, surface_blt_fast, @intFromPtr(&bltFast))) |previous|
+			if (replaceMethod(created, surface.blt_fast, @intFromPtr(&bltFast))) |previous|
 				real_blt_fast = @ptrFromInt(previous);
 			if (is_primary)
 				primary = created;
@@ -240,39 +155,22 @@ fn createSurface(ddraw: *anyopaque, desc: *SurfaceDesc, surface: *?*anyopaque, o
 
 /// Hooks a new DirectDraw object; DirectDrawCreate in main.zig calls this.
 pub fn directDrawCreated(ddraw: *anyopaque) void {
-	if (replaceMethod(ddraw, direct_draw_create_surface, @intFromPtr(&createSurface))) |previous|
+	if (replaceMethod(ddraw, directx.direct_draw.create_surface, @intFromPtr(&createSurface))) |previous|
 		real_create_surface = @ptrFromInt(previous);
-	if (replaceMethod(ddraw, direct_draw_set_cooperative_level, @intFromPtr(&setCooperativeLevel))) |previous|
+	if (replaceMethod(ddraw, directx.direct_draw.set_cooperative_level, @intFromPtr(&setCooperativeLevel))) |previous|
 		real_set_cooperative_level = @ptrFromInt(previous);
-	_ = replaceMethod(ddraw, direct_draw_set_display_mode, @intFromPtr(&setDisplayMode));
-	_ = replaceMethod(ddraw, direct_draw_restore_display_mode, @intFromPtr(&restoreDisplayMode));
+	_ = replaceMethod(ddraw, directx.direct_draw.set_display_mode, @intFromPtr(&setDisplayMode));
+	_ = replaceMethod(ddraw, directx.direct_draw.restore_display_mode, @intFromPtr(&restoreDisplayMode));
 }
 
 // DirectInput 7.
 
-const input_create_device = 3;
-const device_acquire = 7;
-const device_get_device_state = 9;
-
-const keyboard_guid = windows.GUID{ .data1 = 0x6F1D2B61, .data2 = 0xD5A0, .data3 = 0x11CF, .data4 = .{ 0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00 } };
-const mouse_guid = windows.GUID{ .data1 = 0x6F1D2B60, .data2 = 0xD5A0, .data3 = 0x11CF, .data4 = .{ 0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00 } };
-
-/// DIMOUSESTATE: movement since the last read, the wheel, and the buttons (0x80 while held).
-const MouseState = extern struct {
-	x: i32,
-	y: i32,
-	z: i32,
-	buttons: [4]u8,
-};
-
 const DirectInputCreateEx = *const fn (windows.HINSTANCE, windows.DWORD, *const windows.GUID, *?*anyopaque, ?*anyopaque) callconv(.winapi) windows.HRESULT;
 const CreateDevice = *const fn (*anyopaque, *const windows.GUID, *?*anyopaque, ?*anyopaque) callconv(.winapi) windows.HRESULT;
-const GetDeviceState = *const fn (*anyopaque, windows.DWORD, [*]u8) callconv(.winapi) windows.HRESULT;
-const Acquire = *const fn (*anyopaque) callconv(.winapi) windows.HRESULT;
 
 var real_direct_input_create_ex: DirectInputCreateEx = undefined;
 var real_create_device: CreateDevice = undefined;
-var real_get_device_state: GetDeviceState = undefined;
+var real_get_device_state: direct_input.GetDeviceState = undefined;
 
 fn inFront() bool {
 	const target = window orelse return false;
@@ -298,7 +196,7 @@ fn getDeviceState(device: *anyopaque, size: windows.DWORD, data: [*]u8) callconv
 	const result = real_get_device_state(device, size, data);
 
 	if (!succeeded(result)) {
-		const acquire: Acquire = @ptrFromInt(method(device, device_acquire));
+		const acquire: direct_input.Acquire = @ptrFromInt(method(device, direct_input.acquire));
 		_ = acquire(device);
 		@memset(data[0..size], 0);
 	}
@@ -309,8 +207,8 @@ fn getDeviceState(device: *anyopaque, size: windows.DWORD, data: [*]u8) callconv
 		data[scan_code_f11] = 0;
 		return windows.S_OK;
 	}
-	if (device == mouse and size >= @sizeOf(MouseState)) {
-		const state: *align(1) MouseState = @ptrCast(data);
+	if (device == mouse and size >= @sizeOf(direct_input.MouseState)) {
+		const state: *align(1) direct_input.MouseState = @ptrCast(data);
 
 		state.x = 0;
 		state.y = 0;
@@ -331,11 +229,11 @@ fn createDevice(input: *anyopaque, guid: *const windows.GUID, device: *?*anyopaq
 
 	if (succeeded(result)) {
 		if (device.*) |created| {
-			if (replaceMethod(created, device_get_device_state, @intFromPtr(&getDeviceState))) |previous|
+			if (replaceMethod(created, direct_input.get_device_state, @intFromPtr(&getDeviceState))) |previous|
 				real_get_device_state = @ptrFromInt(previous);
-			if (std.meta.eql(guid.*, keyboard_guid))
+			if (std.meta.eql(guid.*, direct_input.keyboard_guid))
 				keyboard = created
-			else if (std.meta.eql(guid.*, mouse_guid))
+			else if (std.meta.eql(guid.*, direct_input.mouse_guid))
 				mouse = created;
 		}
 	}
@@ -347,7 +245,7 @@ fn directInputCreateEx(instance: windows.HINSTANCE, version: windows.DWORD, iid:
 
 	if (succeeded(result)) {
 		if (input.*) |created| {
-			if (replaceMethod(created, input_create_device, @intFromPtr(&createDevice))) |previous|
+			if (replaceMethod(created, direct_input.create_device, @intFromPtr(&createDevice))) |previous|
 				real_create_device = @ptrFromInt(previous);
 		}
 	}
@@ -357,34 +255,20 @@ fn directInputCreateEx(instance: windows.HINSTANCE, version: windows.DWORD, iid:
 // DirectSound: the game creates its sound buffers without DSBCAPS_GLOBALFOCUS,
 // so DirectSound would mute them whenever another window is in front.
 
-const sound_create_sound_buffer = 3;
-const buffer_primary = 0x1;
-const buffer_global_focus = 0x8000;
-
-/// DSBUFFERDESC; the algorithm is only there when size says so.
-const BufferDesc = extern struct {
-	size: u32,
-	flags: u32,
-	buffer_bytes: u32,
-	reserved: u32,
-	format: ?*anyopaque,
-	algorithm: windows.GUID,
-};
-
 const DirectSoundCreate = *const fn (?*const windows.GUID, *?*anyopaque, ?*anyopaque) callconv(.winapi) windows.HRESULT;
-const CreateSoundBuffer = *const fn (*anyopaque, *const BufferDesc, *?*anyopaque, ?*anyopaque) callconv(.winapi) windows.HRESULT;
+const CreateSoundBuffer = *const fn (*anyopaque, *const direct_sound.BufferDesc, *?*anyopaque, ?*anyopaque) callconv(.winapi) windows.HRESULT;
 
 var real_direct_sound_create: DirectSoundCreate = undefined;
 var real_create_sound_buffer: CreateSoundBuffer = undefined;
 
-fn createSoundBuffer(sound: *anyopaque, desc: *const BufferDesc, buffer: *?*anyopaque, outer: ?*anyopaque) callconv(.winapi) windows.HRESULT {
-	var copy = std.mem.zeroes(BufferDesc);
-	const size = @min(desc.size, @sizeOf(BufferDesc));
+fn createSoundBuffer(sound: *anyopaque, desc: *const direct_sound.BufferDesc, buffer: *?*anyopaque, outer: ?*anyopaque) callconv(.winapi) windows.HRESULT {
+	var copy = std.mem.zeroes(direct_sound.BufferDesc);
+	const size = @min(desc.size, @sizeOf(direct_sound.BufferDesc));
 
 	@memcpy(std.mem.asBytes(&copy)[0..size], std.mem.asBytes(desc)[0..size]);
 	// A primary buffer doesn't take the flag.
-	if (copy.flags & buffer_primary == 0)
-		copy.flags |= buffer_global_focus;
+	if (copy.flags & direct_sound.buffer_primary == 0)
+		copy.flags |= direct_sound.buffer_global_focus;
 	return real_create_sound_buffer(sound, &copy, buffer, outer);
 }
 
@@ -393,7 +277,7 @@ fn directSoundCreate(guid: ?*const windows.GUID, sound: *?*anyopaque, outer: ?*a
 
 	if (succeeded(result)) {
 		if (sound.*) |created| {
-			if (replaceMethod(created, sound_create_sound_buffer, @intFromPtr(&createSoundBuffer))) |previous|
+			if (replaceMethod(created, direct_sound.create_sound_buffer, @intFromPtr(&createSoundBuffer))) |previous|
 				real_create_sound_buffer = @ptrFromInt(previous);
 		}
 	}
@@ -584,11 +468,11 @@ pub fn start() void {
 	_ = replace("USER32.dll", .{ .name = "GetWindowRect" }, @intFromPtr(&getWindowRect));
 	_ = replace("USER32.dll", .{ .name = "MoveWindow" }, @intFromPtr(&moveWindow));
 	_ = replace("USER32.dll", .{ .name = "ShowCursor" }, @intFromPtr(&showCursor));
-	const direct_input = replace("DINPUT.dll", .{ .name = "DirectInputCreateEx" }, @intFromPtr(&directInputCreateEx));
-	if (direct_input != 0)
-		real_direct_input_create_ex = @ptrFromInt(direct_input);
+	const direct_input_create = replace("DINPUT.dll", .{ .name = "DirectInputCreateEx" }, @intFromPtr(&directInputCreateEx));
+	if (direct_input_create != 0)
+		real_direct_input_create_ex = @ptrFromInt(direct_input_create);
 	// The game imports DirectSoundCreate by its ordinal.
-	const direct_sound = replace("DSOUND.dll", .{ .ordinal = 1 }, @intFromPtr(&directSoundCreate));
-	if (direct_sound != 0)
-		real_direct_sound_create = @ptrFromInt(direct_sound);
+	const direct_sound_create = replace("DSOUND.dll", .{ .ordinal = 1 }, @intFromPtr(&directSoundCreate));
+	if (direct_sound_create != 0)
+		real_direct_sound_create = @ptrFromInt(direct_sound_create);
 }

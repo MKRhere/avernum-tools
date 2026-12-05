@@ -1,0 +1,160 @@
+//! The agent's backend for Avernum 5 v1.0.1 (2008).
+//!
+//! The game's main loop (0x42C850) polls for messages without waiting: it
+//! handles one per pass, and when there is none and the game is active it runs
+//! one frame (0x454110), which reads the input and does everything else. The
+//! backend redirects the loop's call of the frame function to a function of its
+//! own, which gives the core a turn and then runs the frame. The core so gets a
+//! turn before every frame, when the game's state is consistent; the game has
+//! no other loop, so it is never somewhere the core can't reach.
+//!
+//! The loop holds PeekMessageW in a register, so replacing that import, as the
+//! Avernum 3 backend replaces GetMessageA, would have no effect.
+
+const std = @import("std");
+const common = @import("common");
+const core = @import("root");
+const directx = common.directx;
+const json = common.json;
+const windows = common.windows;
+
+/// The main loop's call of the frame function: call 0x454110.
+const frame_call = 0x42CB9B;
+const frame_call_code = [_]u8{ 0xE8, 0x70, 0x75, 0x02, 0x00 };
+const frame_function = 0x454110;
+
+/// The game's main window, once it has made it.
+const main_window: *const ?windows.HWND = @ptrFromInt(0x5592A0);
+/// The offscreen surface that the game draws each frame into before it puts the frame on the screen.
+const frame_surface: *const ?*anyopaque = @ptrFromInt(0x559294);
+
+/// Points the main loop's call of the frame function at target. The call's
+/// four-byte operand is written in one store, within one cache line, so the
+/// game's thread never runs half a change.
+fn setFrameCall(target: usize) void {
+	const operand: *align(1) volatile u32 = @ptrFromInt(frame_call + 1);
+	var protection: windows.DWORD = undefined;
+
+	_ = windows.VirtualProtect(@ptrFromInt(frame_call), frame_call_code.len, windows.PAGE_EXECUTE_READWRITE, &protection);
+	operand.* = @truncate(target -% (frame_call + frame_call_code.len));
+	_ = windows.VirtualProtect(@ptrFromInt(frame_call), frame_call_code.len, protection, &protection);
+	_ = windows.FlushInstructionCache(windows.GetCurrentProcess(), @ptrFromInt(frame_call), frame_call_code.len);
+}
+
+/// Runs in place of the frame function, on the game's thread.
+fn frame() callconv(.c) void {
+	const run_frame: *const fn () callconv(.c) void = @ptrFromInt(frame_function);
+
+	if (core.agent_unloading() != 0) {
+		setFrameCall(frame_function);
+		run_frame();
+		// The last thing this function does: the pipe thread may now unload the DLL.
+		core.agent_released();
+		return;
+	}
+	core.agent_turn();
+	run_frame();
+}
+
+fn check() callconv(.c) ?[*:0]const u8 {
+	const code: *const [frame_call_code.len]u8 = @ptrFromInt(frame_call);
+
+	if (!std.mem.eql(u8, code, &frame_call_code))
+		return "the game's main loop is not what the agent expects";
+	if (main_window.* == null)
+		return "the game's main window doesn't exist yet";
+	return null;
+}
+
+fn start() callconv(.c) void {
+	setFrameCall(@intFromPtr(&frame));
+}
+
+/// The game's loop runs frames without waiting, so it comes to the hook by itself.
+fn wake() callconv(.c) void {}
+
+/// The value of a pixel's colour channel, scaled to 8 bits.
+fn channel(pixel: u32, mask: u32) u8 {
+	if (mask == 0)
+		return 0;
+	const shift: u5 = @intCast(@ctz(mask));
+	const maximum = mask >> shift;
+	return @intCast(((pixel & mask) >> shift) * 255 / maximum);
+}
+
+/// screenshot: the frame the game last drew, as pixels in blue, green, red order.
+fn screenshotStep(action: *core.Action) callconv(.c) core.StepResult {
+	const source = frame_surface.* orelse {
+		core.fail(action, "the game hasn't set up its screen yet");
+		return .done;
+	};
+	const lock: directx.surface.Lock = @ptrFromInt(directx.method(source, directx.surface.lock));
+	const unlock: directx.surface.Unlock = @ptrFromInt(directx.method(source, directx.surface.unlock));
+	var desc = std.mem.zeroes(directx.surface.Desc);
+
+	desc.size = @sizeOf(directx.surface.Desc);
+	if (!directx.succeeded(lock(source, null, &desc, directx.surface.lock_wait | directx.surface.lock_read_only, null))) {
+		core.fail(action, "the game's screen can't be read now");
+		return .done;
+	}
+	defer _ = unlock(source, desc.surface);
+	const format = desc.pixel_format;
+	if (format.bit_count != 16 or desc.surface == null) {
+		core.fail(action, "the game's screen isn't in the 16-bit format the agent reads");
+		return .done;
+	}
+	const width: usize = desc.width;
+	const height: usize = desc.height;
+	const bgr = std.heap.c_allocator.alloc(u8, width * height * 3) catch {
+		core.fail(action, "not enough memory for the screenshot");
+		return .done;
+	};
+	defer std.heap.c_allocator.free(bgr);
+	const pixels: [*]const u8 = @ptrCast(desc.surface.?);
+
+	for (0..height) |y| {
+		const row: [*]align(1) const u16 = @ptrCast(pixels + y * @as(usize, @intCast(desc.pitch)));
+		for (0..width) |x| {
+			const pixel: u32 = row[x];
+			const out = bgr[(y * width + x) * 3 ..][0..3];
+			out[0] = channel(pixel, format.blue_mask);
+			out[1] = channel(pixel, format.green_mask);
+			out[2] = channel(pixel, format.red_mask);
+		}
+	}
+	var encoded: json.Buffer = .{};
+	defer encoded.free();
+	encoded.base64(bgr);
+	action.out.key("width");
+	action.out.int(@intCast(width));
+	action.out.key("height");
+	action.out.int(@intCast(height));
+	action.out.key("pixels");
+	action.out.string(encoded.items());
+	return .done;
+}
+
+fn begin(action: *core.Action) callconv(.c) c_int {
+	var op_buffer: [32]u8 = undefined;
+	const length = action.request.string(action.request.get(0, "op"), &op_buffer);
+
+	if (length < 0) {
+		core.fail(action, "the request has no op");
+		return 0;
+	}
+	const op = op_buffer[0..@intCast(length)];
+	if (std.mem.eql(u8, op, "screenshot")) {
+		action.step = &screenshotStep;
+		return 1;
+	}
+	const message: [:0]const u8 = std.mem.printSentinel(&action.text, "unknown op: {s}", .{op}, 0) catch "unknown op";
+	core.fail(action, message);
+	return 0;
+}
+
+pub const backend = core.Backend{
+	.check = &check,
+	.start = &start,
+	.wake = &wake,
+	.begin = &begin,
+};

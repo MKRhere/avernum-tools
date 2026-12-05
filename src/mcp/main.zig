@@ -1,5 +1,5 @@
 //! avernum-mcp.exe: an MCP server over stdio for playing an Avernum game.
-//! `--game 3` chooses the game; each game has its own tools, and an MCP
+//! `--game 3` or `--game 5` chooses the game; each game has its own tools, and an MCP
 //! client fetches them once, so a server serves one game.
 //!
 //! Messages are JSON-RPC 2.0, one per line on stdin and stdout.
@@ -10,6 +10,7 @@ const build_options = @import("build_options");
 const json = common.json;
 const windows = common.windows;
 const avernum3 = @import("avernum3.zig");
+const avernum5 = @import("avernum5.zig");
 const tools = @import("tools.zig");
 const Game = @import("game.zig").Game;
 
@@ -22,10 +23,10 @@ const protocol_versions = [_][]const u8{ "2025-06-18", "2025-03-26", "2024-11-05
 /// The games --game names, by their number; null for one the server doesn't support yet.
 const games = [_]struct { number: []const u8, title: []const u8, game: ?*const Game }{
 	.{ .number = "3", .title = "Avernum 3", .game = &avernum3.description },
-	.{ .number = "5", .title = "Avernum 5", .game = null },
+	.{ .number = "5", .title = "Avernum 5", .game = &avernum5.description },
 };
 
-const usage = "usage: avernum-mcp.exe --game 3\n";
+const usage = "usage: avernum-mcp.exe --game 3, or --game 5\n";
 
 var output: windows.HANDLE = undefined;
 var tokens: [max_tokens]json.Token = undefined;

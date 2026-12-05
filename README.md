@@ -2,7 +2,8 @@
 
 Tools for Spiderweb Software's Avernum games: a resizable window, and an MCP server that lets a Claude session play the game.
 
-The window works with Avernum 3 and Avernum 5, and the MCP server with Avernum 3: the Windows releases from 2002 and 2008, as GOG sells them.
+The window works with Avernum 3 and Avernum 5, the Windows releases from 2002 and 2008 as GOG sells them.
+The MCP server plays Avernum 3; with Avernum 5 it can so far start the game and show its screen.
 The tools rely on addresses in those executables, and check that they are running in one of those exact builds before they change anything.
 
 To build the tools from source, see [DEVELOPMENT.md](https://github.com/MKRhere/avernum-tools/blob/master/DEVELOPMENT.md).
@@ -60,7 +61,13 @@ Add the server to Claude Code, from the folder that holds `avernum-mcp.exe`:
 claude mcp add --scope user avernum3 -- "$PWD\avernum-mcp.exe" --game 3
 ```
 
-`--game` chooses the game the server plays; so far that is only Avernum 3.
+`--game` chooses the game the server plays: `3` for Avernum 3 and `5` for Avernum 5.
+Each game has its own tools, so each is a server of its own:
+
+```powershell
+claude mcp add --scope user avernum5 -- "$PWD\avernum-mcp.exe" --game 5
+```
+
 With `--scope user` the server is available in every project.
 To add it to one project only, leave out `--scope user`, run the command in that project's folder, and give the full path of `avernum-mcp.exe`.
 
@@ -72,7 +79,7 @@ Windows keeps `avernum-mcp.exe` locked while it runs, so disconnect the server b
 `reload_agent` then swaps the new agent into a game that is already running.
 The server also unloads an agent from before the rename to `avernum-agent.dll` before it loads its own.
 
-### Tools
+### Avernum 3's tools
 
 Positions are `[x, y]` on the map: x grows to the east and y to the south, so north is y − 1.
 The game draws north towards the upper right of the screen; the tools never use screen directions.
@@ -132,7 +139,7 @@ Each party member has the `weight` they carry and their `weight_max`, in pounds,
 While a shop that buys items is open, each pack item has the `sell_price` the shop pays for its whole stack, or `sellable: false`, and `sell` returns the seller's pack after the sale.
 A spell entry in a shop has the level the shopper knows the spell at, `known_level`, and `buy` says which level a spell purchase gave.
 
-### The map
+### Avernum 3's map
 
 The `map` tool draws the map with north at the top, one character per tile, and a row label with y on each line; the ruler lines above give the digits of x for each column.
 It is a tool of its own so that `state`, which is called often, stays short.
@@ -150,6 +157,16 @@ Tiles the party hasn't explored show as `,`, and creatures appear only while the
 In a town or dungeon, `explored` gives the number of walkable tiles in the town proper and how many of those the party has seen; `map`, `automap`, `move` and `goto` all include it.
 A tile is walkable unless the map would draw it as `#` or `~`; the void between a dungeon's caves is Darkness, an impassable floor, so it isn't counted.
 The count reads the whole town's terrain but gives only the numbers, so it shows how much is left without showing where.
+
+### Avernum 5's tools
+
+| Tool | What it does |
+|---|---|
+| `screenshot` | The game's screen as the game last drew it, 1024 × 768 pixels before scaling. The game doesn't need to be in front. |
+| `launch` | Starts the game if it isn't running. |
+| `reload_agent` | Loads a new build of the agent into the running game. |
+
+The agent works between the game's frames, which the game runs only while its window is active, unless `ddraw.dll` keeps it running in the background.
 
 ## 4. License
 

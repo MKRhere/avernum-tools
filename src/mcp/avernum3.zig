@@ -62,7 +62,7 @@ const count_property = "\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\
 const tools = [_]Tool{
 	.{
 		.name = "state",
-		.op = "state",
+		.kind = .{ .agent = "state" },
 		.description = "Returns the game state as JSON: mode (outdoors, town, combat), screen, area, date, gold, reputation, " ++
 			"the number of current quests (the quests tool lists them), the party " ++
 			"(HP, SP, conditions, equipped items and pack; weight and weight_max in pounds, with overloaded when " ++
@@ -79,7 +79,7 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "map",
-		.op = "map",
+		.kind = .{ .agent = "map" },
 		.description = "Draws the map around the party as text, with north at the top, and lists the features in view. " ++
 			"Positions are [x, y] as in the state; position is the party's. The rows run north to south and are " ++
 			"labelled with y; the ruler lines above give the digits of x for each tile column. Each tile is one " ++
@@ -107,13 +107,13 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "quests",
-		.op = "quests",
+		.kind = .{ .agent = "quests" },
 		.description = "Lists the party's current quests, as the character info screen shows them under Current Quests.",
 		.schema = no_arguments,
 	},
 	.{
 		.name = "spells",
-		.op = "spells",
+		.kind = .{ .agent = "spells" },
 		.description = "Lists every mage and priest spell as the character info screen shows them for a party member: the " ++
 			"level the member knows it at (0 if not known, otherwise 1 to 3), the Mage Spells or Priest Spells skill needed to " ++
 			"cast it, when it can be cast, and its description.",
@@ -121,7 +121,7 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "move",
-		.op = "move",
+		.kind = .{ .agent = "move" },
 		.description = "Moves the party one or more steps in a compass direction: n (y - 1), s (y + 1), e (x + 1), w (x - 1), " ++
 			"or a diagonal. Each step waits until the game has finished with it. Stops early when the party is " ++
 			"blocked, when the mode changes (for example when combat starts) or when a dialog opens. In town mode " ++
@@ -139,7 +139,7 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "goto",
-		.op = "goto",
+		.kind = .{ .agent = "goto" },
 		.description = "Walks the party to a position in the current town, or in the loaded outdoor area, by the shortest route " ++
 			"over tiles it has explored, opening closed doors on the way. It keeps off damaging ground, spell fields, " ++
 			"objects, trapdoors, creatures, the town's edge (X on the map, which leaves the town) and, outdoors, town " ++
@@ -160,7 +160,7 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "press",
-		.op = "keys",
+		.kind = .{ .agent = "keys" },
 		.description = "Presses keys in the game one at a time, waiting after each until the game is ready for input again, " ++
 			"so no key is dropped. Keys go to the open game dialog if there is one. Key names: one character " ++
 			"(\"g\", \"1\", \"?\"), left, right, up, down, escape, enter, space, tab, backspace, numpad0 to " ++
@@ -179,7 +179,7 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "choose",
-		.op = "choose",
+		.kind = .{ .agent = "choose" },
 		.description = "Answers the open dialog (a button by its number or part of its label) or the conversation (an option " ++
 			"by its number or part of its text). For a dialog with a text box (text_field in the state), text fills " ++
 			"the box and confirms it. The result shows what the game shows next.",
@@ -189,7 +189,7 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "look",
-		.op = "look",
+		.kind = .{ .agent = "look" },
 		.description = "Looks at a creature or a tile, as the game's Look command. Next to a container this searches it; " ++
 			"next to a sign it reads it; next to an open door it closes it. The description goes to the log.",
 		.schema = "{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\",\"description\":\"Creature id " ++
@@ -198,14 +198,14 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "talk",
-		.op = "talk",
+		.kind = .{ .agent = "talk" },
 		.description = "Starts a conversation with a creature in town. The result has the conversation: what is said and the " ++
 			"numbered options for choose. Escape (press) ends it.",
 		.schema = "{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\"}},\"required\":[\"creature\"]}",
 	},
 	.{
 		.name = "attack",
-		.op = "attack",
+		.kind = .{ .agent = "attack" },
 		.description = "Attacks a creature next to the attacker with the equipped melee weapon, the way the game does: by " ++
 			"moving into it. In combat the attacker is the party member whose turn it is; in town it is the " ++
 			"leader. Returns the log with the hits and, in combat, whose turn it is now (the monsters may have " ++
@@ -215,14 +215,14 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "fire",
-		.op = "fire",
+		.kind = .{ .agent = "fire" },
 		.description = "In combat, the acting party member shoots or throws the equipped missile weapon at a creature. Missiles " ++
 			"reach creatures up to distance 8, with a clear line of fire." ++ combat_turns,
 		.schema = "{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\"}},\"required\":[\"creature\"]}",
 	},
 	.{
 		.name = "cast",
-		.op = "cast",
+		.kind = .{ .agent = "cast" },
 		.description = "Casts a spell. Outside combat the caster becomes the active party member; in combat the acting party " ++
 			"member casts. Give targets for spells on creatures, or target_pc for spells on a party member. With " ++
 			"skills true, the state lists each party member's spells." ++ combat_turns,
@@ -234,7 +234,7 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "get_items",
-		.op = "get_items",
+		.kind = .{ .agent = "get_items" },
 		.description = "Picks up items within reach, like the game's Get command, into the active party member's pack. " ++
 			"Without names it takes everything that is yours to take; items marked not_yours are left unless " ++
 			"steal is true (taking them in sight of their owner turns the town hostile).",
@@ -243,7 +243,7 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "click",
-		.op = "click",
+		.kind = .{ .agent = "click" },
 		.description = "Clicks a point in the game. x and y are in the game's own coordinates: 0 to 799 and 0 to 599 in the " ++
 			"main window, or the dialog's client area when window is \"dialog\". Use the other tools where they " ++
 			"cover what you need.",
@@ -253,7 +253,7 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "scroll",
-		.op = "scroll",
+		.kind = .{ .agent = "scroll" },
 		.description = "Scrolls a list as the mouse wheel does: the message log, the inventory, a shop, or a list on the " ++
 			"Character Info screen. Clicking a scrollbar doesn't scroll. x and y are a point on the list's rows or on " ++
 			"its scrollbar, in the coordinates click takes. The result's scroll has the list's new position (0 at the " ++
@@ -264,27 +264,27 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "wait",
-		.op = "wait",
+		.kind = .{ .agent = "wait" },
 		.description = "Waits until the game is ready for input, then returns the mode, the position and the message log " ++
 			"lines written since the call started.",
 		.schema = no_arguments,
 	},
 	.{
 		.name = "equip",
-		.op = "equip",
+		.kind = .{ .agent = "equip" },
 		.description = "Equips an item from a party member's pack. An item already in that body position goes back to the pack. " ++
 			"In town and combat this takes a turn, as in the game.",
 		.schema = item_arguments,
 	},
 	.{
 		.name = "unequip",
-		.op = "unequip",
+		.kind = .{ .agent = "unequip" },
 		.description = "Takes off an equipped item and puts it in the pack.",
 		.schema = item_arguments,
 	},
 	.{
 		.name = "give",
-		.op = "give",
+		.kind = .{ .agent = "give" },
 		.description = "Gives an item to another party member, or part of a stack. In combat the two must stand next to each " ++
 			"other, and it costs an action point. For a stack, the result's note says how many moved.",
 		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "," ++ slot_property ++ ",\"to\":{\"type\":\"integer\"," ++
@@ -293,7 +293,7 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "drop",
-		.op = "drop",
+		.kind = .{ .agent = "drop" },
 		.description = "Drops an item, or part of a stack, on the party member's tile, in town or combat. Refused outdoors, " ++
 			"where the game destroys dropped items. For a stack, the result's note says how many moved.",
 		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "," ++ slot_property ++ "," ++ count_property ++ "}," ++
@@ -301,7 +301,7 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "use_item",
-		.op = "use",
+		.kind = .{ .agent = "use" },
 		.description = "Uses an item from the pack, like its use button: potions, food, candles, scrolls and wands. A scroll or " ++
 			"wand that needs a target leaves the game waiting for one; answer with press (party member numbers, " ++
 			"target letters, space or escape).",
@@ -309,20 +309,20 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "select",
-		.op = "select",
+		.kind = .{ .agent = "select" },
 		.description = "Makes a party member the active one: the first to try spells and getting items, and the shopper.",
 		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "},\"required\":[\"pc\"]}",
 	},
 	.{
 		.name = "switch_places",
-		.op = "switch_places",
+		.kind = .{ .agent = "switch_places" },
 		.description = "Swaps two party members' places in the marching order. Not in combat.",
 		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ ",\"with\":{\"type\":\"integer\",\"minimum\":0," ++
 			"\"maximum\":3}},\"required\":[\"pc\",\"with\"]}",
 	},
 	.{
 		.name = "train",
-		.op = "train",
+		.kind = .{ .agent = "train" },
 		.description = "Buys levels of a skill with skill points and gold. Only works in a training hall.",
 		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ ",\"skill\":{\"type\":\"string\"," ++
 			"\"description\":\"Skill name, such as Melee Weapons or Mage Spells.\"},\"levels\":{\"type\":\"integer\"," ++
@@ -330,7 +330,7 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "buy",
-		.op = "buy",
+		.kind = .{ .agent = "buy" },
 		.description = "Buys an entry from the open shop (items, spells, recipes, training or healing). The state lists the " ++
 			"entries with their prices when a shop is open; a spell entry also has the level the shopper knows the " ++
 			"spell at. After buying a spell, the result says which level the shopper learned, or that the shop " ++
@@ -341,7 +341,7 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "sell",
-		.op = "sell",
+		.kind = .{ .agent = "sell" },
 		.description = "Sells an identified, uncursed item from a pack to the open shop, if the shop buys items. The state " ++
 			"gives each pack item's sell_price while such a shop is open; the price is for the whole stack. The " ++
 			"result has the seller's pack after the sale, because the items after the sold one move up a slot.",
@@ -349,20 +349,20 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "identify",
-		.op = "identify",
+		.kind = .{ .agent = "identify" },
 		.description = "Pays the fee to identify an item, after choosing the identification service in a conversation. " ++
 			"Works on the active party member's pack.",
 		.schema = item_arguments,
 	},
 	.{
 		.name = "leave_shop",
-		.op = "leave_shop",
+		.kind = .{ .agent = "leave_shop" },
 		.description = "Leaves the open shop, like its Done button.",
 		.schema = no_arguments,
 	},
 	.{
 		.name = "save",
-		.op = "save",
+		.kind = .{ .agent = "save" },
 		.description = "Saves the game. Without a path it overwrites the file the game last loaded or saved, like Ctrl+S; " ++
 			"with a path it saves to that file instead, like Save As, and later saves go there. Returns the file.",
 		.schema = "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"," ++
@@ -370,7 +370,7 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "load",
-		.op = "load",
+		.kind = .{ .agent = "load" },
 		.description = "Loads a saved game from a file. If the game asks to confirm first, the result has dialog_open true; " ++
 			"answer the dialog with press.",
 		.schema = "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"," ++
@@ -378,7 +378,7 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "screenshot",
-		.op = null,
+		.kind = .window_screenshot,
 		.description = "Returns a picture of the game window and its open dialogs. The game doesn't need to be in front. " ++
 			"The state tool is the reliable source for positions and walls; use the picture for context.",
 		.schema = "{\"type\":\"object\",\"properties\":{\"max_width\":{\"type\":\"integer\",\"minimum\":200," ++
@@ -386,7 +386,7 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "automap",
-		.op = null,
+		.kind = .{ .picture = .{ .op = "automap", .tile_pixels = 4 } },
 		.description = "Returns the game's AutoMap as a picture, drawn by the game itself without showing it on screen: the " ++
 			"explored part of the town, or of the outdoors around the party, 4 pixels per tile before scaling. " ++
 			"The text part gives the party's position and the area, and in a town or dungeon explored, as the map " ++
@@ -396,7 +396,7 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "terrain",
-		.op = null,
+		.kind = .{ .picture = .{ .op = "terrain" } },
 		.description = "Returns the terrain area, the part of the screen that shows the party and what is around it, as the " ++
 			"game last drew it: 496 by 376 game pixels before scaling, without the rest of the window. Use it to " ++
 			"look closer than a screenshot shows. The text part gives the party's position and the area.",
@@ -405,14 +405,14 @@ const tools = [_]Tool{
 	},
 	.{
 		.name = "launch",
-		.op = null,
+		.kind = .launch,
 		.description = "Starts Avernum 3 if it isn't running.",
 		.schema = "{\"type\":\"object\",\"properties\":{\"executable\":{\"type\":\"string\"," ++
 			"\"description\":\"Path of Avernum 3.exe. Default: " ++ "C:\\\\GOG Games\\\\Avernum 3\\\\Avernum 3.exe" ++ ".\"}}}",
 	},
 	.{
 		.name = "reload_agent",
-		.op = null,
+		.kind = .reload_agent,
 		.description = "Unloads the agent from the running game and loads the current build of it. For development.",
 		.schema = no_arguments,
 	},

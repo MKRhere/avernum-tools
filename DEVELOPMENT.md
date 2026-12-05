@@ -74,6 +74,14 @@ Unloading the agent puts the original code back.
 For `automap`, the agent has the game redraw its AutoMap once into bitmaps of the agent's own, by pointing the game's panel surface and window DC at them for the length of the call.
 It then puts back everything the drawing touches, so the screen and the game's own AutoMap stay as they were.
 
+Avernum 5's main loop never waits: on each pass it handles a message or, when there is none and the game is active, runs one frame.
+Its backend (`src/agent/avernum5`) points the loop's call of the frame function at a function of its own, which gives the core a turn and then runs the frame.
+The loop holds `PeekMessageW` in a register, so replacing that import would have no effect.
+For `screenshot` the backend reads the offscreen surface that the game draws each frame into, so the picture doesn't depend on the window.
+
+`ddraw.dll`'s part for Avernum 5 (`src/windowing/avernum5.zig`) forwards DirectDraw to Windows' own in windowed mode, makes every surface 16-bit in system memory, and draws the primary surface into the window after each blit to it.
+It hooks DirectDraw, DirectInput and DirectSound by replacing methods in their shared vtables, because DirectDraw checks its interface pointers by their vtables.
+
 ## 5. Findings
 
 `findings.md` describes the display code that `ddraw.dll` works with.

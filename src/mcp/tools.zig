@@ -8,7 +8,7 @@ const windows = common.windows;
 const agent = @import("agent.zig");
 const screenshot = @import("screenshot.zig");
 const Game = @import("game.zig").Game;
-const Tool = @import("game.zig").Tool;
+const Picture = @import("game.zig").Picture;
 
 const picture_tokens = 512;
 
@@ -121,10 +121,11 @@ fn takeScreenshot(game: *const Game, message: *const json.Json, arguments: c_int
 
 var reply_tokens: [picture_tokens]json.Token = undefined;
 
-/// automap and terrain: the agent returns the picture's pixels with the
-/// party's summary; the picture goes out as PNG, the summary as text.
-fn picture(game: *const Game, op: []const u8, message: *const json.Json, arguments: c_int, out: *json.Writer) void {
-	var scale = message.int(message.get(arguments, "scale"), 2);
+/// The agent returns a picture's pixels with the party's summary; the
+/// picture goes out as PNG, the summary as text.
+fn picture(game: *const Game, kind: Picture, message: *const json.Json, arguments: c_int, out: *json.Writer) void {
+	const op = kind.op;
+	var scale = message.int(message.get(arguments, "scale"), kind.default_scale);
 	var request: json.Buffer = .{};
 	defer request.free();
 	var response: json.Buffer = .{};
@@ -137,7 +138,7 @@ fn picture(game: *const Game, op: []const u8, message: *const json.Json, argumen
 	var reply: json.Json = undefined;
 
 	if (scale < 1 or scale > 4)
-		scale = 2;
+		scale = kind.default_scale;
 	request.append("{\"op\":\"");
 	request.append(op);
 	request.append("\"}");
@@ -166,11 +167,11 @@ fn picture(game: *const Game, op: []const u8, message: *const json.Json, argumen
 		writeResult(out, failure.text(), true);
 		return;
 	}
-	// The text part: the response without the pixels, and the scale; the AutoMap draws 4 pixels per tile.
+	// The text part: the response without the pixels, the scale and, for a map, the pixels per tile.
 	var field: [48]u8 = undefined;
 	text.append(std.fmt.bufPrint(&field, "{{\"scale\":{d}", .{scale}) catch unreachable);
-	if (std.mem.eql(u8, op, "automap"))
-		text.append(std.fmt.bufPrint(&field, ",\"tile_pixels\":{d}", .{4 * scale}) catch unreachable);
+	if (kind.tile_pixels > 0)
+		text.append(std.fmt.bufPrint(&field, ",\"tile_pixels\":{d}", .{kind.tile_pixels * scale}) catch unreachable);
 	var member: c_int = 1;
 	while (member < reply.count and member < reply.tokens[0].next) : (member = reply.tokens[@intCast(member + 1)].next) {
 		const key = reply.tokens[@intCast(member)];
@@ -211,16 +212,13 @@ pub fn callTool(game: *const Game, message: *const json.Json, name: c_int, argum
 	for (game.tools) |tool| {
 		if (!message.equals(name, tool.name))
 			continue;
-		if (tool.op) |op|
-			callAgent(game, op, message, arguments, out)
-		else if (std.mem.eql(u8, tool.name, "launch"))
-			launch(game, message, arguments, out)
-		else if (std.mem.eql(u8, tool.name, "screenshot"))
-			takeScreenshot(game, message, arguments, out)
-		else if (std.mem.eql(u8, tool.name, "automap") or std.mem.eql(u8, tool.name, "terrain"))
-			picture(game, tool.name, message, arguments, out)
-		else
-			reloadAgent(game, out);
+		switch (tool.kind) {
+			.agent => |op| callAgent(game, op, message, arguments, out),
+			.picture => |kind| picture(game, kind, message, arguments, out),
+			.window_screenshot => takeScreenshot(game, message, arguments, out),
+			.launch => launch(game, message, arguments, out),
+			.reload_agent => reloadAgent(game, out),
+		}
 		return;
 	}
 	writeResult(out, "unknown tool", true);

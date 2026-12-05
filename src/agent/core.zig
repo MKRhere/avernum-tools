@@ -49,7 +49,7 @@ pub const Action = extern struct {
 };
 
 /// What a game's backend provides, as core.h declares it.
-const Backend = extern struct {
+pub const Backend = extern struct {
 	/// Why the agent can't run in this build of the game, or null; called first, on the pipe thread.
 	check: *const fn () callconv(.c) ?[*:0]const u8,
 	/// Puts in the hooks through which the game's thread calls agent_turn; called on the pipe thread.
@@ -61,6 +61,7 @@ const Backend = extern struct {
 };
 
 extern const avernum3_backend: Backend;
+const avernum5 = @import("avernum5/backend.zig");
 
 var module: windows.HMODULE = undefined;
 var backend: ?*const Backend = null;
@@ -89,13 +90,13 @@ var request_text: ?[:0]u8 = null;
 
 const allocator = std.heap.c_allocator;
 
-export fn fail(action: *Action, message: [*:0]const u8) void {
+pub export fn fail(action: *Action, message: [*:0]const u8) void {
 	action.out.key("error");
 	action.out.string(std.mem.span(message));
 }
 
 /// Reads an integer member of the request; returns fallback if it is absent.
-export fn request_int(action: *Action, key: [*:0]const u8, fallback: c_int) c_int {
+pub export fn request_int(action: *Action, key: [*:0]const u8, fallback: c_int) c_int {
 	return action.request.int(action.request.get(0, std.mem.span(key)), fallback);
 }
 
@@ -149,7 +150,7 @@ fn finishRequest() void {
 /// The backend's hook calls this on the game's thread whenever the game is in a
 /// consistent state: it takes the next request, or runs the next step of the
 /// current one.
-export fn agent_turn() void {
+pub export fn agent_turn() void {
 	if (!action_running) {
 		const text = takeRequest() orelse return;
 
@@ -188,11 +189,11 @@ export fn agent_turn() void {
 /// Whether the server asked the agent to unload. The backend's hook then takes
 /// out its hooks and calls agent_released once nothing of the agent's runs on
 /// the game's thread any more.
-export fn agent_unloading() c_int {
+pub export fn agent_unloading() c_int {
 	return @intFromBool(@atomicLoad(bool, &unload_requested, .seq_cst));
 }
 
-export fn agent_released() void {
+pub export fn agent_released() void {
 	_ = windows.SetEvent(hook_released);
 }
 
@@ -304,7 +305,7 @@ fn serve(pipe: windows.HANDLE, startup_error: ?[]const u8) bool {
 fn findBackend() union(enum) { found: *const Backend, missing: []const u8 } {
 	return switch (common.games.identify()) {
 		.avernum_3 => .{ .found = &avernum3_backend },
-		.avernum_5 => .{ .missing = "the agent doesn't support Avernum 5 yet" },
+		.avernum_5 => .{ .found = &avernum5.backend },
 		.unknown => .{ .missing = "this is not an Avernum game that the agent knows" },
 	};
 }

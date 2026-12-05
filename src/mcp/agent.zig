@@ -30,8 +30,14 @@ var pipe: ?windows.HANDLE = null;
 /// Bytes read from the pipe after the last complete line.
 var unread: json.Buffer = .{};
 
+/// The game's main window, by its class and, where other games share the class, its title.
+pub fn gameWindow(game: *const Game) ?windows.HWND {
+	const title: ?[*:0]const u8 = if (game.window_title) |text| text.ptr else null;
+	return windows.FindWindowA(game.window_class, title);
+}
+
 fn findGame(game: *const Game) ?windows.DWORD {
-	const window = windows.FindWindowA(game.window_class, null) orelse return null;
+	const window = gameWindow(game) orelse return null;
 	var process: windows.DWORD = 0;
 
 	_ = windows.GetWindowThreadProcessId(window, &process);
@@ -296,7 +302,7 @@ pub fn launch(game: *const Game, executable: []const u8, failure: *Failure) bool
 	_ = windows.CloseHandle(process.process);
 	const start = windows.GetTickCount();
 	while (windows.GetTickCount() -% start < 30000) : (windows.Sleep(200)) {
-		if (windows.FindWindowA(game.window_class, null)) |window| {
+		if (gameWindow(game)) |window| {
 			if (windows.IsWindowVisible(window) != 0)
 				return true;
 		}

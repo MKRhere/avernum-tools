@@ -153,7 +153,7 @@ fn addDialog(window: windows.HWND, parameter: isize) callconv(.winapi) windows.B
 
 /// Captures the game's window, with its dialogs on top, scaled down to max_width if it is wider.
 pub fn capturePng(game: *const Game, max_width: i32, png: *json.Buffer, failure: *Failure) bool {
-	const window = windows.FindWindowA(game.window_class, null) orelse {
+	const window = @import("agent.zig").gameWindow(game) orelse {
 		failure.set("{s} isn't running", .{game.title});
 		return false;
 	};
