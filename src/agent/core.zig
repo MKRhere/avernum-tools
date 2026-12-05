@@ -294,7 +294,7 @@ fn serve(pipe: windows.HANDLE, startup_error: ?[]const u8) bool {
 			} else if (contains(text, "\"op\":\"hello\"")) {
 				var hello: [128]u8 = undefined;
 
-				writeLine(pipe, std.fmt.bufPrint(&hello, "{{\"agent\":\"avernum3-agent\",\"protocol\":{d},\"pid\":{d}}}", .{
+				writeLine(pipe, std.fmt.bufPrint(&hello, "{{\"agent\":\"avernum-agent\",\"protocol\":{d},\"pid\":{d}}}", .{
 					protocol.version, windows.GetCurrentProcessId(),
 				}) catch unreachable);
 				allocator.free(text);

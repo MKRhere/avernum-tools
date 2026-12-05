@@ -1,12 +1,12 @@
 //! Builds the three parts into zig-out/bin:
 //!
 //! - ddraw.dll: the resizable window, which the game loads from its own folder.
-//! - avernum3-agent.dll: runs inside the game; avernum3-mcp.exe loads it into the game process.
-//! - avernum3-mcp.exe: the MCP server, which talks to the agent over a named pipe.
+//! - avernum-agent.dll: runs inside the game; avernum-mcp.exe loads it into the game process.
+//! - avernum-mcp.exe: the MCP server, which talks to the agent over a named pipe.
 //!
 //! README.md and LICENSE go next to them, so that zig-out/bin can be handed out as it is.
 //!
-//! The game is a 32-bit program, so everything is built for x86. The MCP server
+//! The games are 32-bit programs, so everything is built for x86. The MCP server
 //! is 32-bit as well, so that it can pass the 32-bit LoadLibraryA to the game.
 //!
 //! Everything is Zig except Avernum 3's backend in the agent and its window
@@ -35,7 +35,7 @@ pub fn build(b: *std.Build) void {
 	install(b, windowing);
 
 	const agent = b.addLibrary(.{
-		.name = "avernum3-agent",
+		.name = "avernum-agent",
 		.linkage = .dynamic,
 		.root_module = module(b, target, optimize, b.path("src/agent/core.zig")),
 	});
@@ -65,7 +65,7 @@ pub fn build(b: *std.Build) void {
 	const server_options = b.addOptions();
 	server_options.addOption([]const u8, "version", version);
 	const server = b.addExecutable(.{
-		.name = "avernum3-mcp",
+		.name = "avernum-mcp",
 		.root_module = module(b, target, optimize, b.path("src/mcp/main.zig")),
 	});
 	server.root_module.addImport("common", common);
@@ -73,6 +73,7 @@ pub fn build(b: *std.Build) void {
 	server.root_module.linkSystemLibrary("user32", .{});
 	server.root_module.linkSystemLibrary("gdi32", .{});
 	server.root_module.linkSystemLibrary("ole32", .{});
+	server.root_module.linkSystemLibrary("shell32", .{});
 	install(b, server);
 
 	b.installBinFile("README.md", "README.md");

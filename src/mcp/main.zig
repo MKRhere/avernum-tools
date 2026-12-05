@@ -1,4 +1,6 @@
-//! avernum3-mcp.exe: an MCP server over stdio for playing Avernum 3.
+//! avernum-mcp.exe: an MCP server over stdio for playing an Avernum game.
+//! `--game 3` chooses the game; each game has its own tools, and an MCP
+//! client fetches them once, so a server serves one game.
 //!
 //! Messages are JSON-RPC 2.0, one per line on stdin and stdout.
 
@@ -16,6 +18,14 @@ pub const panic = std.debug.no_panic;
 
 const max_tokens = 4096;
 const protocol_versions = [_][]const u8{ "2025-06-18", "2025-03-26", "2024-11-05" };
+
+/// The games --game names, by their number; null for one the server doesn't support yet.
+const games = [_]struct { number: []const u8, title: []const u8, game: ?*const Game }{
+	.{ .number = "3", .title = "Avernum 3", .game = &avernum3.description },
+	.{ .number = "5", .title = "Avernum 5", .game = null },
+};
+
+const usage = "usage: avernum-mcp.exe --game 3\n";
 
 var output: windows.HANDLE = undefined;
 var tokens: [max_tokens]json.Token = undefined;
@@ -138,15 +148,63 @@ fn handleLine(game: *const Game, line: []u8) void {
 	handle(game, &request);
 }
 
-pub fn main() void {
-	const game = &avernum3.description;
-	const input = windows.GetStdHandle(windows.STD_INPUT_HANDLE) orelse return;
+fn printError(comptime format: []const u8, arguments: anytype) void {
+	var buffer: [256]u8 = undefined;
+	const text = std.fmt.bufPrint(&buffer, format, arguments) catch return;
+	var written: windows.DWORD = 0;
+	const errors = windows.GetStdHandle(windows.STD_ERROR_HANDLE) orelse return;
+
+	_ = windows.WriteFile(errors, text.ptr, @intCast(text.len), &written, null);
+}
+
+/// Whether a UTF-16 argument is this ASCII text.
+fn argumentIs(argument: [*:0]const u16, text: []const u8) bool {
+	const wide = std.mem.span(argument);
+
+	if (wide.len != text.len)
+		return false;
+	for (wide, text) |w, c| {
+		if (w != c)
+			return false;
+	}
+	return true;
+}
+
+/// The game that --game names, or null after printing why there is none.
+fn chosenGame() ?*const Game {
+	var count: c_int = 0;
+	const arguments = windows.CommandLineToArgvW(windows.GetCommandLineW(), &count) orelse {
+		printError(usage, .{});
+		return null;
+	};
+	defer _ = windows.LocalFree(@ptrCast(arguments));
+	var i: usize = 1;
+
+	while (i + 1 < @as(usize, @intCast(count))) : (i += 1) {
+		if (!argumentIs(arguments[i], "--game"))
+			continue;
+		for (games) |choice| {
+			if (!argumentIs(arguments[i + 1], choice.number))
+				continue;
+			if (choice.game == null)
+				printError("avernum-mcp.exe doesn't support {s} yet\n", .{choice.title});
+			return choice.game;
+		}
+		break;
+	}
+	printError(usage, .{});
+	return null;
+}
+
+pub fn main() u8 {
+	const game = chosenGame() orelse return 2;
+	const input = windows.GetStdHandle(windows.STD_INPUT_HANDLE) orelse return 1;
 	var line: json.Buffer = .{};
 	defer line.free();
 	var chunk: [4096]u8 = undefined;
 	var length: windows.DWORD = 0;
 
-	output = windows.GetStdHandle(windows.STD_OUTPUT_HANDLE) orelse return;
+	output = windows.GetStdHandle(windows.STD_OUTPUT_HANDLE) orelse return 1;
 	// Window sizes and screenshots in real pixels, whatever the display scaling.
 	_ = windows.SetProcessDpiAwarenessContext(windows.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 	while (windows.ReadFile(input, &chunk, chunk.len, &length, null) != 0 and length != 0) {
@@ -162,4 +220,5 @@ pub fn main() void {
 	// The last line may end without a newline.
 	if (line.length > 0)
 		handleLine(game, line.items());
+	return 0;
 }

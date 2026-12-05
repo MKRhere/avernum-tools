@@ -22,11 +22,11 @@ It holds these files, with this README and the license:
 | File | What it is |
 |---|---|
 | `ddraw.dll` | Replaces the game's DirectDraw so that it runs in a scaled, resizable window. |
-| `avernum3-mcp.exe` | The MCP server. It loads the agent into the running game and passes tool calls to it. |
-| `avernum3-agent.dll` | Runs inside the game. It answers requests from the MCP server on the game's own thread. |
+| `avernum-mcp.exe` | The MCP server. It loads the agent into the running game and passes tool calls to it. |
+| `avernum-agent.dll` | Runs inside the game. It answers requests from the MCP server on the game's own thread. |
 
 The window and the MCP server are independent: each works without the other.
-Keep `avernum3-mcp.exe` and `avernum3-agent.dll` together in a folder you can write to, because the server copies the agent into a `loaded` folder next to it before loading it into the game.
+Keep `avernum-mcp.exe` and `avernum-agent.dll` together in a folder you can write to, because the server copies the agent into a `loaded` folder next to it before loading it into the game.
 
 ## 2. The window
 
@@ -43,21 +43,23 @@ It changes one byte of the game's code for each, and only where that code is wha
 
 ### Connecting
 
-Add the server to Claude Code, from the folder that holds `avernum3-mcp.exe`:
+Add the server to Claude Code, from the folder that holds `avernum-mcp.exe`:
 
 ```powershell
-claude mcp add --scope user avernum3 -- "$PWD\avernum3-mcp.exe"
+claude mcp add --scope user avernum3 -- "$PWD\avernum-mcp.exe" --game 3
 ```
 
+`--game` chooses the game the server plays; so far that is only Avernum 3.
 With `--scope user` the server is available in every project.
-To add it to one project only, leave out `--scope user`, run the command in that project's folder, and give the full path of `avernum3-mcp.exe`.
+To add it to one project only, leave out `--scope user`, run the command in that project's folder, and give the full path of `avernum-mcp.exe`.
 
 The server finds the running game by its window, or starts it with the `launch` tool.
 On its first tool call it loads the agent into the game.
 The game doesn't need to be in front, and nothing is written to the game folder.
 
-Windows keeps `avernum3-mcp.exe` locked while it runs, so disconnect the server before replacing it with a new version, and reconnect it afterwards.
+Windows keeps `avernum-mcp.exe` locked while it runs, so disconnect the server before replacing it with a new version, and reconnect it afterwards.
 `reload_agent` then swaps the new agent into a game that is already running.
+The server also unloads an agent from before the rename to `avernum-agent.dll` before it loads its own.
 
 ### Tools
 

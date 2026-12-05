@@ -11,9 +11,18 @@ pub const version = 1;
 
 pub const request_max = 64 * 1024;
 
-/// The pipe's name for the game's process: \\.\pipe\avernum3-agent-<pid>.
+/// The pipe's name for the game's process: \\.\pipe\avernum-agent-<pid>.
 pub fn pipeName(buffer: []u8, process_id: u32) [:0]const u8 {
-	const name = std.fmt.bufPrint(buffer[0 .. buffer.len - 1], "\\\\.\\pipe\\avernum3-agent-{d}", .{process_id}) catch unreachable;
+	return format(buffer, "\\\\.\\pipe\\avernum-agent-{d}", process_id);
+}
+
+/// The name of the pipe that agents built before the rename to avernum-agent.dll listen on.
+pub fn olderPipeName(buffer: []u8, process_id: u32) [:0]const u8 {
+	return format(buffer, "\\\\.\\pipe\\avernum3-agent-{d}", process_id);
+}
+
+fn format(buffer: []u8, comptime pattern: []const u8, process_id: u32) [:0]const u8 {
+	const name = std.fmt.bufPrint(buffer[0 .. buffer.len - 1], pattern, .{process_id}) catch unreachable;
 	buffer[name.len] = 0;
 	return buffer[0..name.len :0];
 }

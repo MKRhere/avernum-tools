@@ -475,7 +475,7 @@ static void restore_hooks(void)
 static void start(void)
 {
 	game_thread = GetWindowThreadProcessId(main_window(), NULL);
-	wake_message = RegisterWindowMessageA("avernum3-agent-wake");
+	wake_message = RegisterWindowMessageA("avernum-agent-wake");
 	install_hooks();
 }
 

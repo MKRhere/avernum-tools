@@ -43,6 +43,7 @@ pub const GENERIC_WRITE = 0x40000000;
 pub const OPEN_EXISTING = 3;
 pub const STD_INPUT_HANDLE: DWORD = @bitCast(@as(i32, -10));
 pub const STD_OUTPUT_HANDLE: DWORD = @bitCast(@as(i32, -11));
+pub const STD_ERROR_HANDLE: DWORD = @bitCast(@as(i32, -12));
 pub const PROCESS_CREATE_THREAD = 0x0002;
 pub const PROCESS_VM_OPERATION = 0x0008;
 pub const PROCESS_VM_READ = 0x0010;
@@ -180,6 +181,8 @@ pub extern "kernel32" fn DeleteFileA(name: [*:0]const u8) callconv(.winapi) BOOL
 pub extern "kernel32" fn FindClose(search: HANDLE) callconv(.winapi) BOOL;
 pub extern "kernel32" fn FindFirstFileA(pattern: [*:0]const u8, found: *WIN32_FIND_DATAA) callconv(.winapi) HANDLE;
 pub extern "kernel32" fn FindNextFileA(search: HANDLE, found: *WIN32_FIND_DATAA) callconv(.winapi) BOOL;
+pub extern "kernel32" fn GetCommandLineW() callconv(.winapi) [*:0]const u16;
+pub extern "kernel32" fn LocalFree(memory: ?*anyopaque) callconv(.winapi) ?*anyopaque;
 pub extern "kernel32" fn GetEnvironmentVariableA(name: [*:0]const u8, buffer: [*]u8, size: DWORD) callconv(.winapi) DWORD;
 pub extern "kernel32" fn GetExitCodeThread(thread: HANDLE, code: *DWORD) callconv(.winapi) BOOL;
 pub extern "kernel32" fn GetModuleFileNameA(module: ?HMODULE, name: [*]u8, size: DWORD) callconv(.winapi) DWORD;
@@ -216,6 +219,8 @@ pub extern "gdi32" fn SelectObject(dc: HDC, object: HGDIOBJ) callconv(.winapi) ?
 pub extern "gdi32" fn SetBrushOrgEx(dc: HDC, x: c_int, y: c_int, previous: ?*POINT) callconv(.winapi) BOOL;
 pub extern "gdi32" fn SetStretchBltMode(dc: HDC, mode: c_int) callconv(.winapi) c_int;
 pub extern "gdi32" fn StretchBlt(dc: HDC, x: c_int, y: c_int, width: c_int, height: c_int, source: HDC, source_x: c_int, source_y: c_int, source_width: c_int, source_height: c_int, operation: DWORD) callconv(.winapi) BOOL;
+
+pub extern "shell32" fn CommandLineToArgvW(command_line: [*:0]const u16, count: *c_int) callconv(.winapi) ?[*][*:0]u16;
 
 pub extern "ole32" fn CreateStreamOnHGlobal(memory: ?HGLOBAL, delete_on_release: BOOL, stream: *?*IStream) callconv(.winapi) HRESULT;
 pub extern "ole32" fn GetHGlobalFromStream(stream: *IStream, memory: *HGLOBAL) callconv(.winapi) HRESULT;

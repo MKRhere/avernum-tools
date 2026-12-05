@@ -47,9 +47,13 @@ fn disconnect() void {
 
 /// Opens the agent's pipe, waiting up to timeout milliseconds for it to appear; on failure, last_error says why.
 fn openPipe(process: windows.DWORD, timeout: windows.DWORD, last_error: *windows.DWORD) ?windows.HANDLE {
-	const start = windows.GetTickCount();
 	var name_buffer: [64]u8 = undefined;
-	const name = common.protocol.pipeName(&name_buffer, process);
+
+	return openPipeNamed(common.protocol.pipeName(&name_buffer, process), timeout, last_error);
+}
+
+fn openPipeNamed(name: [:0]const u8, timeout: windows.DWORD, last_error: *windows.DWORD) ?windows.HANDLE {
+	const start = windows.GetTickCount();
 
 	while (true) {
 		const handle = windows.CreateFileA(name, windows.GENERIC_READ | windows.GENERIC_WRITE, 0, null, windows.OPEN_EXISTING, 0, null);
@@ -82,18 +86,18 @@ fn path(buffer: *[windows.MAX_PATH]u8, comptime format: []const u8, arguments: a
 }
 
 /// Copies the agent DLL to a new file for this load, so that the game holds
-/// that copy open and the build can replace avernum3-agent.dll.
+/// that copy open and the build can replace avernum-agent.dll.
 fn copyAgent(process: windows.DWORD, copy: *[windows.MAX_PATH]u8, failure: *Failure) ?[:0]const u8 {
 	var folder_buffer: [windows.MAX_PATH]u8 = undefined;
 	var source_buffer: [windows.MAX_PATH]u8 = undefined;
 	var pattern_buffer: [windows.MAX_PATH]u8 = undefined;
 	const folder = programFolder(&folder_buffer);
-	const source = path(&source_buffer, "{s}avernum3-agent.dll", .{folder});
+	const source = path(&source_buffer, "{s}avernum-agent.dll", .{folder});
 
 	_ = windows.CreateDirectoryA(path(&pattern_buffer, "{s}loaded", .{folder}), null);
 	// Copies that no game holds open any more.
 	var found: windows.WIN32_FIND_DATAA = undefined;
-	const search = windows.FindFirstFileA(path(&pattern_buffer, "{s}loaded\\avernum3-agent-*.dll", .{folder}), &found);
+	const search = windows.FindFirstFileA(path(&pattern_buffer, "{s}loaded\\avernum-agent-*.dll", .{folder}), &found);
 	if (search != windows.INVALID_HANDLE_VALUE) {
 		while (true) {
 			var old_buffer: [windows.MAX_PATH]u8 = undefined;
@@ -105,7 +109,7 @@ fn copyAgent(process: windows.DWORD, copy: *[windows.MAX_PATH]u8, failure: *Fail
 		}
 		_ = windows.FindClose(search);
 	}
-	const destination = path(copy, "{s}loaded\\avernum3-agent-{d}-{d}.dll", .{ folder, process, windows.GetTickCount() });
+	const destination = path(copy, "{s}loaded\\avernum-agent-{d}-{d}.dll", .{ folder, process, windows.GetTickCount() });
 	if (windows.CopyFileA(source, destination, 0) == 0) {
 		failure.set("can't copy {s}", .{source});
 		return null;
@@ -173,6 +177,49 @@ fn readLine(line: *json.Buffer) bool {
 	}
 }
 
+/// Agents built before the rename to avernum-agent.dll listen on another pipe.
+/// Loading the new agent beside one would hook the game twice, so the older
+/// agent is unloaded first, through the same protocol.
+fn unloadOlderAgent(process: windows.DWORD, failure: *Failure) bool {
+	var name_buffer: [64]u8 = undefined;
+	var last_error: windows.DWORD = 0;
+	const name = common.protocol.olderPipeName(&name_buffer, process);
+	const older = openPipeNamed(name, 0, &last_error) orelse {
+		if (last_error != windows.ERROR_PIPE_BUSY)
+			return true;
+		failure.set("an agent from before avernum-agent.dll is loaded in the game and another MCP server is connected to it; " ++
+			"disconnect that server or restart the game", .{});
+		return false;
+	};
+	var reply: [256]u8 = undefined;
+	var length: usize = 0;
+	var count: windows.DWORD = 0;
+	const unload = "{\"op\":\"unload\"}\n";
+
+	_ = windows.WriteFile(older, unload, unload.len, &count, null);
+	while (length < reply.len and std.mem.findScalar(u8, reply[0..length], '\n') == null) {
+		if (windows.ReadFile(older, reply[length..].ptr, @intCast(reply.len - length), &count, null) == 0 or count == 0)
+			break;
+		length += count;
+	}
+	_ = windows.CloseHandle(older);
+	if (std.mem.find(u8, reply[0..length], "\"unloaded\"") == null) {
+		failure.set("the agent from before avernum-agent.dll didn't unload: {s}", .{reply[0..length]});
+		return false;
+	}
+	// Its pipe closes as it unloads.
+	const start = windows.GetTickCount();
+	while (windows.GetTickCount() -% start < 3000) : (windows.Sleep(50)) {
+		const handle = openPipeNamed(name, 0, &last_error) orelse {
+			if (last_error == windows.ERROR_FILE_NOT_FOUND)
+				break;
+			continue;
+		};
+		_ = windows.CloseHandle(handle);
+	}
+	return true;
+}
+
 fn connect(game: *const Game, failure: *Failure) bool {
 	var last_error: windows.DWORD = 0;
 
@@ -188,7 +235,7 @@ fn connect(game: *const Game, failure: *Failure) bool {
 		return false;
 	}
 	if (pipe == null) {
-		if (!inject(process, failure))
+		if (!unloadOlderAgent(process, failure) or !inject(process, failure))
 			return false;
 		pipe = openPipe(process, 5000, &last_error);
 	}
