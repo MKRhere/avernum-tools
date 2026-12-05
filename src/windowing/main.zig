@@ -1,0 +1,57 @@
+//! ddraw.dll: windows for the Avernum games. Windows loads it from the game's
+//! folder instead of the system's ddraw.dll.
+//!
+//! The DLL identifies the game by its executable and starts that game's window
+//! code. In any other program it passes DirectDraw on to the system's ddraw.dll
+//! and changes nothing.
+
+const std = @import("std");
+const common = @import("common");
+const windows = common.windows;
+
+/// Inside the game there is nowhere to show a panic's message, and the default handler's stack traces add over 300 KB.
+pub const panic = std.debug.no_panic;
+
+/// Avernum 3's window code, in avernum3.c.
+extern fn avernum3_window_start(instance: windows.HINSTANCE) void;
+
+const DirectDrawCreateFunction = *const fn (?*anyopaque, *?*anyopaque, ?*anyopaque) callconv(.winapi) windows.HRESULT;
+
+var game: common.games.Game = .unknown;
+var system_direct_draw_create: ?DirectDrawCreateFunction = null;
+
+/// The system's DirectDrawCreate, loaded on the first call rather than in DllMain, where loading a library isn't safe.
+fn systemDirectDrawCreate() ?DirectDrawCreateFunction {
+	const file = "\\ddraw.dll";
+	var path: [windows.MAX_PATH]u8 = undefined;
+	const length = windows.GetSystemDirectoryA(&path, windows.MAX_PATH);
+
+	if (length == 0 or length + file.len >= windows.MAX_PATH)
+		return null;
+	@memcpy(path[length..][0 .. file.len + 1], file ++ "\x00");
+	const library = windows.LoadLibraryA(@ptrCast(&path)) orelse return null;
+	return @ptrCast(windows.GetProcAddress(library, "DirectDrawCreate") orelse return null);
+}
+
+export fn DirectDrawCreate(guid: ?*anyopaque, ddraw: *?*anyopaque, outer: ?*anyopaque) callconv(.winapi) windows.HRESULT {
+	ddraw.* = null;
+	// Avernum 3 treats a failed DirectDrawCreate as "DirectDraw is not
+	// installed": it doesn't ask about the resolution and doesn't switch the
+	// display mode.
+	if (game == .avernum_3)
+		return windows.E_FAIL;
+	if (system_direct_draw_create == null)
+		system_direct_draw_create = systemDirectDrawCreate();
+	const create = system_direct_draw_create orelse return windows.E_FAIL;
+	return create(guid, ddraw, outer);
+}
+
+pub export fn DllMain(instance: windows.HINSTANCE, reason: windows.DWORD, reserved: ?*anyopaque) callconv(.winapi) windows.BOOL {
+	_ = reserved;
+	if (reason == windows.DLL_PROCESS_ATTACH) {
+		game = common.games.identify();
+		if (game == .avernum_3)
+			avernum3_window_start(instance);
+	}
+	return 1;
+}

@@ -499,7 +499,7 @@ static void picture(const char *op, const struct json *json, int arguments, stru
 	static struct json_token tokens[PICTURE_TOKENS];
 	struct buffer request = {0}, response = {0}, png = {0}, text = {0};
 	struct json reply;
-	char error[512];
+	char error[512], field[48];
 	int scale = json_int(json, json_get(json, arguments, "scale"), 2);
 	int pixels, width, height, member;
 	unsigned char *bgr = NULL;
@@ -507,7 +507,9 @@ static void picture(const char *op, const struct json *json, int arguments, stru
 
 	if (scale < 1 || scale > 4)
 		scale = 2;
-	buffer_printf(&request, "{\"op\":\"%s\"}", op);
+	buffer_puts(&request, "{\"op\":\"");
+	buffer_puts(&request, op);
+	buffer_puts(&request, "\"}");
 	if (!game_request(request.data, &response, error, sizeof(error))) {
 		write_result(out, error, 1);
 		buffer_free(&request);
@@ -533,9 +535,12 @@ static void picture(const char *op, const struct json *json, int arguments, stru
 		goto done;
 	}
 	/* The text part: the response without the pixels, and the scale; the AutoMap draws 4 pixels per tile. */
-	buffer_printf(&text, "{\"scale\":%d", scale);
-	if (strcmp(op, "automap") == 0)
-		buffer_printf(&text, ",\"tile_pixels\":%d", 4 * scale);
+	snprintf(field, sizeof(field), "{\"scale\":%d", scale);
+	buffer_puts(&text, field);
+	if (strcmp(op, "automap") == 0) {
+		snprintf(field, sizeof(field), ",\"tile_pixels\":%d", 4 * scale);
+		buffer_puts(&text, field);
+	}
 	for (member = 1; member < reply.count && member < reply.tokens[0].next; member = reply.tokens[member + 1].next) {
 		const struct json_token *key = &reply.tokens[member], *value = &reply.tokens[member + 1];
 		int quoted = value->type == JSON_STRING;

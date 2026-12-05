@@ -1,5 +1,7 @@
 /*
- * A small JSON reader and writer, shared by the agent and the MCP server.
+ * The C interface of the JSON reader and writer in json.zig, for the agent's
+ * backends and the MCP server. The types here must stay laid out as json.zig
+ * declares them.
  *
  * The reader splits a text into tokens without copying it, like jsmn. The
  * writer appends to a growable buffer and places commas itself.
@@ -60,10 +62,9 @@ struct buffer {
 
 void buffer_append(struct buffer *buffer, const char *data, size_t length);
 void buffer_puts(struct buffer *buffer, const char *text);
-void buffer_printf(struct buffer *buffer, const char *format, ...);
 void buffer_clear(struct buffer *buffer);
 void buffer_free(struct buffer *buffer);
-/* Appends a quoted JSON string. Bytes above 0x7F are read as Windows-1252, which the game uses. */
+/* Appends a quoted JSON string. Bytes above 0x7F are read as Windows-1252, which the games use. */
 void buffer_json_string(struct buffer *buffer, const char *text, size_t length);
 void buffer_base64(struct buffer *buffer, const unsigned char *data, size_t length);
 /* Decodes base64 into out, which needs length * 3 / 4 bytes; returns the number of bytes. */

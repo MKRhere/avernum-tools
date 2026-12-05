@@ -1,5 +1,7 @@
 /*
- * The named pipe between avernum3-mcp.exe and the agent inside the game.
+ * The named pipe between avernum3-mcp.exe and the agent inside the game, for
+ * the server, which is still C. The agent's core takes the same values from
+ * protocol.zig.
  *
  * The server writes one request per line and the agent answers each with one
  * line. Both are JSON objects. A request has an "op" member and the op's

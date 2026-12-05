@@ -1,11 +1,12 @@
 /*
- * The agent's core, which works the same in every game: the named pipe to the
- * MCP server, handing each request to the game's thread, and running it there
- * as an action, one step at a time.
+ * The C interface of the agent's core in core.zig, for the games' backends. The
+ * types here must stay laid out as core.zig declares them.
  *
- * Each game has a backend. It puts in the hooks through which the game's
- * thread gives the core its turns, at moments when the game's state is
- * consistent, and it does each request's work.
+ * The core works the same in every game: the named pipe to the MCP server,
+ * handing each request to the game's thread, and running it there as an
+ * action, one step at a time. Each game has a backend. It puts in the hooks
+ * through which the game's thread gives the core its turns, at moments when
+ * the game's state is consistent, and it does each request's work.
  */
 #ifndef CORE_H
 #define CORE_H
