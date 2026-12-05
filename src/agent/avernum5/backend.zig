@@ -10,10 +10,15 @@
 //!
 //! The loop holds PeekMessageW in a register, so replacing that import, as the
 //! Avernum 3 backend replaces GetMessageA, would have no effect.
+//!
+//! The function also puts in the agent's input hook (input.zig) on its first
+//! turn, and takes it out before the agent unloads, both between frames.
 
 const std = @import("std");
 const common = @import("common");
 const core = @import("root");
+const actions = @import("actions.zig");
+const input = @import("input.zig");
 const directx = common.directx;
 const json = common.json;
 const windows = common.windows;
@@ -46,12 +51,14 @@ fn frame() callconv(.c) void {
 	const run_frame: *const fn () callconv(.c) void = @ptrFromInt(frame_function);
 
 	if (core.agent_unloading() != 0) {
+		input.unhook();
 		setFrameCall(frame_function);
 		run_frame();
 		// The last thing this function does: the pipe thread may now unload the DLL.
 		core.agent_released();
 		return;
 	}
+	input.hook();
 	core.agent_turn();
 	run_frame();
 }
@@ -63,7 +70,7 @@ fn check() callconv(.c) ?[*:0]const u8 {
 		return "the game's main loop is not what the agent expects";
 	if (main_window.* == null)
 		return "the game's main window doesn't exist yet";
-	return null;
+	return input.check();
 }
 
 fn start() callconv(.c) void {
@@ -134,6 +141,19 @@ fn screenshotStep(action: *core.Action) callconv(.c) core.StepResult {
 	return .done;
 }
 
+fn beginScreenshot(action: *core.Action) bool {
+	action.step = &screenshotStep;
+	return true;
+}
+
+/// Each op sets up its action, or writes "error" and returns false.
+const ops = [_]struct { name: []const u8, begin: *const fn (*core.Action) bool }{
+	.{ .name = "screenshot", .begin = &beginScreenshot },
+	.{ .name = "keys", .begin = &actions.beginKeys },
+	.{ .name = "click", .begin = &actions.beginClick },
+	.{ .name = "wait", .begin = &actions.beginWait },
+};
+
 fn begin(action: *core.Action) callconv(.c) c_int {
 	var op_buffer: [32]u8 = undefined;
 	const length = action.request.string(action.request.get(0, "op"), &op_buffer);
@@ -143,9 +163,9 @@ fn begin(action: *core.Action) callconv(.c) c_int {
 		return 0;
 	}
 	const op = op_buffer[0..@intCast(length)];
-	if (std.mem.eql(u8, op, "screenshot")) {
-		action.step = &screenshotStep;
-		return 1;
+	for (ops) |entry| {
+		if (std.mem.eql(u8, op, entry.name))
+			return @intFromBool(entry.begin(action));
 	}
 	const message: [:0]const u8 = std.mem.printSentinel(&action.text, "unknown op: {s}", .{op}, 0) catch "unknown op";
 	core.fail(action, message);

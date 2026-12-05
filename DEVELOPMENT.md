@@ -79,6 +79,12 @@ Its backend (`src/agent/avernum5`) points the loop's call of the frame function 
 The loop holds `PeekMessageW` in a register, so replacing that import would have no effect.
 For `screenshot` the backend reads the offscreen surface that the game draws each frame into, so the picture doesn't depend on the window.
 
+The game reads the keyboard and the mouse through DirectInput, once per frame, and moves its own cursor by the mouse's movement.
+The backend replaces `GetDeviceState` in the devices' vtable, after `ddraw.dll`'s replacement if there is one, and adds its own keys to each keyboard read; for a click it puts the game's cursor at the point and gives the game its buttons.
+It counts the reads of the game's input handler, which the frame calls only while the game takes input, and holds each input until the handler has read it.
+The game acts on a key when it goes down, but it takes the party's moves on the world's ticks, every 32 milliseconds, from the keys that the last frame read; a direction key therefore stays down until a tick after the handler read it, and no longer, since one held for 15 ticks moves the party on every tick.
+An action counts the game as ready once the handler has run in two frames in a row with nothing keeping the game from taking input: no frames left of the delay after loading or changing area, no script holding the input, no party member in an action such as walking a path, and in combat nothing moving by the game's own test.
+
 `ddraw.dll`'s part for Avernum 5 (`src/windowing/avernum5.zig`) forwards DirectDraw to Windows' own in windowed mode, makes every surface 16-bit in system memory, and draws the primary surface into the window after each blit to it.
 It hooks DirectDraw, DirectInput and DirectSound by replacing methods in their shared vtables, because DirectDraw checks its interface pointers by their vtables.
 

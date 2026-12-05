@@ -3,7 +3,7 @@
 Tools for Spiderweb Software's Avernum games: a resizable window, and an MCP server that lets a Claude session play the game.
 
 The window works with Avernum 3 and Avernum 5, the Windows releases from 2002 and 2008 as GOG sells them.
-The MCP server plays Avernum 3; with Avernum 5 it can so far start the game and show its screen.
+The MCP server plays Avernum 3; with Avernum 5 it can so far show the game's screen, press keys and click.
 The tools rely on addresses in those executables, and check that they are running in one of those exact builds before they change anything.
 
 To build the tools from source, see [DEVELOPMENT.md](https://github.com/MKRhere/avernum-tools/blob/master/DEVELOPMENT.md).
@@ -163,8 +163,16 @@ The count reads the whole town's terrain but gives only the numbers, so it shows
 | Tool | What it does |
 |---|---|
 | `screenshot` | The game's screen as the game last drew it, 1024 × 768 pixels before scaling. The game doesn't need to be in front. |
+| `press` | Presses the game's keys, one at a time, without dropping any. |
+| `click` | Clicks a point in the screenshot's 1024 × 768 coordinates, with the left or right button. |
+| `wait` | Waits until the game takes input. |
 | `launch` | Starts the game if it isn't running. |
 | `reload_agent` | Loads a new build of the agent into the running game. |
+
+Every action waits until the game takes input again and returns the message log lines it caused.
+The game takes input once nothing keeps it from doing so: the party isn't walking a path, no scene holds the game's input, and in combat nothing is moving.
+Keys and clicks go to the game alone, not to the real keyboard and mouse, and the game window doesn't need to be in front.
+A click takes the game's cursor for a few frames, and then the mouse is the user's again.
 
 The agent works between the game's frames, which the game runs only while its window is active, unless `ddraw.dll` keeps it running in the background.
 
