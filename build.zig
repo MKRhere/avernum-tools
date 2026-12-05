@@ -38,20 +38,23 @@ pub fn build(b: *std.Build) void {
 		.root_module = module(b, target, optimize),
 	});
 	agent.root_module.addIncludePath(b.path("src/common"));
+	agent.root_module.addIncludePath(b.path("src/agent"));
 	agent.root_module.addCSourceFiles(.{
 		.files = &.{
-			"src/agent/agent.c",
-			"src/agent/actions.c",
-			"src/agent/state.c",
-			"src/agent/inventory.c",
-			"src/agent/shop.c",
-			"src/agent/party.c",
-			"src/agent/commands.c",
-			"src/agent/ui.c",
-			"src/agent/map.c",
-			"src/agent/pictures.c",
-			"src/agent/route.c",
+			"src/agent/core.c",
+			"src/agent/avernum3/backend.c",
+			"src/agent/avernum3/actions.c",
+			"src/agent/avernum3/state.c",
+			"src/agent/avernum3/inventory.c",
+			"src/agent/avernum3/shop.c",
+			"src/agent/avernum3/party.c",
+			"src/agent/avernum3/commands.c",
+			"src/agent/avernum3/ui.c",
+			"src/agent/avernum3/map.c",
+			"src/agent/avernum3/pictures.c",
+			"src/agent/avernum3/route.c",
 			"src/common/json.c",
+			"src/common/games.c",
 		},
 		.flags = c_flags,
 	});

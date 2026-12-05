@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "agent.h"
+#include "avernum3.h"
 #include "game.h"
 
 /* Screen pixels the AutoMap's copy to the window doesn't reach keep this colour. */

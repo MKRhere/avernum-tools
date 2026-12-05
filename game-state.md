@@ -1,8 +1,8 @@
 # Avernum 3 game state
 
-Analysis of `Avernum 3.exe` from the GOG install, for the agent in `src/agent`.
+Analysis of `Avernum 3.exe` from the GOG install, for the agent's Avernum 3 backend in `src/agent/avernum3`.
 The addresses come from static analysis and were checked against the running game.
-`src/agent/game.h` holds the same addresses with the record layouts.
+`src/agent/avernum3/game.h` holds the same addresses with the record layouts.
 
 ## Contents
 

@@ -5,7 +5,7 @@
  */
 #include <stdio.h>
 
-#include "agent.h"
+#include "avernum3.h"
 #include "game.h"
 
 /* Functions used by the game's click handler after an action that takes time. */

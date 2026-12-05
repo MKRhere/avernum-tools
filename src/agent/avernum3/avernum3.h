@@ -1,9 +1,10 @@
-/* Declarations shared by the parts of the agent. */
-#ifndef AGENT_H
-#define AGENT_H
+/* Declarations shared by the parts of the agent's backend for Avernum 3. */
+#ifndef AVERNUM3_H
+#define AVERNUM3_H
 
 #include <windows.h>
 
+#include "core.h"
 #include "json.h"
 
 /* Modifier keys held down while a key is given to the game. */
@@ -47,35 +48,12 @@ int file_dialog_answer_pending(void);
 HWND key_window(void);
 HWND main_window(void);
 
-enum step_result {
-	STEP_WAIT,
-	STEP_DONE,
-};
-
 /*
- * One request. The agent calls step on the game's thread when the request
- * starts and then each time the game waits for input after the action's queued
- * input has all been delivered. The step writes the response members to out.
+ * Sets up the action for request->tokens[0]. Returns 0 after writing "error" for an unknown or invalid request.
+ * The core gets its turns, and steps the action, each time the game waits for input after the action's queued
+ * input has all been delivered.
  */
-struct action {
-	enum step_result (*step)(struct action *action);
-	const struct json *request;
-	struct json_writer *out;
-	int stage;
-	int count;
-	int limit;
-	int values[16];
-	char text[256];
-	DWORD start_time;
-	/* The log line the game was going to write next when the action started. */
-	unsigned log_start;
-};
-
-/* Sets up the action for request->tokens[0]. Returns 0 after writing "error" for an unknown or invalid request. */
 int action_begin(struct action *action);
-void fail(struct action *action, const char *message);
-/* Reads an integer member of the request; returns fallback if it is absent. */
-int request_int(struct action *action, const char *key, int fallback);
 /* Whether the game thread is in the game's main loop rather than a dialog or a wait loop. */
 int at_main_loop(void);
 

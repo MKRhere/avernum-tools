@@ -1,7 +1,7 @@
 /* Party actions: choosing the active member, switching places and training skills. */
 #include <stdio.h>
 
-#include "agent.h"
+#include "avernum3.h"
 #include "game.h"
 
 #define CHARACTER_SCREEN_TRAIN 1

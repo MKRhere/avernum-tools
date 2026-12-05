@@ -4,25 +4,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "agent.h"
+#include "avernum3.h"
 #include "game.h"
 
 #define MAX_KEYS 64
 
-void fail(struct action *action, const char *message)
-{
-	json_key(action->out, "error");
-	json_write_string(action->out, message);
-}
-
 static int request_member(struct action *action, const char *key)
 {
 	return json_get(action->request, 0, key);
-}
-
-int request_int(struct action *action, const char *key, int fallback)
-{
-	return json_int(action->request, request_member(action, key), fallback);
 }
 
 void write_outcome(struct action *action)

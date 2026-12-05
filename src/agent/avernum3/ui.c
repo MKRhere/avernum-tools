@@ -4,7 +4,7 @@
  */
 #include <stdio.h>
 
-#include "agent.h"
+#include "avernum3.h"
 #include "game.h"
 
 /* Dialog item types. */

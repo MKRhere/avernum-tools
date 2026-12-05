@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "agent.h"
+#include "avernum3.h"
 #include "game.h"
 
 #define MAX_RADIUS 20

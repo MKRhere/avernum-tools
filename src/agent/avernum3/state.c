@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "agent.h"
+#include "avernum3.h"
 #include "game.h"
 
 static const char *const skill_names[] = {
