@@ -58,21 +58,62 @@ The game keeps running while its window isn't focused, with its sounds and music
 
 ### Connecting
 
-Add the server to Claude Code, from the folder that holds `avernum-mcp.exe`:
+Any MCP client that starts local servers over stdio can run the server, with the full path of `avernum-mcp.exe` as the command and `--game 3` or `--game 5` as the arguments.
+`--game` chooses the game the server plays, and each game has its own tools, so each is a server of its own.
+The examples add Avernum 3; add Avernum 5 the same way, as `avernum5` with `--game 5`.
+
+Claude Code adds the server with a command, run from the folder that holds `avernum-mcp.exe`:
 
 ```powershell
 claude mcp add --scope user avernum3 -- "$PWD\avernum-mcp.exe" --game 3
 ```
 
-`--game` chooses the game the server plays: `3` for Avernum 3 and `5` for Avernum 5.
-Each game has its own tools, so each is a server of its own:
-
-```powershell
-claude mcp add --scope user avernum5 -- "$PWD\avernum-mcp.exe" --game 5
-```
-
 With `--scope user` the server is available in every project.
 To add it to one project only, leave out `--scope user`, run the command in that project's folder, and give the full path of `avernum-mcp.exe`.
+
+Claude Desktop, Antigravity, Cursor and Gemini CLI list servers under `mcpServers` in a JSON file:
+
+| Client | File |
+|---|---|
+| Claude Desktop | `claude_desktop_config.json`, opened from Settings → Developer → Edit Config |
+| Antigravity | `.gemini\config\mcp_config.json` in the user's folder, opened from … → MCP Servers → Manage MCP Servers → View raw config in the agent panel, or `.agents\mcp_config.json` in a project's folder for that project only |
+| Cursor | `.cursor\mcp.json` in the user's folder, or in a project's folder for that project only |
+| Gemini CLI | `.gemini\settings.json` in the user's folder, or in a project's folder for that project only |
+
+```json
+{
+	"mcpServers": {
+		"avernum3": {
+			"command": "C:\\Tools\\avernum-tools\\avernum-mcp.exe",
+			"args": ["--game", "3"]
+		}
+	}
+}
+```
+
+VS Code lists servers under `servers`, with their type, in the `mcp.json` that the command "MCP: Open User Configuration" opens:
+
+```json
+{
+	"servers": {
+		"avernum3": {
+			"type": "stdio",
+			"command": "C:\\Tools\\avernum-tools\\avernum-mcp.exe",
+			"args": ["--game", "3"]
+		}
+	}
+}
+```
+
+Codex lists servers in `.codex\config.toml` in the user's folder.
+An action can take up to a minute, which is also Codex's default limit for a tool call, so give it more time:
+
+```toml
+[mcp_servers.avernum3]
+command = 'C:\Tools\avernum-tools\avernum-mcp.exe'
+args = ["--game", "3"]
+tool_timeout_sec = 120
+```
 
 The server finds the running game by its window, or starts it with the `launch` tool.
 On its first tool call it loads the agent into the game.
@@ -80,7 +121,7 @@ The game doesn't need to be in front, and nothing is written to the game folder.
 
 Windows keeps `avernum-mcp.exe` locked while it runs, so disconnect the server before replacing it with a new version, and reconnect it afterwards.
 `reload_agent` then swaps the new agent into a game that is already running.
-Claude Code can keep the old list of tools even past a restart of the server, so the server tells it to fetch the list again whenever it connects and after every `reload_agent`.
+Clients such as Claude Code can keep the old list of tools even past a restart of the server, so the server tells the client to fetch the list again whenever it connects and after every `reload_agent`.
 The server also unloads an agent from before the rename to `avernum-agent.dll` before it loads its own.
 
 ### Avernum 3's tools
