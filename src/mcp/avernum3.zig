@@ -24,9 +24,10 @@ const slot_property = "\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":
 	"\"description\":\"Item slot from the state: 0 to 12 equipped, 13 to 31 in the pack. Pack slots shift after every change.\"}";
 
 /// The frontiers member of state, map, move and goto.
-const frontiers_meaning = "In town and outdoors, frontiers lists up to 20 spots, nearest first, where explored " ++
-	"ground meets unexplored ground that a step can reach: the middle tile of each stretch of such ground, which " ++
-	"goto can walk to. An empty list means nothing explored borders open unexplored ground.";
+const frontiers_meaning = "In town and outdoors, frontiers lists up to 20 spots where explored ground meets " ++
+	"unexplored ground that a step can reach, nearest first by walking distance over explored ground: in each " ++
+	"stretch of such ground, the tile nearest its middle that goto can walk to. A stretch the party can't walk to " ++
+	"isn't listed. An empty list means no explored ground the party can walk to borders open unexplored ground.";
 
 /// The buffs that cast, use_item and press refuse outside combat.
 const buffs = "Buffs wear off as time passes, so they are refused outside combat: the spells Haste, Arcane Shield, " ++

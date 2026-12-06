@@ -132,8 +132,8 @@ fn writeFeatures(action: *core.Action, view: *const View) void {
 
 /// Whether a step from a tile to its neighbour on one side is blocked, from either tile.
 fn stepBlocked(x: i32, y: i32, side: u3) bool {
-	const nx = x + @as(i32, if (side == game.step_east) 1 else 0) - @as(i32, if (side == game.step_west) 1 else 0);
-	const ny = y + @as(i32, if (side == game.step_south) 1 else 0) - @as(i32, if (side == game.step_north) 1 else 0);
+	const nx = x + side_dx[side];
+	const ny = y + side_dy[side];
 
 	if (!game.seen(x, y) and !game.seen(nx, ny))
 		return false;
@@ -192,13 +192,22 @@ fn writeRows(action: *core.Action, view: *const View) void {
 	}
 }
 
-/// The most frontiers a result lists, nearest first.
+/// The most frontiers a result lists, nearest first by walking distance.
 const max_frontiers = 20;
 const loaded_tiles = game.loaded_size * game.loaded_size;
 
 /// Frontier tiles not yet given to a stretch, and the tiles of the stretch being gathered.
 var frontier_tiles: [loaded_tiles]bool = undefined;
 var stretch: [loaded_tiles]u16 = undefined;
+
+/// The steps from the party to each tile of the loaded area, or one of the two
+/// values below, and the queue of the walk that finds them.
+var walk_steps: [loaded_tiles]u16 = undefined;
+var walk_queue: [loaded_tiles]u16 = undefined;
+/// A tile the walk hasn't reached.
+const unreached = std.math.maxInt(u16);
+/// A tile the walk can't stand on: unseen, or not open.
+const closed = unreached - 1;
 
 /// By side, as the game numbers them in its blocked steps.
 const side_dx = [8]i32{ 0, -1, -1, -1, 0, 1, 1, 1 };
@@ -211,10 +220,8 @@ fn onFrontier(x: i32, y: i32) bool {
 	const reaches = for (0..8) |side| {
 		const nx = x + side_dx[side];
 		const ny = y + side_dy[side];
-		const across: u3 = @intCast((side + 4) % 8);
 
-		if (game.seen(nx, ny) or game.blockedSteps(x, y) & (@as(u8, 1) << @intCast(side)) != 0 or
-			game.blockedSteps(nx, ny) & (@as(u8, 1) << across) != 0)
+		if (game.seen(nx, ny) or stepBlocked(x, y, @intCast(side)))
 			continue;
 		if (game.ground(nx, ny) == .open)
 			break true;
@@ -222,18 +229,57 @@ fn onFrontier(x: i32, y: i32) bool {
 	return reaches and game.ground(x, y) == .open;
 }
 
+/// Fills walk_steps from a tile, over seen open ground with no blocked step on
+/// the way. Every step counts the same, so a breadth-first search gives the
+/// fewest steps. Creatures don't block it, as they don't block a frontier.
+fn planWalks(x: i32, y: i32) void {
+	const origin = game.loadedOrigin();
+	const size: i32 = game.loaded_size;
+
+	@memset(&walk_steps, unreached);
+	if (x < origin.x or y < origin.y or x >= origin.x + size or y >= origin.y + size)
+		return;
+	const start: u16 = @intCast((x - origin.x) * size + (y - origin.y));
+	walk_steps[start] = 0;
+	walk_queue[0] = start;
+	var head: usize = 0;
+	var tail: usize = 1;
+	while (head < tail) : (head += 1) {
+		const current = walk_queue[head];
+		const cx = origin.x + @as(i32, current / game.loaded_size);
+		const cy = origin.y + @as(i32, current % game.loaded_size);
+		for (0..8) |side| {
+			const nx = cx + side_dx[side];
+			const ny = cy + side_dy[side];
+			if (nx < origin.x or ny < origin.y or nx >= origin.x + size or ny >= origin.y + size)
+				continue;
+			const next: usize = @intCast((nx - origin.x) * size + (ny - origin.y));
+			if (walk_steps[next] != unreached or stepBlocked(cx, cy, @intCast(side)))
+				continue;
+			if (!game.seen(nx, ny) or game.ground(nx, ny) != .open) {
+				walk_steps[next] = closed;
+				continue;
+			}
+			walk_steps[next] = walk_steps[current] + 1;
+			walk_queue[tail] = @intCast(next);
+			tail += 1;
+		}
+	}
+}
+
 /// The frontiers member in the world: where explored ground meets unexplored
-/// ground that a step can reach, the middle tile of each stretch, nearest to
-/// the party first.
+/// ground that a step can reach, the middle tile of each stretch that the party
+/// can walk to, nearest first by walking distance.
 pub fn writeFrontiers(out: *json.Writer) void {
 	if (game.mode.* != game.mode_world)
 		return;
 	const centre = game.creature(game.mover() orelse return);
 	const origin = game.loadedOrigin();
 	const size: i32 = game.loaded_size;
-	var nearest: [max_frontiers]struct { x: i32, y: i32, distance: u32 } = undefined;
+	var nearest: [max_frontiers]struct { x: i32, y: i32, distance: u16 } = undefined;
 	var count: usize = 0;
 
+	planWalks(centre.x(), centre.y());
 	for (0..loaded_tiles) |tile| {
 		const column: i32 = @intCast(tile / game.loaded_size);
 		const row: i32 = @intCast(tile % game.loaded_size);
@@ -267,22 +313,23 @@ pub fn writeFrontiers(out: *json.Writer) void {
 				length += 1;
 			}
 		}
-		// Its middle: the tile of the stretch nearest the stretch's centre.
+		// Its middle: the tile of the stretch nearest the stretch's centre that the party can walk to.
 		const centre_x = sum_x / @as(f64, @floatFromInt(length));
 		const centre_y = sum_y / @as(f64, @floatFromInt(length));
-		var best: u16 = stretch[0];
+		var best: ?u16 = null;
 		var best_offset: f64 = std.math.inf(f64);
 		for (stretch[0..length]) |member| {
 			const dx = @as(f64, @floatFromInt(member / game.loaded_size)) - centre_x;
 			const dy = @as(f64, @floatFromInt(member % game.loaded_size)) - centre_y;
-			if (dx * dx + dy * dy < best_offset) {
+			if (walk_steps[member] < closed and dx * dx + dy * dy < best_offset) {
 				best_offset = dx * dx + dy * dy;
 				best = member;
 			}
 		}
-		const x = origin.x + @as(i32, best / game.loaded_size);
-		const y = origin.y + @as(i32, best % game.loaded_size);
-		const distance = @max(@abs(x - centre.x()), @abs(y - centre.y()));
+		const middle = best orelse continue;
+		const x = origin.x + @as(i32, middle / game.loaded_size);
+		const y = origin.y + @as(i32, middle % game.loaded_size);
+		const distance = walk_steps[middle];
 		// Kept in order of distance, with the farthest dropped once the list is full.
 		var place = count;
 		while (place > 0 and nearest[place - 1].distance > distance) : (place -= 1) {

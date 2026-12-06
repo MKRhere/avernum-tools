@@ -10,7 +10,6 @@
  * The walk stops as move does: when the mode changes, a dialog or screen opens,
  * enemies are in sight in town, a message appears, or the party can't go on.
  */
-#include <stdlib.h>
 #include <string.h>
 
 #include "avernum3.h"
@@ -227,12 +226,44 @@ static int town_terrain(int x, int y)
 	return GAME_BYTE(TOWN_TERRAIN + x * TOWN_SIZE + y);
 }
 
-/* The most frontiers a result lists, nearest first. */
+/* The most frontiers a result lists, nearest first by walking distance. */
 #define MAX_FRONTIERS 20
 
 /* Frontier tiles not yet given to a stretch, and the tiles of the stretch being gathered. */
 static uint8_t frontier_tiles[MAX_TILES];
 static int16_t stretch[MAX_TILES];
+/* The steps from the party to each tile over the tiles goto walks on, or -1. */
+static int16_t route_steps[MAX_TILES];
+
+/*
+ * Fills route_steps from a tile, with walk_queue as the queue. Every step
+ * counts the same, so a breadth-first search gives the fewest steps; goto's
+ * own route can be a few steps longer where it keeps off scripted events.
+ */
+static void plan_route_steps(int x, int y)
+{
+	int size = route_size(), head = 0, tail = 0, tile;
+
+	for (tile = 0; tile < size * size; tile++)
+		route_steps[tile] = -1;
+	if (x < 0 || y < 0 || x >= size || y >= size)
+		return;
+	route_steps[x * size + y] = 0;
+	walk_queue[tail++] = (int16_t)(x * size + y);
+	while (head < tail) {
+		int current = walk_queue[head++], cx = current / size, cy = current % size, side;
+
+		for (side = 0; side < 8; side++) {
+			int nx = cx + step_dx[side], ny = cy + step_dy[side], next = nx * size + ny;
+
+			if (nx < 0 || ny < 0 || nx >= size || ny >= size || route_steps[next] >= 0 || !route_seen(nx, ny) ||
+				route_cost(nx, ny) == ROUTE_NEVER || !can_step(cx, cy, side))
+				continue;
+			route_steps[next] = (int16_t)(route_steps[current] + 1);
+			walk_queue[tail++] = (int16_t)next;
+		}
+	}
+}
 
 /* Whether a tile is explored ground the party can stand on, next to unexplored ground that a step from it can reach. */
 static int on_frontier(int x, int y)
@@ -262,10 +293,11 @@ void write_frontiers(struct json_writer *out)
 		return;
 	party_position(&party_x, &party_y);
 	map_offset(&offset_x, &offset_y);
+	plan_route_steps(party_x - offset_x, party_y - offset_y);
 	for (tile = 0; tile < size * size; tile++)
 		frontier_tiles[tile] = (uint8_t)on_frontier(tile / size, tile % size);
 	for (tile = 0; tile < size * size; tile++) {
-		int length = 0, gathered = 0, best = tile, x, y, distance, place;
+		int length = 0, gathered = 0, best = -1, x, y, distance, place;
 		double centre_x = 0, centre_y = 0, best_offset = -1;
 
 		if (!frontier_tiles[tile])
@@ -287,20 +319,22 @@ void write_frontiers(struct json_writer *out)
 				stretch[length++] = (int16_t)(nx * size + ny);
 			}
 		}
-		/* Its middle: the tile of the stretch nearest the stretch's centre. */
+		/* Its middle: the tile of the stretch nearest the stretch's centre that the party can walk to. */
 		centre_x /= length;
 		centre_y /= length;
 		for (i = 0; i < length; i++) {
 			double dx = stretch[i] / size - centre_x, dy = stretch[i] % size - centre_y;
 
-			if (best_offset < 0 || dx * dx + dy * dy < best_offset) {
+			if (route_steps[stretch[i]] >= 0 && (best_offset < 0 || dx * dx + dy * dy < best_offset)) {
 				best_offset = dx * dx + dy * dy;
 				best = stretch[i];
 			}
 		}
+		if (best < 0)
+			continue;
 		x = best / size + offset_x;
 		y = best % size + offset_y;
-		distance = abs(x - party_x) > abs(y - party_y) ? abs(x - party_x) : abs(y - party_y);
+		distance = route_steps[best];
 		/* Kept in order of distance, with the farthest dropped once the list is full. */
 		for (place = count; place > 0 && nearest[place - 1].distance > distance; place--)
 			if (place < MAX_FRONTIERS)

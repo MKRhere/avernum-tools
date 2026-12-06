@@ -144,8 +144,8 @@ int route_seen(int x, int y);
 int route_walkable(int x, int y);
 /*
  * The frontiers member in town and outdoors: where explored ground meets
- * unexplored ground that a step can reach, the middle tile of each stretch,
- * nearest first (route.c).
+ * unexplored ground that a step can reach, the middle tile of each stretch
+ * that the party can walk to, nearest first by walking distance (route.c).
  */
 void write_frontiers(struct json_writer *out);
 #define ROUTE_NEVER -1
