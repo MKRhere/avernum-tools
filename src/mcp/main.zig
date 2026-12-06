@@ -56,10 +56,11 @@ fn beginResponse(out: *json.Writer, request: *const json.Json, id: c_int) void {
 	}
 }
 
-/// Tells the client to fetch the tool list again. Clients keep a server's
-/// tools even past a restart of the server, so a new build's tools don't show
-/// until they fetch the list again; the server sends this whenever a client
-/// connects and after reload_agent, whether or not the list changed.
+/// Tells the client to fetch the tool list again, so that a client that acts on
+/// it picks up a new build's tools. The server sends this whenever a client
+/// connects and after reload_agent, whether or not the list changed. Claude
+/// Code doesn't refresh a tool that a conversation has already loaded: it keeps
+/// that definition until the conversation is compacted.
 fn sendToolsChanged() void {
 	var buffer: json.Buffer = .{};
 	defer buffer.free();

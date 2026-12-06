@@ -72,7 +72,9 @@ claude mcp add --scope user avernum3 -- "$PWD\zig-out\bin\avernum-mcp.exe" --gam
 
 Windows keeps `avernum-mcp.exe` locked while it runs, so `zig build` can't replace it until the server is disconnected; reconnect the server after the build.
 The agent is loaded from a copy in `zig-out\bin\loaded`, so `zig build` can replace `avernum-agent.dll` while the game runs; `reload_agent` then swaps the new build into the game.
-The client can keep a server's old tools past a restart, so the server sends `notifications/tools/list_changed` whenever a client connects and after every `reload_agent`, whether the list changed or not.
+The server sends `notifications/tools/list_changed` whenever a client connects and after every `reload_agent`, whether the list changed or not, so that a client that acts on it picks up a new build's tools.
+Claude Code keeps the definition a tool had when a conversation first loaded it, through reconnects and restarts, until the conversation is compacted.
+After changing a tool's arguments or description, run `/compact` in the conversation that uses it, or start a new conversation.
 
 ## 5. How the parts fit
 

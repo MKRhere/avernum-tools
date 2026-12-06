@@ -82,8 +82,8 @@ pub fn build(b: *std.Build) void {
 }
 
 /// The commit's short hash, with -dirty when tracked files differ from it, or
-/// dev outside a git checkout. A client can keep a server's tools for as long
-/// as the server reports the same version, so each build reports its own.
+/// dev outside a git checkout, so that the version a client shows names the
+/// build it is connected to.
 fn gitVersion(b: *std.Build) []const u8 {
 	var code: u8 = 0;
 	const output = b.runAllowFail(&.{ "git", "rev-parse", "--short", "HEAD" }, &code, .ignore) catch return "dev";
