@@ -1,20 +1,35 @@
-# Avernum 3 game state
+# Avernum 3's agent
 
-Analysis of `Avernum 3.exe` from the GOG install, for the agent's Avernum 3 backend in `src/agent/avernum3`.
+This document describes how the agent's backend for Avernum 3 (`src/agent/avernum3`) works, and the game state and routines of `Avernum 3.exe` from the GOG install that it uses.
 The addresses come from static analysis and were checked against the running game.
 `src/agent/avernum3/game.h` holds the same addresses with the record layouts.
 
 ## Contents
 
-1. Input
-2. Modes and screens
-3. Creatures and the party
-4. Items
-5. Maps
-6. Dialogs, conversations and targeting
-7. Game functions the agent calls
+1. The backend
+2. Input
+3. Modes and screens
+4. Creatures and the party
+5. Items
+6. Maps
+7. Dialogs, conversations and targeting
+8. Game functions the agent calls
 
-## 1. Input
+## 1. The backend
+
+The backend replaces the game's import of `GetMessageA`.
+The game calls it in its main loop and in its dialog loop, so the backend runs on the game's thread whenever the game waits for input.
+When the game's message queue is empty there, the game has finished with everything it was given.
+The core runs requests at that point, and the backend hands the game queued keys one message at a time, so none is lost to the game's key-repeat limit or its input flushes.
+
+The backend also replaces one function in the game's code, the wrapper that passes a conversation's text to the drawing code.
+The game builds some answers in code and keeps them nowhere else, so the agent copies them on the way.
+Unloading the agent puts the original code back.
+
+For `automap`, the agent has the game redraw its AutoMap once into bitmaps of the agent's own, by pointing the game's panel surface and window DC at them for the length of the call.
+It then puts back everything the drawing touches, so the screen and the game's own AutoMap stay as they were.
+
+## 2. Input
 
 The game reads input only through window messages.
 It doesn't call `GetKeyState`, `GetAsyncKeyState` or DirectInput.
@@ -44,7 +59,7 @@ Directions: north is y − 1, south y + 1, east x + 1, west x − 1.
 The arrow keys move north, south, east and west; numpad 6, 8, 2 and 4 move north-east, north-west, south-east and south-west.
 The game draws north towards the upper right of the screen, so numpad keys move by screen direction.
 
-## 2. Modes and screens
+## 3. Modes and screens
 
 | Address | Values |
 |---|---|
@@ -56,7 +71,7 @@ The game draws north towards the upper right of the screen, so numpad keys move 
 | `0xC6DD7C` (i16) | Active party member |
 | `0xC89568` (i16) | Creature whose turn it is in combat; the turn order is `i16[120]` at `0xC0C218`, from slot `[0xC8AE6A]` |
 
-## 3. Creatures and the party
+## 4. Creatures and the party
 
 120 records of `0x3D0` bytes at `0xC1BF70`.
 Records 0 to 3 are the party, 4 and 5 are unused, and 6 onwards are the creatures of the current town or combat.
@@ -86,7 +101,7 @@ The word the info screen gives the reputation is string resource 1600 + reputati
 Quest i (1 to 99) is current while the byte at `0xC65F8C + i` is 1, and its text is string resource 600 + i; jobs taken under Work For Hire are 4 records of 12 bytes from `0xC64CD6`, open while the first i16 is above 0.
 The info screen builds its lists in `0x45FA90`.
 
-## 4. Items
+## 5. Items
 
 An item is 10 bytes: i16 type, x and y on the ground, charges (0 for a single item, otherwise the stack size or the uses left; the game only shows 2 and above), flags (1 identified, 2 not yours, 4 in a container, 8 cursed), a drawing offset, and an i16 enchantment.
 The game passes an item by value as three dwords.
@@ -101,7 +116,7 @@ Items on the ground of the current town are 300 records at `0xC01E28`.
 Get items (`0x444FE0`) offers an item when a living party member is next to it, or within 5 tiles while no hostile creature is in view (`0x454650`), and the path to it is clear (`0x44FCC0(from, to, 1, 1)`).
 While it tests a table, counter, bed or altar (terrain special 32), it clears that tile's movement mask, since items lie on them.
 
-## 5. Maps
+## 6. Maps
 
 ### Town and combat
 
@@ -161,7 +176,7 @@ The town proper is the rectangle at `0xC897F8`: i16 top, left, bottom, right.
 `0x44F830(loc)` says a tile is out of town when it lies on that rectangle's edge or outside it; when a town loads, creatures and items out of town are removed.
 After a step in town mode, the click handler (`0x4921EC`) leaves the town through `0x49AC90` when the party stands out of town and not on the map's outer edge; it doesn't ask first.
 
-## 6. Dialogs, conversations and targeting
+## 7. Dialogs, conversations and targeting
 
 The dialog engine is the one of Blades of Exile.
 A dialog slot (15 of them) is open while its i16 at `0xC6C32A` is 0 or above; the open dialog with the highest value takes the input.
@@ -202,7 +217,7 @@ The terrain area is drawn into the surface `[0xC69F54]` (512 by 392, first loade
 The game's offscreen bitmaps are surfaces: blocks of at least `0x7C` bytes with the value at `0x4B5B48` at +4 and an `HBITMAP` at +8.
 `0x437130(source, rect, destination, rect, raster, kind)` copies between them (rectangles as four ints, raster 0 for a plain copy); with kind 1 the destination is the window, drawn through the DC at `0xC5C97C`.
 
-## 7. Game functions the agent calls
+## 8. Game functions the agent calls
 
 All are cdecl.
 The agent calls them from its `GetMessageA` hook, at the main loop, as the game's own click handlers do.
@@ -217,6 +232,9 @@ The agent calls them from its `GetMessageA` hook, at the main loop, as the game'
 | `0x4A3D00` | what the open shop pays for an item |
 | `0x4438B0`, `0x443860`, `0x443920` | the weight a party member carries, the most they can carry, and an item's weight, all in tenths of a pound |
 | `0x44F650`, `0x44F550` | whether two tiles are adjacent, and the straight-line distance between them, rounded |
+| `0x415F40`, `0x416BC0`, `0x416240` | open the character screen, raise a skill, close the screen |
+| `0x496690` | switch places (called once for each of the two members) |
+| `0x4A2A10` | set the active party member |
 
 Spending action points (`0x47D570`) subtracts the cost and stops at 0, so a party member with any points left can still attack or cast as the last action of the turn.
 Firing (`0x494780`, `0x40A770`) needs a missile weapon in slot 2; a bow (variety 6) also needs ammunition in slot 12 that isn't bolts (24), and a crossbow (22) ammunition that isn't arrows (23).
@@ -235,8 +253,5 @@ A shop lists mage spell n as entry code 800 + n and priest spell n as 900 + n.
 Spells go up to level 3.
 `0x417300` raises a spell from level 0 to 1 or from 1 to 2, and at level 2 or above it refuses with a message in the shop window only; the list (`0x418200`) prices such a spell at 0, and the shop shows "Can't learn spell better here." (`0x463870`).
 The agent doesn't apply this rule itself: `buy` reports the level the shopper has after the game's routine returns.
-| `0x415F40`, `0x416BC0`, `0x416240` | open the character screen, raise a skill, close the screen |
-| `0x496690` | switch places (called once for each of the two members) |
-| `0x4A2A10` | set the active party member |
 
 After an action that takes time, the game's click handler runs the tail at `0x491C3D`, which the agent repeats in `after_action`.

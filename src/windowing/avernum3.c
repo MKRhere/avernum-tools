@@ -599,8 +599,8 @@ static BOOL scroll_wheel(struct surface *surface, WPARAM wparam, LPARAM lparam)
  * but only while the panel shows the AutoMap. For one full redraw the DLL
  * points the panel surface and the game's window DC at bitmaps of its own and
  * marks the AutoMap as shown, then puts all of it back, so the game's panel,
- * its window and its record of drawn tiles stay as they were (game-state.md,
- * "The AutoMap").
+ * its window and its record of drawn tiles stay as they were
+ * (docs/avernum3/agent.md, "The AutoMap").
  */
 #define GAME_MODE 0xC7B970
 #define MODE_OUTDOORS 10

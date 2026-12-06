@@ -1,10 +1,25 @@
-# Avernum 3 display code
+# Avernum 3's window
 
-Analysis of `Avernum 3.exe` from the GOG install.
+This document describes the display code of `Avernum 3.exe` from the GOG install, which `ddraw.dll`'s part for Avernum 3 (`src/windowing/avernum3.c`) works with.
 The addresses come from static analysis.
 The window behaviour and the tool results come from running a copy of the game on a 2880×1800 display at 175% scaling.
 
-## Executable
+## Contents
+
+1. Executable
+2. DirectDraw
+3. Windows
+4. Dialogs
+5. Cursors
+6. Layout
+7. Drawing
+8. Preferences
+9. Cutscenes
+10. Background pattern
+11. Windows display scaling
+12. Existing tools
+
+## 1. Executable
 
 | Property | Value |
 |---|---|
@@ -17,7 +32,7 @@ The window behaviour and the tool results come from running a copy of the game o
 
 Imports are called through the import table (`call [iat]`, or a `jmp [iat]` thunk for `DirectDrawCreate`).
 
-## DirectDraw
+## 2. DirectDraw
 
 DirectDraw only switches the display mode.
 The game does not create a DirectDraw surface.
@@ -32,7 +47,7 @@ All six references to the `IDirectDraw` pointer (`0xC5C7E8`) are in `WinMain` (`
 
 `bpp` is the current desktop colour depth, returned by `0x4099B0`.
 
-## Windows
+## 3. Windows
 
 | Window | Class | Style | Created at |
 |---|---|---|---|
@@ -49,7 +64,7 @@ Dialog window handles are stored in the array at `0xC5C7F0`.
 Dialog layouts come from the 120 `DIALOG` resources: `0x420736` instantiates the template with `CreateDialogParamA`, reads the controls and destroys it.
 Dialog 810 (the resolution prompt, `0x446611`) is a real `DialogBoxParamA` dialog.
 
-## Dialogs
+## 4. Dialogs
 
 `0x420640` creates a dialog.
 It instantiates the template with `CreateDialogParamA` and the dialog procedure `0x4207C0`.
@@ -67,13 +82,13 @@ The text input is an `edit` control, created at `0x421009` and stored at `0xC5C8
 The game doesn't set its font.
 Its window procedure `0x41FBD0` sends `WM_COMMAND` 9 to the dialog for Enter and 8 for Escape.
 
-## Cursors
+## 5. Cursors
 
 `0x4095F0` loads the cursor resources with `LoadCursorA`: 89 to 97 into the table at `0xC69FC4`, and 120 into `0xC5C770`.
 The resources are 32×32.
 `LoadCursorA` loads them at 48×48 in a DPI-aware process at 175% scaling.
 
-## Layout
+## 6. Layout
 
 `0x42C320` positions the main window and the scrollbars.
 
@@ -87,7 +102,7 @@ The preferences dialog calls it at `0x41EBE6`.
 `0x4A6420` adds the offsets to a rectangle.
 `0x4A6530` subtracts the offsets from a mouse position.
 
-## Drawing
+## 7. Drawing
 
 The game draws with GDI only.
 `0x42C74D` calls `GetDC` on the main window once and stores the device context at `0xC5C97C`.
@@ -99,7 +114,7 @@ The target argument is 0 for a bitmap, 1 for the main window and 2 for a device 
 Dialogs get their device contexts at `0x4230E0`, `0x423283` and `0x423469`.
 `GetCursorPos` is called at `0x40903C` and `0x469122`, both followed by `ScreenToClient` on the main window.
 
-## Preferences
+## 8. Preferences
 
 `Data\Avernum3.dat` holds 15 little-endian 16-bit values.
 `0x41E290` reads it and `0x41E540` writes it.
@@ -112,7 +127,7 @@ Dialogs get their device contexts at `0x4230E0`, `0x423283` and `0x423469`.
 
 The other indices were not identified.
 
-## Cutscenes
+## 9. Cutscenes
 
 The intro cutscene (`0x469D00` onwards) runs inside the `WM_LBUTTONDOWN` handler.
 It waits with `GetTickCount` loops and doesn't handle messages.
@@ -121,19 +136,19 @@ It waits with `GetTickCount` loops and doesn't handle messages.
 After a click during the cutscene, Windows replaces the window with a "Not Responding" copy.
 The unmodified game does this too.
 
-## Background pattern
+## 10. Background pattern
 
 `0x42D378` creates a pattern brush for the wood background.
 The pattern is aligned to the client area, not to the layout offsets, so the background differs between the two values of `0x4B42A4`.
 
-## Windows display scaling
+## 11. Windows display scaling
 
 The game is not DPI-aware.
 At 175% scaling, Windows stretches the 800×600 window to 1400×1050 with smoothing.
 In a DPI-aware process the main window draws the same pixels: the party creation screen is identical to the unmodified game's with "Avernum takes up full screen" off.
 The Settings dialog is 443×425 in a DPI-aware process and 444×424 otherwise.
 
-## Existing tools
+## 12. Existing tools
 
 Tested on 2026-12-01.
 Each run used "Avernum takes up full screen" on.
