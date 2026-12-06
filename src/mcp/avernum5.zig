@@ -29,7 +29,8 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "state" },
 		.description = "Returns the mode (title, world or combat), the screen open over the world by its number, with " ++
 			"the text and options of a script's message (screen 18; press the option's number to choose it), the " ++
-			"area, the coins, the party (slot, name, position, hp, energy, in combat the action points left of 8 a " ++
+			"area, the coins, the party (slot, name, position, hp, energy, level, skill_points when there are some to " ++
+			"spend with train, in combat the action points left of 8 a " ++
 			"turn, and the items equipped, for quick use and in the pack, each by its slot; an equipped item has its " ++
 			"slot's name too: weapon, cloak, armour, shield, gloves, belt, boots, ring, leggings, necklace, missile " ++
 			"weapon or helmet), in combat the slot of " ++
@@ -250,6 +251,26 @@ const tools = [_]Tool{
 			"\"type\":\"integer\",\"minimum\":0,\"maximum\":3,\"description\":\"The party member a spell is for.\"}," ++
 			"\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\",\"minimum\":0},\"minItems\":2,\"maxItems\":2," ++
 			"\"description\":\"[x, y] on the map that a spell is aimed at.\"}},\"required\":[\"spell\"]}",
+	},
+	.{
+		.name = "skills",
+		.kind = .{ .agent = "skills" },
+		.description = "Lists a party member's level, skill points and skills as the training window does: each skill's " ++
+			"name, level and the skill points its next level costs, and trainable when the member can buy that level " ++
+			"now. A special skill shows once the member has trained the skills it needs.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"member\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":7}}," ++
+			"\"required\":[\"member\"]}",
+	},
+	.{
+		.name = "train",
+		.kind = .{ .agent = "train" },
+		.description = "Buys levels of a skill for a party member with skill points, by the training window's rules: a " ++
+			"level costs the skill's base cost and one more for every two levels bought, and a skill goes up to 40. " ++
+			"Works in combat too, for any member. Returns the skill's new level and the skill points left. " ++ action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{\"member\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":7}," ++
+			"\"skill\":{\"type\":\"string\",\"description\":\"Skill name, such as Melee Weapons or Mage Spells.\"}," ++
+			"\"levels\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":40,\"description\":\"Default 1.\"}}," ++
+			"\"required\":[\"member\",\"skill\"]}",
 	},
 	.{
 		.name = "saves",

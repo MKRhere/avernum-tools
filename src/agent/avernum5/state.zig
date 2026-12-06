@@ -4,6 +4,7 @@
 const std = @import("std");
 const json = @import("common").json;
 const game = @import("game.zig");
+const skills = @import("skills.zig");
 
 /// How far from the party the state lists creatures, in tiles in any direction;
 /// about as far as the game's view shows.
@@ -195,6 +196,12 @@ pub fn write(out: *json.Writer) void {
 		out.int(member.energy());
 		out.key("energy_max");
 		out.int(member.energyMax());
+		out.key("level");
+		out.int(skills.level(index));
+		if (skills.skillPoints(index).* > 0) {
+			out.key("skill_points");
+			out.int(skills.skillPoints(index).*);
+		}
 		if (game.mode.* == game.mode_combat) {
 			// As the game shows them: whole points, of 8 at the start of a turn.
 			out.key("action_points");
