@@ -23,6 +23,7 @@ const input = @import("input.zig");
 const inventory = @import("inventory.zig");
 const items = @import("items.zig");
 const map = @import("map.zig");
+const quests = @import("quests.zig");
 const saves = @import("saves.zig");
 const skills = @import("skills.zig");
 const spells = @import("spells.zig");
@@ -184,6 +185,7 @@ const ops = [_]struct { name: []const u8, begin: *const fn (*core.Action) bool }
 	.{ .name = "cast", .begin = &spells.beginCast },
 	.{ .name = "skills", .begin = &skills.beginSkills },
 	.{ .name = "train", .begin = &skills.beginTrain },
+	.{ .name = "quests", .begin = &quests.beginQuests },
 	.{ .name = "attack", .begin = &act.beginAttack },
 	.{ .name = "fire", .begin = &act.beginFire },
 	.{ .name = "talk", .begin = &act.beginTalk },

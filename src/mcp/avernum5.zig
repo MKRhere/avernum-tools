@@ -273,6 +273,13 @@ const tools = [_]Tool{
 			"\"required\":[\"member\",\"skill\"]}",
 	},
 	.{
+		.name = "quests",
+		.kind = .{ .agent = "quests" },
+		.description = "Lists the party's current quests, as the game's quest list shows them: each one's name, " ++
+			"description, and a note when it has one. Completed quests aren't listed.",
+		.schema = "{\"type\":\"object\",\"properties\":{}}",
+	},
+	.{
 		.name = "saves",
 		.kind = .{ .agent = "saves" },
 		.description = "Lists the slots that hold a saved game, with each one's name and area. Slot 18 holds the " ++

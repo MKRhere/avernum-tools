@@ -52,33 +52,14 @@ fn availableRoutine() callconv(.naked) void {
 	);
 }
 
-/// Calls the game's routine that loads one of its texts (0x469D80), which
-/// takes the buffer in ESI and the text's group and number in CX and DX.
-fn textRoutine() callconv(.naked) void {
-	asm volatile (
-		\\pushl %%esi
-		\\movl 8(%%esp), %%esi
-		\\movl 12(%%esp), %%ecx
-		\\movl 16(%%esp), %%edx
-		\\movl $0x469D80, %%eax
-		\\calll *%%eax
-		\\popl %%esi
-		\\retl
-	);
-}
-
 const Raise = *const fn (record: usize, levels: i32, skill: i32, in_game: i32, training: i32) callconv(.c) void;
 const Available = *const fn (record: usize, skill: i32) callconv(.c) u8;
-const Text = *const fn (buffer: *[256]u8, group: i32, number: i32) callconv(.c) void;
 
 /// The group of the game's texts that holds the skills' names, the first being number 1 (0x4192E9).
 const skill_names = 3;
 
 fn name(skill: usize, buffer: *[256]u8) []const u8 {
-	const text: Text = @ptrCast(&textRoutine);
-	buffer.* = @splat(0);
-	text(buffer, skill_names, @intCast(skill + 1));
-	return buffer[0 .. std.mem.findScalar(u8, buffer, 0) orelse buffer.len];
+	return game.text(skill_names, @intCast(skill + 1), buffer);
 }
 
 fn available(member: usize, skill: usize) bool {

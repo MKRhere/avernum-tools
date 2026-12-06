@@ -122,6 +122,7 @@ The game takes a spell's energy once it has cast it, so `cast` compares the cast
 The training window works on a copy of the member's skill points and applies it when OK is pressed, raising each skill through the game's routine, which keeps a skill between 0 and 40, counts the levels bought and brings the member's health up to date.
 `train` checks a level as the window's plus button does, with the game's own test of whether a special skill's prerequisites are trained, and calls the same routine; a level costs the skill's base cost and one more for every two levels bought, the levels a member starts with included.
 `skills` reads the skills' names from the game's string resources, as the window does.
+The game keeps a byte for each quest's state; `quests` lists the ones that the records screen lists as current, with the name, description and note that the screen loads from the string resources.
 `save` and `load` call the game's own routines as its quick save and its load screen do.
 The save routine takes its arguments in registers, so the backend calls it through a small naked function that moves a C function's arguments into them.
 

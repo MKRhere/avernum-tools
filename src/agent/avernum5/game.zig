@@ -132,8 +132,7 @@ pub const Creature = struct {
 	}
 
 	pub fn name(self: Creature) []const u8 {
-		const text: *const [32]u8 = @ptrFromInt(self.address + 4);
-		return text[0 .. std.mem.findScalar(u8, text, 0) orelse text.len];
+		return cString(self.address + 4, 32);
 	}
 
 	/// The tile the creature stands on: x grows to the east and y to the south.
@@ -424,6 +423,37 @@ pub fn statistic(index: usize, which: usize) i16 {
 	return routine(creature(index).address, @intCast(which));
 }
 
+/// Calls the game's routine that loads one of its texts (0x469D80), which
+/// takes the buffer in ESI and the text's group and number in CX and DX.
+fn textRoutine() callconv(.naked) void {
+	asm volatile (
+		\\pushl %%esi
+		\\movl 8(%%esp), %%esi
+		\\movl 12(%%esp), %%ecx
+		\\movl 16(%%esp), %%edx
+		\\movl $0x469D80, %%eax
+		\\calll *%%eax
+		\\popl %%esi
+		\\retl
+	);
+}
+
+/// One of the game's texts, the string resource 300 × group + number, as the
+/// game loads it; empty if there is none.
+pub fn text(group: i32, number: i32, buffer: *[256]u8) []const u8 {
+	const routine: *const fn (buffer: *[256]u8, group: i32, number: i32) callconv(.c) void = @ptrCast(&textRoutine);
+
+	buffer.* = @splat(0);
+	routine(buffer, group, number);
+	const length = std.mem.findScalar(u8, buffer, 0) orelse buffer.len;
+	// The routine turns the texts' bars into the carriage returns that the game breaks lines at.
+	for (buffer[0..length]) |*character| {
+		if (character.* == '\r')
+			character.* = '\n';
+	}
+	return buffer[0..length];
+}
+
 /// Calls the game's test of whether the player controls a creature (0x43C6F0),
 /// which takes the record in EAX and answers in AL.
 fn controlledRoutine() callconv(.naked) void {
@@ -516,8 +546,8 @@ const dialog_options = 0x4B12F0;
 pub const dialog_lines = 8;
 
 fn cString(address: usize, size: usize) []const u8 {
-	const text: [*]const u8 = @ptrFromInt(address);
-	return text[0 .. std.mem.findScalar(u8, text[0..size], 0) orelse size];
+	const bytes: [*]const u8 = @ptrFromInt(address);
+	return bytes[0 .. std.mem.findScalar(u8, bytes[0..size], 0) orelse size];
 }
 
 pub fn dialogText(index: usize) []const u8 {
