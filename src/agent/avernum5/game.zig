@@ -47,7 +47,7 @@ pub fn loadedOrigin() struct { x: i32, y: i32 } {
 }
 
 /// A tile's place in the grids of the loaded sectors, or null outside them.
-fn loadedIndex(x: i32, y: i32) ?usize {
+pub fn loadedIndex(x: i32, y: i32) ?usize {
 	const column = x - loaded_x.* * 64;
 	const row = y - loaded_y.* * 64;
 

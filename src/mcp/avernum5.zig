@@ -30,7 +30,9 @@ const ignore_enemies_property = "\"ignore_enemies\":{\"type\":\"boolean\",\"desc
 const frontiers_meaning = "In the world, frontiers lists up to 20 spots in the loaded area where explored ground " ++
 	"meets unexplored ground that a step can reach, nearest first by walking distance over explored ground: in each " ++
 	"stretch of such ground, the tile nearest its middle that the party can walk to. A stretch the party can't walk " ++
-	"to isn't listed. An empty list means no explored ground the party can walk to borders open unexplored ground.";
+	"to isn't listed. A closed door counts as ground to walk on, since a step into it opens it, so a frontier can be " ++
+	"a closed door, which use opens and goto doesn't walk through; a locked door is listed as well. An empty list " ++
+	"means no explored ground the party can walk to borders open unexplored ground.";
 
 const action_result = "Returns the mode, the screen and the script's message if one is open, in combat the party " ++
 	"member acting, the position of the party member who moves, and the message log lines written meanwhile. In " ++

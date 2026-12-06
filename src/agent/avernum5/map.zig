@@ -206,14 +206,36 @@ var walk_steps: [loaded_tiles]u16 = undefined;
 var walk_queue: [loaded_tiles]u16 = undefined;
 /// A tile the walk hasn't reached.
 const unreached = std.math.maxInt(u16);
-/// A tile the walk can't stand on: unseen, or not open.
-const closed = unreached - 1;
+/// A tile the walk can't stand on: unseen, or not passable.
+const impassable = unreached - 1;
+
+/// The tiles of the loaded area with a closed door on the party's level.
+var closed_doors: [loaded_tiles]bool = undefined;
 
 /// By side, as the game numbers them in its blocked steps.
 const side_dx = [8]i32{ 0, -1, -1, -1, 0, 1, 1, 1 };
 const side_dy = [8]i32{ -1, -1, 0, 1, 1, 1, 0, -1 };
 
-/// Whether a tile is explored open ground next to unexplored open ground that a step from it can reach.
+fn findClosedDoors() void {
+	@memset(&closed_doors, false);
+	for (0..game.object_count) |id| {
+		const object = game.object(id);
+		if (!object.exists() or !object.onLevel() or object.kind() != .door or !object.blocks())
+			continue;
+		if (game.loadedIndex(object.x(), object.y())) |index|
+			closed_doors[index] = true;
+	}
+}
+
+/// Whether the party can get onto a tile: open ground, or a closed door, which
+/// a step into opens as use does. The door script refuses a locked door then,
+/// and the agent doesn't tell locked doors apart.
+fn passable(x: i32, y: i32) bool {
+	const index = game.loadedIndex(x, y) orelse return false;
+	return closed_doors[index] or game.ground(x, y) == .open;
+}
+
+/// Whether a tile is explored and passable, next to unexplored passable ground that a step from it can reach.
 fn onFrontier(x: i32, y: i32) bool {
 	if (!game.seen(x, y))
 		return false;
@@ -223,23 +245,20 @@ fn onFrontier(x: i32, y: i32) bool {
 
 		if (game.seen(nx, ny) or stepBlocked(x, y, @intCast(side)))
 			continue;
-		if (game.ground(nx, ny) == .open)
+		if (passable(nx, ny))
 			break true;
 	} else false;
-	return reaches and game.ground(x, y) == .open;
+	return reaches and passable(x, y);
 }
 
-/// Fills walk_steps from a tile, over seen open ground with no blocked step on
-/// the way. Every step counts the same, so a breadth-first search gives the
+/// Fills walk_steps from a tile, over seen passable ground with no blocked step
+/// on the way. Every step counts the same, so a breadth-first search gives the
 /// fewest steps. Creatures don't block it, as they don't block a frontier.
 fn planWalks(x: i32, y: i32) void {
 	const origin = game.loadedOrigin();
-	const size: i32 = game.loaded_size;
 
 	@memset(&walk_steps, unreached);
-	if (x < origin.x or y < origin.y or x >= origin.x + size or y >= origin.y + size)
-		return;
-	const start: u16 = @intCast((x - origin.x) * size + (y - origin.y));
+	const start: u16 = @intCast(game.loadedIndex(x, y) orelse return);
 	walk_steps[start] = 0;
 	walk_queue[0] = start;
 	var head: usize = 0;
@@ -251,13 +270,11 @@ fn planWalks(x: i32, y: i32) void {
 		for (0..8) |side| {
 			const nx = cx + side_dx[side];
 			const ny = cy + side_dy[side];
-			if (nx < origin.x or ny < origin.y or nx >= origin.x + size or ny >= origin.y + size)
-				continue;
-			const next: usize = @intCast((nx - origin.x) * size + (ny - origin.y));
+			const next = game.loadedIndex(nx, ny) orelse continue;
 			if (walk_steps[next] != unreached or stepBlocked(cx, cy, @intCast(side)))
 				continue;
-			if (!game.seen(nx, ny) or game.ground(nx, ny) != .open) {
-				walk_steps[next] = closed;
+			if (!game.seen(nx, ny) or !passable(nx, ny)) {
+				walk_steps[next] = impassable;
 				continue;
 			}
 			walk_steps[next] = walk_steps[current] + 1;
@@ -269,7 +286,8 @@ fn planWalks(x: i32, y: i32) void {
 
 /// The frontiers member in the world: where explored ground meets unexplored
 /// ground that a step can reach, the middle tile of each stretch that the party
-/// can walk to, nearest first by walking distance.
+/// can walk to, nearest first by walking distance. Closed doors count as ground
+/// to walk on, so a closed door with unexplored ground behind it is a frontier.
 pub fn writeFrontiers(out: *json.Writer) void {
 	if (game.mode.* != game.mode_world)
 		return;
@@ -279,6 +297,7 @@ pub fn writeFrontiers(out: *json.Writer) void {
 	var nearest: [max_frontiers]struct { x: i32, y: i32, distance: u16 } = undefined;
 	var count: usize = 0;
 
+	findClosedDoors();
 	planWalks(centre.x(), centre.y());
 	for (0..loaded_tiles) |tile| {
 		const column: i32 = @intCast(tile / game.loaded_size);
@@ -321,7 +340,7 @@ pub fn writeFrontiers(out: *json.Writer) void {
 		for (stretch[0..length]) |member| {
 			const dx = @as(f64, @floatFromInt(member / game.loaded_size)) - centre_x;
 			const dy = @as(f64, @floatFromInt(member % game.loaded_size)) - centre_y;
-			if (walk_steps[member] < closed and dx * dx + dy * dy < best_offset) {
+			if (walk_steps[member] < impassable and dx * dx + dy * dy < best_offset) {
 				best_offset = dx * dx + dy * dy;
 				best = member;
 			}

@@ -82,8 +82,10 @@ The game keeps 3 × 3 sectors loaded around the party, and grids of 192 × 192 t
 The state, the map and the actions on a creature take only creatures in sight, by the game's own test of a creature's box against the tiles in sight, which it draws creatures by and lists them as targets with.
 Walls and objects are boxes in 256ths of a tile; walls run through the middle of whole tiles.
 `map` tests each tile with the game's own test of a box around the tile's middle, the one its walk uses for the target, and draws a blocked step between two tiles as A3's map draws a wall.
-`frontiers` takes the seen tiles of the loaded area that are open by the same test and have an unseen open neighbour that no blocked step keeps them from, and gives the middle tile of each stretch of them.
-It orders them by the fewest steps from the party over seen open tiles with no blocked step, found with a breadth-first search, and leaves out a stretch that the search doesn't reach.
+`frontiers` takes the seen tiles of the loaded area that are passable and have an unseen passable neighbour that no blocked step keeps them from, and gives the middle tile of each stretch of them.
+A tile is passable when it is open by the same test or holds a closed door, since a step into a closed door opens it, as `use` does; the game's walk, which `goto` uses, stops at a closed door instead.
+It orders them by the fewest steps from the party over seen passable tiles with no blocked step, found with a breadth-first search, and leaves out a stretch that the search doesn't reach.
+The door script, `Data/Scripts/door.txt`, keeps a door's lock in the door's memory cells and its own variables, which the agent doesn't read, so a locked door counts as well.
 
 `goto` calls the routine that a click on the ground and a step with the keypad both end in: it finds a path for the party member who moves and sets them walking it, and the world's ticks then walk it.
 The routine refuses a target it finds no path to without saying so.
