@@ -137,13 +137,13 @@ pub fn write(out: *json.Writer) void {
 		out.string(if (item_entry.statistic()) |statistic| (if (statistic >= first_spell) "spell" else "skill") else "item");
 		out.key("price");
 		out.int(price(item_entry));
-		if (item_entry.left < unlimited) {
-			out.key("left");
-			out.int(item_entry.left);
-		}
 		if (item_entry.statistic()) |statistic| {
 			out.key("level");
 			out.int(game.statistic(@intCast(shopper.*), statistic));
+		} else if (item_entry.left < unlimited) {
+			// The screen counts only items; a spell or skill can be learned more than once.
+			out.key("left");
+			out.int(item_entry.left);
 		}
 		out.objectEnd();
 	}
@@ -151,14 +151,53 @@ pub fn write(out: *json.Writer) void {
 	out.objectEnd();
 }
 
-// buy: action.values from 3 on, around the one that actions.clickAt uses.
+// buy: action.values from 3 on, around the one that actions.pressKey uses.
 const bought_entry = 3;
 const coins_before = 4;
+const buyer = 5;
+const buyer_chosen = 7;
 const left_button = 0;
+
+// The stages of choosing a party member with the number keys, in an action value.
+const unchosen = 0;
+const choosing = 1;
+const chosen = 2;
+
+/// Presses the number key of the member in the value at wanted unless the
+/// screen already has them, which current says; returns true once it does.
+/// The game takes a key while it is down, so the member changes before the
+/// key is up again, and the step goes on only after that.
+fn chooseMember(action: *core.Action, stage: usize, wanted: usize, current: i16) bool {
+	if (action.values[stage] == unchosen)
+		action.values[stage] = if (current == action.values[wanted]) chosen else choosing;
+	if (action.values[stage] == choosing) {
+		if (!actions.pressKey(action, .{ .code = 0x02 + @as(u8, @intCast(action.values[wanted])) }))
+			return false;
+		action.values[stage] = chosen;
+	}
+	return true;
+}
+
+/// The shop's message without the bars at which the screen breaks its lines.
+fn writeMessage(out: *json.Writer) void {
+	var buffer: [256]u8 = undefined;
+	var length: usize = 0;
+	for (game.cString(shop_message, 256)) |character| {
+		if (character == '|')
+			continue;
+		buffer[length] = character;
+		length += 1;
+	}
+	out.key("message");
+	out.string(buffer[0..length]);
+}
 
 fn buyStep(action: *core.Action) callconv(.c) core.StepResult {
 	if (actions.timedOut(action))
 		return .done;
+	// The number keys choose the shopper while the shop is open, and the entries' prices follow.
+	if (!chooseMember(action, buyer_chosen, buyer, shopper.*))
+		return .wait;
 	const index: usize = @intCast(action.values[bought_entry]);
 	const button: *const [4]i32 = @ptrFromInt(entry_rectangles + index * entry_rectangles_size + buy_button);
 	if (!actions.clickAt(action, @divTrunc(button[0] + button[2], 2), @divTrunc(button[1] + button[3], 2), left_button))
@@ -172,8 +211,7 @@ fn buyStep(action: *core.Action) callconv(.c) core.StepResult {
 	}
 	action.out.key("coins");
 	action.out.int(game.coins.*);
-	action.out.key("message");
-	action.out.string(game.cString(shop_message, 256));
+	writeMessage(action.out);
 	return actions.finish(action);
 }
 
@@ -223,16 +261,15 @@ const seller = 3;
 const sold_place = 4;
 const sold_count = 5;
 const sell_coins = 7;
+const seller_chosen = 8;
 
 fn sellStep(action: *core.Action) callconv(.c) core.StepResult {
 	if (actions.timedOut(action))
 		return .done;
 	const member: usize = @intCast(action.values[seller]);
 	// The inventory shows one member's items, and the game sells from those.
-	if (inventory_member.* != action.values[seller]) {
-		_ = actions.pressKey(action, .{ .code = 0x02 + @as(u8, @intCast(member)) });
+	if (!chooseMember(action, seller_chosen, seller, inventory_member.*))
 		return .wait;
-	}
 	if (!actions.isReady(action))
 		return .wait;
 	const item = game.memberItem(member, @intCast(action.values[sold_place]));
@@ -295,6 +332,7 @@ pub fn beginSell(action: *core.Action) bool {
 	action.values[sold_place] = @intCast(place);
 	action.values[sold_count] = count;
 	action.values[sell_coins] = game.coins.*;
+	action.values[seller_chosen] = unchosen;
 	actions.begin(action, &sellStep);
 	return true;
 }
@@ -310,8 +348,15 @@ pub fn beginBuy(action: *core.Action) bool {
 		core.fail(action, "entry must be the number of one of the shop's entries, as the state lists them");
 		return false;
 	}
+	const member = action.request.int(action.request.get(0, "member"), shopper.*);
+	if (member < 0 or member > 3 or !game.inParty(@intCast(member))) {
+		core.fail(action, "member must be the slot of a party member who is alive, 0 to 3");
+		return false;
+	}
 	action.values[bought_entry] = index;
 	action.values[coins_before] = game.coins.*;
+	action.values[buyer] = member;
+	action.values[buyer_chosen] = unchosen;
 	actions.begin(action, &buyStep);
 	return true;
 }

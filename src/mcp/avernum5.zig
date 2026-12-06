@@ -288,10 +288,13 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "buy" },
 		.description = "Buys an entry from the open shop (screen 27) by its number in the state's shop entries, as a " ++
 			"click on its Buy button does: the game takes the price from the coins and puts an item in the shopper's " ++
-			"pack, or teaches a spell or skill. A shop opens from a merchant's conversation; escape closes it. Returns " ++
-			"whether it was bought, the price, the coins left and the shop's message, such as why it wasn't. " ++ action_result,
-		.schema = "{\"type\":\"object\",\"properties\":{\"entry\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":23}}," ++
-			"\"required\":[\"entry\"]}",
+			"pack, or teaches the shopper a spell or skill. With member, that party member becomes the shopper first, " ++
+			"as its number key makes them; prices of spells and skills depend on the shopper. A shop opens from a " ++
+			"merchant's conversation; escape closes it. Returns whether it was bought, the price, the coins left and " ++
+			"the shop's message, such as why it wasn't. " ++ action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{\"entry\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":23}," ++
+			"\"member\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3,\"description\":\"Who buys. Default: the " ++
+			"shopper.\"}},\"required\":[\"entry\"]}",
 	},
 	.{
 		.name = "sell",

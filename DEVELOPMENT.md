@@ -126,6 +126,7 @@ The training window works on a copy of the member's skill points and applies it 
 The game keeps a byte for each quest's state; `quests` lists the ones that the records screen lists as current, with the name, description and note that the screen loads from the string resources.
 A conversation opens a shop with the shop's number and markup; each shop has 25 entries, each an item type or a statistic to learn, such as a spell, with a count of how many are left.
 The state works out each entry's price as the shop screen does, from the item's value or the statistic's cost and the markup, and `buy` clicks the entry's Buy button at the rectangle that the screen keeps for it, so that the game itself takes the coins, fills the pack and counts the stock down.
+The number keys choose the shopper while a shop is open, and the prices of spells and skills follow the shopper; `buy` presses the member's key first, and clicks only once the key is up again, since the game takes a key while it is down.
 To sell, a merchant's conversation opens the inventory with a flag that shows a Coins icon by each item; `sell` switches the inventory to the member with the number keys and calls the routine that a click on the icon calls, which takes the count from the item and pays a quarter of its value.
 `save` and `load` call the game's own routines as its quick save and its load screen do.
 The save routine takes its arguments in registers, so the backend calls it through a small naked function that moves a C function's arguments into them.
