@@ -185,6 +185,7 @@ Party members are numbered 0 to 3 in every tool, and on the map.
 Creatures are identified by the `id` the state gives them.
 A creature or party member at 0 HP is at death's door, as the game puts it: still standing, and the next hit kills it.
 An item on the ground has `in_reach: false` when `get_items` won't offer it from where the party stands.
+The item actions, `equip`, `unequip`, `give`, `drop`, `use_item`, `sell` and `identify`, take the item's name with its slot, and refuse when the slot holds another item, since pack slots shift after every change.
 `give` and `drop` take a `count` to move part of a stack, leaving the rest in the slot.
 Each party member has the `weight` they carry and their `weight_max`, in pounds, with `overloaded` when the weight is over the limit; each item has its `weight`, the whole stack's for a stack.
 While a shop that buys items is open, each pack item has the `sell_price` the shop pays for its whole stack, or `sellable: false`, and `sell` returns the seller's pack after the sale.

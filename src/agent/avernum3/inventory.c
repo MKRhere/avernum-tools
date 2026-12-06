@@ -263,6 +263,8 @@ int inventory_begin(struct action *action, const char *op)
 		fail(action, "that slot is empty");
 		return 0;
 	}
+	if (!check_item_name(action, &item, request.slot))
+		return 0;
 	if (mode != MODE_OUTDOORS && mode != MODE_TOWN && mode != MODE_COMBAT) {
 		fail(action, "no game is in progress");
 		return 0;

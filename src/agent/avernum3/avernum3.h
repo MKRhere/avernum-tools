@@ -229,6 +229,12 @@ int item_identified(const struct game_item *item);
 void write_item_name(struct json_writer *out, int type, int identified);
 /* Copies an item's name as the player sees it. */
 void item_name(const struct game_item *item, char *name, int size);
+/*
+ * Checks the request's item, the name of the item it means, against the item
+ * in the slot, since pack slots shift after every change. Fails the action
+ * and returns 0 when it is missing or names another item.
+ */
+int check_item_name(struct action *action, const struct game_item *item, int slot);
 /* A party member's pack items, with what the open shop pays for each. */
 void write_pack(struct json_writer *out, int pc);
 

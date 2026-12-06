@@ -160,7 +160,7 @@ static int check_pack_item(struct action *action, struct game_item *item)
 		fail(action, "that slot is empty");
 		return 0;
 	}
-	return 1;
+	return check_item_name(action, item, request.slot);
 }
 
 int shop_begin(struct action *action, const char *op)

@@ -23,7 +23,11 @@ const pc_property = "\"pc\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3,\"
 const slot_property = "\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":31," ++
 	"\"description\":\"Item slot from the state: 0 to 12 equipped, 13 to 31 in the pack. Pack slots shift after every change.\"}";
 
-const item_arguments = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "," ++ slot_property ++ "},\"required\":[\"pc\",\"slot\"]}";
+const item_property = "\"item\":{\"type\":\"string\",\"description\":\"The item's name as the state gives it for that " ++
+	"slot. The action is refused when the slot holds another item, such as after the pack has shifted.\"}";
+
+const item_arguments = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "," ++ slot_property ++ "," ++ item_property ++
+	"},\"required\":[\"pc\",\"slot\",\"item\"]}";
 
 /// What counts as an enemy in enemies lists, by the monsters' own rule for what they go for.
 const enemies_meaning = "each hostile creature the party can see, or that can go for the party (within 7 tiles of a " ++
@@ -299,9 +303,9 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "give" },
 		.description = "Gives an item to another party member, or part of a stack. In combat the two must stand next to each " ++
 			"other, and it costs an action point. For a stack, the result's note says how many moved.",
-		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "," ++ slot_property ++ ",\"to\":{\"type\":\"integer\"," ++
-			"\"minimum\":0,\"maximum\":3,\"description\":\"The party member who receives the item.\"}," ++ count_property ++ "}," ++
-			"\"required\":[\"pc\",\"slot\",\"to\"]}",
+		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "," ++ slot_property ++ "," ++ item_property ++
+			",\"to\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3,\"description\":\"The party member who receives the " ++
+			"item.\"}," ++ count_property ++ "},\"required\":[\"pc\",\"slot\",\"item\",\"to\"]}",
 	},
 	.{
 		.name = "drop",
@@ -309,8 +313,8 @@ const tools = [_]Tool{
 		.description = "Drops an item, or part of a stack, on the party member's tile, in town or combat. Refused outdoors, " ++
 			"where the game destroys dropped items, and for the Orb of Thralni, a quest item. For a stack, the result's " ++
 			"note says how many moved.",
-		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "," ++ slot_property ++ "," ++ count_property ++ "}," ++
-			"\"required\":[\"pc\",\"slot\"]}",
+		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "," ++ slot_property ++ "," ++ item_property ++ "," ++
+			count_property ++ "},\"required\":[\"pc\",\"slot\",\"item\"]}",
 	},
 	.{
 		.name = "use_item",
