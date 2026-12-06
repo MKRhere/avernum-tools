@@ -172,9 +172,10 @@ In town the party walks in a line, each member stepping onto the tile of the one
 A status effect that makes the step safe lifts the stop: hovering feet for such ground, safe travel for swamp, and featherfall for a fall.
 The flag is refused for a walk that has no such step.
 
-In combat, `move` doesn't take a step that gives an enemy a free attack, unless `leave_adjacent_enemy` is true.
-The game lets each hostile creature next to the moving party member attack it when a step leaves that creature behind, if the creature is on the same level with no wall between them and isn't asleep, paralyzed or in a forcecage.
-As with ground that hurts, a first step like that is refused with the reason, a walk under way stops before one, and the flag is refused for a move that has no such step.
+`move` and `goto` don't take a step that gives an enemy a free attack, unless `leave_adjacent_enemy` is true.
+In town and in combat, the game lets each hostile creature next to a moving party member attack it when the step leaves that creature behind, if the creature is on the same level with no wall between them and isn't asleep, paralyzed or in a forcecage.
+In town the members walking behind the leader count too, and a switch of places gives no free attacks.
+As with ground that hurts, a first step like that is refused with the reason, a walk under way stops before one, and the flag is refused for a walk that has no such step.
 
 The state lists the creatures and items the game's view shows: within 8 tiles of the party, or 9 in town and 10 outdoors with the game's larger view.
 It also lists every enemy, wherever it is; `map` draws as far as the view reaches unless given a `radius`.

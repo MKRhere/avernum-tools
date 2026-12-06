@@ -56,9 +56,16 @@ const accept_damaging_terrain_property = "\"accept_damaging_terrain\":{\"type\":
 	harmful_step ++ " anyway. Only with a strong reason, such as there being no other way on. Refused when the walk " ++
 	"has no such step.\"}";
 
-const leave_adjacent_enemy_property = "\"leave_adjacent_enemy\":{\"type\":\"boolean\",\"description\":\"In combat, " ++
-	"take a step that gives an enemy next to the acting party member a free attack anyway. Refused when no step of " ++
-	"the move does.\"}";
+/// The steps that move and goto don't take without leave_adjacent_enemy.
+const free_attack_step = "Unless leave_adjacent_enemy is true, it doesn't take a step that gives an enemy a free attack: " ++
+	"in town and combat the game lets each hostile creature next to a moving party member attack it when the step " ++
+	"leaves the creature behind, if the creature is on the same level with no wall between and isn't asleep, " ++
+	"paralyzed or in a forcecage. In town the members walking behind the leader count too, and a switch of places " ++
+	"gives no free attacks. Such a first step is refused with the reason, and a walk under way stops before one " ++
+	"(stopped: free attack ahead).";
+
+const leave_adjacent_enemy_property = "\"leave_adjacent_enemy\":{\"type\":\"boolean\",\"description\":\"Take a step " ++
+	"that gives an enemy next to a moving party member a free attack anyway. Refused when no step of the walk does.\"}";
 
 const count_property = "\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100," ++
 	"\"description\":\"How many of a stack to move; the rest stay in the slot. Default: the whole slot.\"}";
@@ -132,11 +139,7 @@ const tools = [_]Tool{
 			"it doesn't take a step while " ++ enemy_stop ++ " (stopped: enemies near), unless ignore_enemies is true. " ++
 			"Unless accept_damaging_terrain is true, it doesn't step " ++ harmful_step ++ ": such a first step is refused with " ++
 			"the reason, and a walk under way stops before one (stopped: damaging terrain ahead). " ++ harmful_step_safe ++ " " ++
-			"In combat, unless leave_adjacent_enemy is true, it doesn't take a step that gives an enemy a free attack: the " ++
-			"game lets each hostile creature next to the acting party member attack when a step leaves it, if the creature " ++
-			"is on the same level with no wall between and isn't asleep, paralyzed or in a forcecage. Such a first step is " ++
-			"refused with the reason, and a walk under way stops before one (stopped: free attack ahead). Returns the " ++
-			"number of steps taken, why it stopped, the enemies (" ++ enemies_meaning ++ ", or outdoors the " ++
+			free_attack_step ++ " Returns the number of steps taken, why it stopped, the enemies (" ++ enemies_meaning ++ ", or outdoors the " ++
 			"wandering groups the view shows; left out when there are none), in town explored as the map tool gives it, the new position and the new message log " ++
 			"lines.",
 		.schema = "{\"type\":\"object\",\"properties\":{" ++
@@ -154,7 +157,8 @@ const tools = [_]Tool{
 			"entrances and wandering groups, unless the position is one of them; it never jumps off a ledge. A position " ++
 			"on ground that hurts or in a spell field that hurts needs accept_damaging_terrain, and so do members walking " ++
 			"behind the leader on such ground: without it, the walk stops before that step (stopped: damaging terrain " ++
-			"ahead), or is refused with the reason when it is the first. " ++ harmful_step_safe ++ " It crosses a scripted-event tile (? on the map) only when the way around is about 30 steps " ++
+			"ahead), or is refused with the reason when it is the first. " ++ harmful_step_safe ++ " " ++ free_attack_step ++
+			" It crosses a scripted-event tile (? on the map) only when the way around is about 30 steps " ++
 			"longer or there is none. It stops when it arrives, when the mode changes (combat, a town " ++
 			"entered), when a dialog or screen opens, in town when " ++ enemy_stop ++ " (before the first step too, " ++
 			"unless ignore_enemies is true), when a message appears, or when the way is blocked; stopped says which, and " ++
@@ -163,7 +167,7 @@ const tools = [_]Tool{
 		.schema = "{\"type\":\"object\",\"properties\":{\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"}," ++
 			"\"minItems\":2,\"maxItems\":2,\"description\":\"[x, y] as the state gives positions.\"}," ++
 			"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":250,\"description\":\"The most steps to take. Default 100.\"}," ++
-			ignore_enemies_property ++ "," ++ accept_damaging_terrain_property ++ "}," ++
+			ignore_enemies_property ++ "," ++ accept_damaging_terrain_property ++ "," ++ leave_adjacent_enemy_property ++ "}," ++
 			"\"required\":[\"position\"]}",
 	},
 	.{

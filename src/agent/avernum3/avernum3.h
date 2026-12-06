@@ -198,8 +198,9 @@ int view_reach(void);
  */
 struct party_line {
 	int count;
-	int pc[PARTY_SIZE];
-	int x[PARTY_SIZE], y[PARTY_SIZE];
+	/* Up to the four party members (PARTY_SIZE in game.h). */
+	int pc[4];
+	int x[4], y[4];
 };
 void party_line(struct party_line *line);
 /*

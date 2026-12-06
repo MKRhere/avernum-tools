@@ -341,10 +341,11 @@ static enum step_result move_step(struct action *action)
 		}
 	}
 	if (!stopped && action->stage < action->limit && !action->values[LEAVE_ADJACENT_ENEMY]) {
+		struct party_line line;
 		char reason[256];
 
-		if (leaves_adjacent_enemy(x, y, directions[action->values[0]].dx, directions[action->values[0]].dy, reason,
-			sizeof(reason))) {
+		party_line(&line);
+		if (line_step(&line, directions[action->values[0]].dx, directions[action->values[0]].dy, reason, sizeof(reason))) {
 			/* As for damaging terrain: the first step is refused with the reason, and a walk under way stops. */
 			if (action->stage == 0) {
 				fail(action, reason);
@@ -398,19 +399,17 @@ static int harm_on_line(int direction, int steps)
 	return 0;
 }
 
-/* Whether any of a walk's steps in a straight line gives an enemy a free attack on the acting party member in combat. */
-static int leaves_enemy_on_line(int direction, int steps)
+/* Whether any of a walk's steps in a straight line gives an enemy a free attack. */
+static int free_attack_on_line(int direction, int steps)
 {
+	struct party_line line;
 	char text[256];
-	int x, y, step;
+	int step;
 
-	party_position(&x, &y);
-	for (step = 0; step < steps; step++) {
-		if (leaves_adjacent_enemy(x, y, directions[direction].dx, directions[direction].dy, text, sizeof(text)))
+	party_line(&line);
+	for (step = 0; step < steps; step++)
+		if (line_step(&line, directions[direction].dx, directions[direction].dy, text, sizeof(text)))
 			return 1;
-		x += directions[direction].dx;
-		y += directions[direction].dy;
-	}
 	return 0;
 }
 
@@ -452,9 +451,9 @@ static int move_begin(struct action *action)
 		return 0;
 	}
 	action->values[LEAVE_ADJACENT_ENEMY] = json_bool(action->request, request_member(action, "leave_adjacent_enemy"), 0);
-	if (action->values[LEAVE_ADJACENT_ENEMY] && !leaves_enemy_on_line((int)i, action->limit)) {
-		fail(action, "leave_adjacent_enemy is only for a move in combat with a step that gives an enemy a free attack, and "
-			"this one has none, so leave it out");
+	if (action->values[LEAVE_ADJACENT_ENEMY] && !free_attack_on_line((int)i, action->limit)) {
+		fail(action, "leave_adjacent_enemy is only for a move with a step that gives an enemy a free attack, and this one "
+			"has none, so leave it out");
 		return 0;
 	}
 	action->step = move_step;

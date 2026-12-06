@@ -226,6 +226,29 @@ static int town_terrain(int x, int y)
 	return GAME_BYTE(TOWN_TERRAIN + x * TOWN_SIZE + y);
 }
 
+/* Whether a step of the route from a tile to the target, within the step limit, gives an enemy a free attack. */
+static int free_attack_on_route(int x, int y, int target_x, int target_y, int limit)
+{
+	static int16_t tiles[MAX_SIZE * MAX_SIZE];
+	struct party_line line;
+	char text[256];
+	int size = route_size(), count = 0, tile, dx, dy, step, previous = x * size + y;
+
+	if (plan(x, y, target_x, target_y, &dx, &dy) < 0)
+		return 0;
+	/* plan leaves the route in came_from, from the target back to the start. */
+	for (tile = target_x * size + target_y; tile != previous; tile = came_from[tile])
+		tiles[count++] = (int16_t)tile;
+	party_line(&line);
+	for (step = 0; step < limit && count > 0; step++) {
+		tile = tiles[--count];
+		if (line_step(&line, tile / size - previous / size, tile % size - previous % size, text, sizeof(text)))
+			return 1;
+		previous = tile;
+	}
+	return 0;
+}
+
 /* The terrain of both tiles of a step; a door on the edge between them belongs to one of the two. */
 static int step_terrain(int x, int y, int dx, int dy)
 {
@@ -237,7 +260,8 @@ static int step_terrain(int x, int y, int dx, int dy)
  * positions outdoors), 4 the mode at the start, 5 the log line before the
  * step, 6 steps in a row that didn't move the party, 7 and 8 the step, 9 the
  * terrain of the step's two tiles before it, IGNORE_ENEMIES the request's
- * ignore_enemies, ACCEPT_DAMAGING_TERRAIN its accept_damaging_terrain.
+ * ignore_enemies, ACCEPT_DAMAGING_TERRAIN its accept_damaging_terrain,
+ * LEAVE_ADJACENT_ENEMY its leave_adjacent_enemy.
  */
 static enum step_result goto_step(struct action *action)
 {
@@ -290,6 +314,20 @@ static enum step_result goto_step(struct action *action)
 				return STEP_DONE;
 			}
 			stopped = "damaging terrain ahead";
+		}
+	}
+	if (!stopped && !action->values[LEAVE_ADJACENT_ENEMY]) {
+		struct party_line line;
+		char reason[256];
+
+		party_line(&line);
+		if (line_step(&line, dx, dy, reason, sizeof(reason))) {
+			/* As for damaging terrain: the first step is refused with the reason, and a walk under way stops. */
+			if (action->stage == 0) {
+				fail(action, reason);
+				return STEP_DONE;
+			}
+			stopped = "free attack ahead";
 		}
 	}
 	if (!stopped) {
@@ -381,6 +419,18 @@ int goto_begin(struct action *action)
 			"party members walking behind the leader on such ground, since goto keeps off it on the way; neither "
 			"applies, so leave it out");
 		return 0;
+	}
+	action->values[LEAVE_ADJACENT_ENEMY] =
+		json_bool(action->request, json_get(action->request, 0, "leave_adjacent_enemy"), 0);
+	if (action->values[LEAVE_ADJACENT_ENEMY]) {
+		int party_x, party_y;
+
+		party_position(&party_x, &party_y);
+		if (!free_attack_on_route(party_x - offset_x, party_y - offset_y, x - offset_x, y - offset_y, action->limit)) {
+			fail(action, "leave_adjacent_enemy is only for a walk with a step that gives an enemy a free attack, and the "
+				"route has none, so leave it out");
+			return 0;
+		}
 	}
 	action->step = goto_step;
 	return 1;

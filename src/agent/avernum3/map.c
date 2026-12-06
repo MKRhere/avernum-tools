@@ -1385,7 +1385,7 @@ static int line_place(const struct party_line *line, int pc)
 
 int line_step(struct party_line *line, int dx, int dy, char *text, int size)
 {
-	int x, y, k, pc, from_x[PARTY_SIZE], from_y[PARTY_SIZE];
+	int x, y, k, pc, from_x[4], from_y[4];
 
 	if (line->count == 0)
 		return 0;
