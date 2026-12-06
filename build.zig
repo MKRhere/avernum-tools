@@ -19,7 +19,8 @@ const c_flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Wno-unused-parameter" };
 pub fn build(b: *std.Build) void {
 	const target = b.resolveTargetQuery(.{ .cpu_arch = .x86, .os_tag = .windows, .abi = .gnu });
 	const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: small)") orelse .small;
-	const version = b.option([]const u8, "version", "Version the MCP server reports (default: dev)") orelse "dev";
+	const version = b.option([]const u8, "version", "Version the MCP server reports (default: the commit's short hash)") orelse
+		gitVersion(b);
 	const common = module(b, target, optimize, b.path("src/common/common.zig"));
 
 	const windowing = b.addLibrary(.{
@@ -78,6 +79,19 @@ pub fn build(b: *std.Build) void {
 
 	b.installBinFile("README.md", "README.md");
 	b.installBinFile("LICENSE", "LICENSE");
+}
+
+/// The commit's short hash, with -dirty when tracked files differ from it, or
+/// dev outside a git checkout. A client can keep a server's tools for as long
+/// as the server reports the same version, so each build reports its own.
+fn gitVersion(b: *std.Build) []const u8 {
+	var code: u8 = 0;
+	const output = b.runAllowFail(&.{ "git", "rev-parse", "--short", "HEAD" }, &code, .ignore) catch return "dev";
+	const hash = std.mem.trim(u8, output, " \r\n");
+
+	// git diff --quiet exits with 1 when there are changes.
+	_ = b.runAllowFail(&.{ "git", "diff", "--quiet", "HEAD" }, &code, .ignore) catch return b.fmt("{s}-dirty", .{hash});
+	return hash;
 }
 
 fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, root: std.Build.LazyPath) *std.Build.Module {
