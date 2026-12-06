@@ -347,6 +347,10 @@ int inventory_begin(struct action *action, const char *op)
 			fail(action, "items dropped outdoors are lost for good, so the agent doesn't drop them there");
 			return 0;
 		}
+		if (item.type == ITEM_ORB_OF_THRALNI) {
+			fail(action, "the Orb of Thralni is a quest item, so the agent doesn't drop it");
+			return 0;
+		}
 		return begin_game_call(action, run_drop);
 	}
 	/* use */

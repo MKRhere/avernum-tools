@@ -393,6 +393,8 @@ enum terrain_special {
 #define ITEM_TYPE_NAME_SIZE 30
 #define ITEM_TYPE_UNIDENTIFIED_NAME 0x44
 #define ITEM_TYPE_UNIDENTIFIED_NAME_SIZE 20
+/* A quest item, which the agent doesn't drop. */
+#define ITEM_ORB_OF_THRALNI 378
 /* Creature fields from the movement and combat code. */
 #define CREATURE_STATUS_EFFECTS 0x0F2
 #define STATUS_EFFECT_COUNT 35

@@ -295,7 +295,8 @@ const tools = [_]Tool{
 		.name = "drop",
 		.kind = .{ .agent = "drop" },
 		.description = "Drops an item, or part of a stack, on the party member's tile, in town or combat. Refused outdoors, " ++
-			"where the game destroys dropped items. For a stack, the result's note says how many moved.",
+			"where the game destroys dropped items, and for the Orb of Thralni, a quest item. For a stack, the result's " ++
+			"note says how many moved.",
 		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "," ++ slot_property ++ "," ++ count_property ++ "}," ++
 			"\"required\":[\"pc\",\"slot\"]}",
 	},
