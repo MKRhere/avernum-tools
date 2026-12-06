@@ -345,7 +345,8 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "sell" },
 		.description = "Sells an identified, uncursed item from a pack to the open shop, if the shop buys items. The state " ++
 			"gives each pack item's sell_price while such a shop is open; the price is for the whole stack. The " ++
-			"result has the seller's pack after the sale, because the items after the sold one move up a slot.",
+			"result has the seller's pack after the sale, because the items after the sold one move up a slot. Refused for " ++
+			"the Orb of Thralni, a quest item.",
 		.schema = item_arguments,
 	},
 	.{

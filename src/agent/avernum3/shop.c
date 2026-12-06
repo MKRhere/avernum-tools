@@ -34,10 +34,14 @@ int shop_buys_items(void)
 	return GAME_I16(SCREEN) == SCREEN_SHOP && page >= 3 && page <= 5;
 }
 
-/* As the inventory draws its sell button (0x4A2AB0): only for identified items that aren't cursed. */
+/*
+ * As the inventory draws its sell button (0x4A2AB0): only for identified items
+ * that aren't cursed. The agent also keeps the Orb of Thralni, a quest item.
+ */
 int item_sellable(const struct game_item *item)
 {
-	return item->type > 0 && (item->flags & ITEM_IDENTIFIED) && !(item->flags & ITEM_CURSED);
+	return item->type > 0 && item->type != ITEM_ORB_OF_THRALNI && (item->flags & ITEM_IDENTIFIED) &&
+		!(item->flags & ITEM_CURSED);
 }
 
 static void write_seller_pack(struct json_writer *out)
@@ -215,6 +219,10 @@ int shop_begin(struct action *action, const char *op)
 	}
 	if (item.flags & ITEM_CURSED) {
 		fail(action, "shops don't buy cursed items");
+		return 0;
+	}
+	if (item.type == ITEM_ORB_OF_THRALNI) {
+		fail(action, "the Orb of Thralni is a quest item, so the agent doesn't sell it");
 		return 0;
 	}
 	return begin_game_call(action, run_sell);

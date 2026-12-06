@@ -217,7 +217,7 @@ int shop_begin(struct action *action, const char *op);
 int shop_buys_items(void);
 /* The level a party member knows the spell of a shop entry at, or -1 if the entry isn't a spell. */
 int shop_spell_level(int pc, int code);
-/* Whether a shop that buys items would buy this one. */
+/* Whether a shop that buys items would buy this one, and the agent sells it. */
 int item_sellable(const struct game_item *item);
 int party_begin(struct action *action, const char *op);
 /* Lets time pass after an action, as the game's click handler does. */
