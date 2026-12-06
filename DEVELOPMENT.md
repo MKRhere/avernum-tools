@@ -92,6 +92,7 @@ The update also plays the turn of a party member who is charmed or terrified, wh
 The state comes from the game's creature records, where the party has the first eight, and from the screen that scripts' messages and conversations share, which keeps up to eight paragraphs and eight options as text.
 The area is the name of the 64 × 64-tile map sector that the party stands in, which is also what a save records.
 Items are records of 0x44 bytes: 50 in each party member's record (13 equipped, 4 for quick use and 33 in the pack), and 2000 for the loaded area's ground.
+The equip routine's table gives the equipment slot for each kind of item, and the state names the slots by those kinds; no kind goes in the last slot.
 An item on the ground that is flagged hidden, such as one in a container that hasn't been searched, is one the game neither draws nor offers to pick up.
 `get_items` opens the inventory with the g key and presses a to l, the keys that take the items in the On Ground area's boxes straight into the pack; a click there would only pick an item up onto the cursor.
 That way the game itself checks the reach, charges action points in combat, and watches for witnesses to a theft.

@@ -30,7 +30,9 @@ const tools = [_]Tool{
 		.description = "Returns the mode (title, world or combat), the screen open over the world by its number, with " ++
 			"the text and options of a script's message (screen 18; press the option's number to choose it), the " ++
 			"area, the coins, the party (slot, name, position, hp, energy, in combat the action points left of 8 a " ++
-			"turn, and the items equipped, for quick use and in the pack, each by its slot), in combat the slot of " ++
+			"turn, and the items equipped, for quick use and in the pack, each by its slot; an equipped item has its " ++
+			"slot's name too: weapon, cloak, armour, shield, gloves, belt, boots, ring, leggings, necklace, missile " ++
+			"weapon or helmet), in combat the slot of " ++
 			"the party member acting (space ends that member's turn, and f ends combat), the creatures within 12 " ++
 			"tiles that the party can see (id, name, attitude, position, distance, hp), and the items on the ground " ++
 			"within 12 tiles that the party has seen (id, name, position, distance). An item has charges when it is a " ++

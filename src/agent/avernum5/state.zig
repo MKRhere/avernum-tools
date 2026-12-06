@@ -98,7 +98,7 @@ fn writeItemMembers(out: *json.Writer, item: game.Item) void {
 	}
 }
 
-/// A party member's items from one slot to another, each with its slot.
+/// A party member's items from one slot to another, each with its slot, and an equipped one with the slot's name.
 fn writeMemberItems(out: *json.Writer, member: usize, first: usize, count: usize) void {
 	out.arrayBegin();
 	for (first..first + count) |slot| {
@@ -108,6 +108,10 @@ fn writeMemberItems(out: *json.Writer, member: usize, first: usize, count: usize
 		out.objectBegin();
 		out.key("slot");
 		out.int(@intCast(slot - first));
+		if (first == 0) {
+			out.key("slot_name");
+			out.string(game.equipment_slot_names[slot]);
+		}
 		writeItemMembers(out, item);
 		out.objectEnd();
 	}

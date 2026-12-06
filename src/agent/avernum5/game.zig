@@ -386,6 +386,14 @@ pub const first_quick_slot = equipment_slots;
 pub const first_pack_slot = equipment_slots + quick_slots;
 /// The equipment slot of the missile weapon that a member fires (0x43E3B6).
 pub const missile_weapon_slot = 10;
+/// The equipment slots' names, by the kinds of item that the equip routine's
+/// table puts in each (0x447023): one-handed and two-handed weapons go in the
+/// weapon slot, robes and armour in the armour slot, bows and thrown weapons
+/// in the missile weapon slot, and nothing in the last slot.
+pub const equipment_slot_names = [equipment_slots][]const u8{
+	"weapon", "cloak",    "armour",   "shield",         "gloves", "belt", "boots",
+	"ring",   "leggings", "necklace", "missile weapon", "helmet", "",
+};
 
 pub fn memberItem(member: usize, slot: usize) Item {
 	return .{ .address = creature(member).address + 0x4C0 + slot * 0x44 };
