@@ -27,7 +27,9 @@ const slot_property = "\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":
 const frontiers_meaning = "In town and outdoors, frontiers lists up to 20 spots where explored ground meets " ++
 	"unexplored ground that a step can reach, nearest first by walking distance over explored ground: in each " ++
 	"stretch of such ground, the tile nearest its middle that goto can walk to. A stretch the party can't walk to " ++
-	"isn't listed. An empty list means no explored ground the party can walk to borders open unexplored ground.";
+	"isn't listed. A closed door counts as a way through, since goto opens it on the way, so the tile in front of a " ++
+	"closed door with unexplored ground behind it can be a frontier; a locked door doesn't count. An empty list " ++
+	"means no explored ground the party can walk to borders open unexplored ground.";
 
 /// The buffs that cast, use_item and press refuse outside combat.
 const buffs = "Buffs wear off as time passes, so they are refused outside combat: the spells Haste, Arcane Shield, " ++

@@ -213,6 +213,7 @@ The count reads the whole town's terrain but gives only the numbers, so it shows
 
 In town and outdoors, `state`, `map`, `move` and `goto` include `frontiers`: up to 20 spots where explored ground meets unexplored ground that a step can reach, nearest first by walking distance over explored ground.
 Each stretch of such ground gives one spot, the tile nearest its middle that `goto` can walk to, and a stretch the party can't walk to isn't listed.
+A closed door counts as a way through, since `goto` opens it on the way, so the tile in front of a closed door with unexplored ground behind it can be a frontier; a locked door doesn't count.
 Walls and other impassable tiles beyond the explored ground don't count, and an empty list means no explored ground the party can walk to borders open unexplored ground.
 
 ### Avernum 5's tools
