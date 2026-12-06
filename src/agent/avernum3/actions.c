@@ -38,7 +38,7 @@ void write_outcome(struct action *action)
 		write_get_items(action->out);
 	} else if (screen == SCREEN_MAGE_SPELLS || screen == SCREEN_PRIEST_SPELLS) {
 		json_key(action->out, "spells");
-		write_spells(action->out, GAME_I16(ACTIVE_PC), screen == SCREEN_PRIEST_SPELLS, 1);
+		write_spell_menu(action->out, GAME_I16(ACTIVE_PC), screen == SCREEN_PRIEST_SPELLS);
 	} else if (screen == SCREEN_ABILITIES) {
 		json_key(action->out, "abilities");
 		write_abilities(action->out, GAME_I16(ACTIVE_PC));
@@ -64,7 +64,10 @@ static enum step_result quests_step(struct action *action)
 
 static enum step_result spells_step(struct action *action)
 {
-	write_spell_info(action->out, action->values[0]);
+	json_key(action->out, "pc");
+	json_write_int(action->out, action->values[0]);
+	json_key(action->out, "spells");
+	write_spell_list(action->out, action->values[0], action->values[1], action->values[2]);
 	return STEP_DONE;
 }
 
@@ -873,9 +876,23 @@ int action_begin(struct action *action)
 		return 1;
 	}
 	if (strcmp(op, "spells") == 0) {
+		char kind[16] = "";
+		enum json_type uncastable = json_type_of(action->request, json_get(action->request, 0, "include_uncastable"));
+
 		action->values[0] = request_int(action, "pc", -1);
 		if (!check_pc(action, action->values[0]))
 			return 0;
+		json_string(action->request, json_get(action->request, 0, "kind"), kind, sizeof(kind));
+		if (strcmp(kind, "mage") != 0 && strcmp(kind, "priest") != 0) {
+			fail(action, "kind must be mage or priest");
+			return 0;
+		}
+		if (uncastable != JSON_TRUE && uncastable != JSON_FALSE) {
+			fail(action, "include_uncastable must be true or false");
+			return 0;
+		}
+		action->values[1] = strcmp(kind, "priest") == 0;
+		action->values[2] = uncastable == JSON_TRUE;
 		action->step = spells_step;
 		return 1;
 	}

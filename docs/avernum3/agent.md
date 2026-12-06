@@ -244,6 +244,20 @@ The terrain area is drawn into the surface `[0xC69F54]` (512 by 392, first loade
 The game's offscreen bitmaps are surfaces: blocks of at least `0x7C` bytes with the value at `0x4B5B48` at +4 and an `HBITMAP` at +8.
 `0x437130(source, rect, destination, rect, raster, kind)` copies between them (rectangles as four ints, raster 0 for a plain copy); with kind 1 the destination is the window, drawn through the DC at `0xC5C97C`.
 
+### Spells
+
+`0x47B5E0(pc, priest, spell)` tells whether a party member can cast a spell: whether the place allows it (`0x4C8620` for outdoors, town and combat), the member has the Mage Spells or Priest Spells skill (`0x4C85F8`), knows the spell, and has the spell points it costs.
+The cost is the byte at `0x4C85D0` (mage) or `0x4C85E4` (priest), whatever the level the spell is known at, and casting subtracts it (`0x414342`).
+Choosing a spell from the list (`0x4927B0`) also needs a soul crystal, the byte at `0xC64864`, for mage spells 11 and 12.
+`0x482330(pc, priest, spell, item)` then starts the spell.
+It refuses in an antimagic field (bit 0x08 of the spell fields at `0xC430F0`), and refuses a mage spell after 5, "stronger than Slow", while the member wears an item whose type has an i16 above 0 at +8, unless the member's byte at +0x2A7 is above 0 or the game picks the member's targets itself (`0x414A80`: charmed, or confused on even turns).
+
+What a spell is aimed at is the byte at `0x4C8648` + 25 × priest + spell: 0 nothing, so the spell goes off at once; 1 a party member and 2 a dead one, through the screen that asks for a party member (17); 3 creatures, through the spell target screen (4).
+Haste, mage spell 4, needs no target when the caster knows it at level 3.
+For creatures, `0x414530` sets how many targets the spell takes, the i16 at `0xC6C3DC`, which each target chosen lowers; at 0 the spell goes off.
+The number comes from the caster's spell power, `0x414480(pc, priest)`: Intelligence, Mage Spells or Priest Spells, and Magery, plus the level / 7 + 3 when the byte at +0x2A7 is above 0, plus 3 for an equipped item with ability 47 (mage) or 48 (priest).
+With power p and the level l the spell is known at, mage spell 5 takes p / 10 + 1 + l targets, mage spells 6, 10 and 16 and priest spell 13 p / 8 + l, mage spell 19 p / 12 + l, priest spell 4 p / 4 + 1 from level 2 on, priest spell 5 three from level 2 on, priest spell 14 p / 12 + 1, priest spell 15 l, priest spell 17 p / 12 + 2, and every other spell one; the result is kept between 1 and 8.
+
 ## 8. Game functions the agent calls
 
 All are cdecl.

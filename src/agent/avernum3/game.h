@@ -146,6 +146,24 @@
 #define PRIEST_SPELL_SKILLS 0x4C860Cu
 #define MAGE_SPELL_PLACES 0x4C8620u
 #define PRIEST_SPELL_PLACES 0x4C8634u
+/* u8[20] by spell: the spell points it costs, whatever the level the caster knows it at (0x414342). */
+#define MAGE_SPELL_COSTS 0x4C85D0u
+#define PRIEST_SPELL_COSTS 0x4C85E4u
+/*
+ * u8[25] for mage spells, then u8[25] for priest spells: what a spell is
+ * aimed at, one of the AIM_ values (0x482330). Haste, mage spell 4, needs no
+ * target at level 3.
+ */
+#define SPELL_AIMS 0x4C8648u
+#define SPELL_AIM_ROW 25
+#define AIM_NONE 0
+#define AIM_PARTY_MEMBER 1
+#define AIM_DEAD_PARTY_MEMBER 2
+#define AIM_CREATURES 3
+/* u8: the party has a soul crystal, which mage spells 11 and 12 need (0x4927B0). */
+#define SOUL_CRYSTAL 0xC64864u
+/* u8 in a creature: above 0, encumbering armour doesn't stop its mage spells, and its spell power is higher (0x414480). */
+#define CREATURE_ARMOR_CASTER 0x2A7
 /* String resources: spell names and descriptions, mage from 1801 and 1841, priest from 2101 and 2141. */
 #define MAGE_SPELL_NAMES 1801
 #define MAGE_SPELL_DESCRIPTIONS 1841
@@ -192,6 +210,7 @@
 #define TOWN_OBJECTS 0xC3DC30u
 /* Spell fields: 0x02 sleep cloud, 0x04 fire wall, 0x08 antimagic, 0x10 stinking cloud, 0x20 ice wall, 0x40 blade wall, 0x80 quickfire. */
 #define TOWN_FIELDS 0xC430F0u
+#define FIELD_ANTIMAGIC 0x08
 
 /* Terrain records: 80 bytes. Ids 240..255 in town and combat come from the town record. Floor records: 22 bytes. */
 #define TERRAIN_TYPES 0xC751AEu
@@ -406,6 +425,8 @@ enum terrain_special {
 #define ITEM_TYPE_SIZE 0x58
 #define ITEM_TYPE_COUNT 500
 #define ITEM_TYPE_VARIETY 0x00
+/* i16: above 0, the item is encumbering armour (0x482330). */
+#define ITEM_TYPE_ENCUMBRANCE 0x08
 #define ITEM_TYPE_WEIGHT 0x1A
 #define ITEM_TYPE_ALWAYS_IDENTIFIED 0x1E
 #define ITEM_TYPE_NAME 0x26

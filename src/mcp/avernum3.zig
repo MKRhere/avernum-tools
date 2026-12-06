@@ -113,7 +113,8 @@ const tools = [_]Tool{
 			"Positions are [x, y]: x grows to the east and y to the south, so north is y - 1; outdoors they are world " ++
 			"coordinates.",
 		.schema = "{\"type\":\"object\",\"properties\":{" ++
-			"\"skills\":{\"type\":\"boolean\",\"description\":\"Also list each party member's skills and spells.\"}," ++
+			"\"skills\":{\"type\":\"boolean\",\"description\":\"Also list each party member's skills and abilities. The " ++
+			"spells tool lists spells.\"}," ++
 			"\"log_lines\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":69,\"description\":\"Default 12.\"}}}",
 	},
 	.{
@@ -153,10 +154,20 @@ const tools = [_]Tool{
 	.{
 		.name = "spells",
 		.kind = .{ .agent = "spells" },
-		.description = "Lists every mage and priest spell as the character info screen shows them for a party member: the " ++
-			"level the member knows it at (0 if not known, otherwise 1 to 3), the Mage Spells or Priest Spells skill needed to " ++
-			"cast it, when it can be cast, and its description.",
-		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "},\"required\":[\"pc\"]}",
+		.description = "Lists a party member's mage or priest spells, as the character info screen describes them: the " ++
+			"level the member knows each at (0 if not known, otherwise 1 to 3); can_cast, whether the member can cast " ++
+			"it now, with enough spell points and skill, in this place, outside an antimagic field, without " ++
+			"encumbering armour for a mage spell stronger than Slow, and with a soul crystal where the spell needs one; " ++
+			"cost, the spell points it takes; aim, what it is aimed at (creatures, party_member or " ++
+			"dead_party_member; left out for a spell with no target); targets, how many it is aimed at, which for " ++
+			"some spells on creatures grows with the member's spell power and the level they know the spell at " ++
+			"(left out for a spell the member doesn't know); the Mage Spells or Priest Spells skill needed to cast " ++
+			"it; when it can be cast; and its description.",
+		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "," ++
+			"\"kind\":{\"type\":\"string\",\"enum\":[\"mage\",\"priest\"]}," ++
+			"\"include_uncastable\":{\"type\":\"boolean\",\"description\":\"Also list the spells the member can't cast " ++
+			"now, unknown ones included. false lists only the spells the member can cast now.\"}}," ++
+			"\"required\":[\"pc\",\"kind\",\"include_uncastable\"]}",
 	},
 	.{
 		.name = "move",
@@ -267,8 +278,8 @@ const tools = [_]Tool{
 		.name = "cast",
 		.kind = .{ .agent = "cast" },
 		.description = "Casts a spell. Outside combat the caster becomes the active party member; in combat the acting party " ++
-			"member casts. Give targets for spells on creatures, or target_pc for spells on a party member. With " ++
-			"skills true, the state lists each party member's spells. " ++ buffs ++ combat_turns,
+			"member casts. Give targets for spells on creatures, or target_pc for spells on a party member. The " ++
+			"spells tool lists the spells a party member can cast. " ++ buffs ++ combat_turns,
 		.schema = "{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\",\"enum\":[\"mage\",\"priest\"]}," ++
 			"\"spell\":{\"type\":\"string\",\"description\":\"Spell name, such as Bolt of Fire or Healing.\"}," ++
 			"\"caster\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3},\"targets\":{\"type\":\"array\"," ++

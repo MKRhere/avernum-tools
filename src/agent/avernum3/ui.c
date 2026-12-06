@@ -542,20 +542,16 @@ int can_cast_now(int pc, int priest, int spell)
 	return creature(pc)[(priest ? CREATURE_PRIEST_SPELLS : CREATURE_MAGE_SPELLS) + spell] && can_cast(pc, priest, spell);
 }
 
-void write_spells(struct json_writer *out, int pc, int priest, int castable_only)
+void write_spell_menu(struct json_writer *out, int pc, int priest)
 {
 	const uint8_t *levels = creature(pc) + (priest ? CREATURE_PRIEST_SPELLS : CREATURE_MAGE_SPELLS);
 	int spell;
 
 	json_array_begin(out);
-	for (spell = 0; spell < 20; spell++) {
+	for (spell = 0; spell < SPELL_COUNT; spell++) {
 		char name[128];
-		int castable;
 
-		if (!levels[spell])
-			continue;
-		castable = can_cast(pc, priest, spell);
-		if (castable_only && !castable)
+		if (!levels[spell] || !can_cast(pc, priest, spell))
 			continue;
 		spell_name(priest, spell, name, sizeof(name));
 		json_object_begin(out);
@@ -567,17 +563,94 @@ void write_spells(struct json_writer *out, int pc, int priest, int castable_only
 		name[0] = (char)('a' + spell);
 		name[1] = '\0';
 		json_write_string(out, name);
-		if (!castable_only) {
-			json_key(out, "castable");
-			json_write_bool(out, castable);
-		}
 		json_object_end(out);
 	}
 	json_array_end(out);
 }
 
-/* One circle of spells as the Character Info screen lists them, every spell with the level known, and describes them. */
-static void write_spell_circle(struct json_writer *out, int pc, int priest)
+/* The caster's spell power: Intelligence, Mage Spells or Priest Spells, and Magery, with bonuses (0x414480). Reads only. */
+#define spell_power GAME_FUNCTION(0x414480, int16_t, int, int)
+/* Whether the game picks a party member's targets itself: charmed, or confused on even turns (0x414A80). Reads only. */
+#define picks_own_targets GAME_FUNCTION(0x414A80, uint8_t, int)
+
+static int spell_aim(int priest, int spell, int level)
+{
+	if (!priest && spell == 4 && level == 3)
+		return AIM_NONE;
+	return GAME_BYTE(SPELL_AIMS + priest * SPELL_AIM_ROW + spell);
+}
+
+/*
+ * The number of creatures a spell can be aimed at, as the game sets it when
+ * targeting starts (0x414530). Spells without a rule of their own reach one.
+ */
+static int spell_targets(int pc, int priest, int spell, int level)
+{
+	int power = spell_power(pc, priest), count;
+
+	switch (priest * 100 + spell) {
+	case 5:
+		count = power / 10 + 1 + level;
+		break;
+	case 6:
+	case 10:
+	case 16:
+	case 113:
+		count = power / 8 + level;
+		break;
+	case 19:
+		count = power / 12 + level;
+		break;
+	case 104:
+		count = level > 1 ? power / 4 + 1 : 1;
+		break;
+	case 105:
+		count = level > 1 ? 3 : 1;
+		break;
+	case 114:
+		count = power / 12 + 1;
+		break;
+	case 115:
+		count = level;
+		break;
+	case 117:
+		count = power / 12 + 2;
+		break;
+	default:
+		count = 1;
+		break;
+	}
+	return count < 1 ? 1 : count > 8 ? 8 : count;
+}
+
+/*
+ * The checks the game makes once a spell is chosen, after can_cast: mage
+ * spells 11 and 12 need a soul crystal (0x4927B0); no spell works in an
+ * antimagic field, and encumbering armour stops mage spells from 6 on
+ * (0x482330).
+ */
+static int spell_blocked(int pc, int priest, int spell)
+{
+	const uint8_t *record = creature(pc);
+	int slot;
+
+	if (!priest && (spell == 11 || spell == 12) && !GAME_BYTE(SOUL_CRYSTAL))
+		return 1;
+	if (!is_outdoors() && (GAME_BYTE(TOWN_FIELDS + record[CREATURE_POSITION] * TOWN_SIZE +
+		record[CREATURE_POSITION + 1]) & FIELD_ANTIMAGIC))
+		return 1;
+	if (priest || spell < 6 || record[CREATURE_ARMOR_CASTER] || picks_own_targets(pc))
+		return 0;
+	for (slot = 0; slot < FIRST_PACK_SLOT; slot++) {
+		int16_t type = GAME_I16((uintptr_t)record + CREATURE_ITEMS + slot * CREATURE_ITEM_SIZE);
+
+		if (type > 0 && GAME_I16((uintptr_t)item_type(type) + ITEM_TYPE_ENCUMBRANCE) > 0)
+			return 1;
+	}
+	return 0;
+}
+
+void write_spell_list(struct json_writer *out, int pc, int priest, int uncastable)
 {
 	const uint8_t *levels = creature(pc) + (priest ? CREATURE_PRIEST_SPELLS : CREATURE_MAGE_SPELLS);
 	int spell;
@@ -585,14 +658,32 @@ static void write_spell_circle(struct json_writer *out, int pc, int priest)
 	json_array_begin(out);
 	for (spell = 0; spell < SPELL_COUNT; spell++) {
 		char text[512];
-		int length;
+		int length, level = levels[spell], castable, aim;
 
+		castable = level && can_cast(pc, priest, spell) && !spell_blocked(pc, priest, spell);
+		if (!castable && !uncastable)
+			continue;
+		aim = spell_aim(priest, spell, level);
 		json_object_begin(out);
 		json_key(out, "spell");
 		spell_name(priest, spell, text, sizeof(text));
 		json_write_string(out, text);
 		json_key(out, "level");
-		json_write_int(out, levels[spell]);
+		json_write_int(out, level);
+		json_key(out, "can_cast");
+		json_write_bool(out, castable);
+		json_key(out, "cost");
+		json_write_int(out, GAME_BYTE((priest ? PRIEST_SPELL_COSTS : MAGE_SPELL_COSTS) + spell));
+		if (aim != AIM_NONE) {
+			json_key(out, "aim");
+			json_write_string(out, aim == AIM_CREATURES ? "creatures" : aim == AIM_DEAD_PARTY_MEMBER ?
+				"dead_party_member" : "party_member");
+		}
+		/* The number depends on the level the caster knows the spell at. */
+		if (level) {
+			json_key(out, "targets");
+			json_write_int(out, aim == AIM_CREATURES ? spell_targets(pc, priest, spell, level) : aim != AIM_NONE);
+		}
 		json_key(out, "min_skill");
 		json_write_int(out, GAME_BYTE((priest ? PRIEST_SPELL_SKILLS : MAGE_SPELL_SKILLS) + spell));
 		json_key(out, "when");
@@ -608,16 +699,6 @@ static void write_spell_circle(struct json_writer *out, int pc, int priest)
 		json_object_end(out);
 	}
 	json_array_end(out);
-}
-
-void write_spell_info(struct json_writer *out, int pc)
-{
-	json_key(out, "pc");
-	json_write_int(out, pc);
-	json_key(out, "mage_spells");
-	write_spell_circle(out, pc, 0);
-	json_key(out, "priest_spells");
-	write_spell_circle(out, pc, 1);
 }
 
 /*

@@ -129,9 +129,14 @@ void ability_name(int ability, char *name, int size);
 /* The abilities list and the potion recipes a party member is offered, with the keys that choose them. */
 void write_abilities(struct json_writer *out, int pc);
 void write_recipes(struct json_writer *out, int pc);
-void write_spells(struct json_writer *out, int pc, int priest, int castable_only);
-/* All of a party member's mage and priest spells with their levels and descriptions, as the Character Info screen shows them. */
-void write_spell_info(struct json_writer *out, int pc);
+/* The open spell list: the spells the party member can cast, with the keys that choose them. */
+void write_spell_menu(struct json_writer *out, int pc, int priest);
+/*
+ * A party member's mage or priest spells, as the Character Info screen
+ * describes them, with whether each can be cast now, its cost and its
+ * targets. Without uncastable, only the spells the member can cast now.
+ */
+void write_spell_list(struct json_writer *out, int pc, int priest, int uncastable);
 
 /* map.c */
 /* The party's position: the leader in town, the acting party member in combat, world coordinates outdoors. */
