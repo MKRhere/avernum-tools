@@ -14,7 +14,8 @@ The [docs](https://github.com/MKRhere/avernum-tools/tree/master/docs) folder des
 1. Files
 2. The window
 3. The MCP server
-4. License
+4. Wine and Proton
+5. License
 
 ## 1. Files
 
@@ -248,6 +249,66 @@ A click takes the game's cursor for a few frames, and then the mouse is the user
 
 The agent works between the game's frames, which the game runs only while its window is active, unless `ddraw.dll` keeps it running in the background.
 
-## 4. License
+## 4. Wine and Proton
+
+The tools are Windows programs, and they haven't been tried under Wine or Proton yet.
+This section describes what they need there.
+
+### The window
+
+Wine uses its own `ddraw.dll` and ignores the one in the game folder, unless the DLL override for `ddraw` says native then builtin.
+Set it in `winecfg`'s Libraries tab, or with `WINEDLLOVERRIDES` in the game's environment, such as in a launcher's environment variables or in Steam's launch options for the game:
+
+```
+WINEDLLOVERRIDES="ddraw=n,b" %command%
+```
+
+Without the override the game still runs, but it stops while its window isn't active, and the agent can only act while it runs.
+
+### The MCP server
+
+The server finds the game by its window, loads the agent into the game's process and talks to it over a Windows named pipe, so it has to run inside the game's Wine session: in the game's prefix, with the same Wine or Proton build, while the game runs.
+The command in the MCP client is therefore a shell script that starts `avernum-mcp.exe` there, for example with Claude Code:
+
+```sh
+claude mcp add --scope user avernum5 -- "$HOME/avernum-tools/avernum5.sh"
+```
+
+The script must be executable, and the tools must be in a folder that the game's Wine can reach; Steam's container shares the home folder, but usually not folders outside it.
+Wine's own messages must not reach the server's output, which carries the MCP messages, so the scripts set `WINEDEBUG=-all`.
+Start the game from its launcher, since `launch` looks for it in `C:\GOG Games\Avernum 5` unless it is given a path.
+
+With Wine, including a Wine build that Lutris or Heroic runs the game with, the script runs that build's `wine` in the game's prefix:
+
+```sh
+#!/bin/sh
+export WINEPREFIX="$HOME/Games/avernum-5"
+export WINEDEBUG=-all
+exec wine "$HOME/avernum-tools/avernum-mcp.exe" --game 5
+```
+
+Steam runs Proton inside a container, and a program joins a running game's container through Steam's launcher service.
+The launch option `STEAM_COMPAT_LAUNCHER_SERVICE=proton` turns the service on, together with the override:
+
+```
+STEAM_COMPAT_LAUNCHER_SERVICE=proton WINEDLLOVERRIDES="ddraw=n,b" %command%
+```
+
+The script then runs the server through the service, which names the game by its Steam app id.
+For a game added to Steam as a non-Steam game, the app id is the number that names its folder in `steamapps/compatdata`.
+Proton 11 and newer run in Steam Linux Runtime 4.0 instead of `SteamLinuxRuntime_sniper`.
+
+```sh
+#!/bin/sh
+exec "$HOME/.steam/steam/steamapps/common/SteamLinuxRuntime_sniper/pressure-vessel/bin/steam-runtime-launch-client" \
+	--bus-name=com.steampowered.App<app id> -- \
+	env WINEDEBUG=-all wine "$HOME/avernum-tools/avernum-mcp.exe" --game 5
+```
+
+With umu, which Heroic and Lutris can run Proton with, the script runs `umu-run` with the same `WINEPREFIX`, `GAMEID`, `PROTONPATH` and `STORE` as the game, and `PROTON_VERB=runinprefix`, so that umu doesn't wait for the game to exit.
+
+On macOS, CrossOver's `wine`, `/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine`, takes the game's bottle with `--bottle` in place of `WINEPREFIX`.
+
+## 5. License
 
 MIT; see `LICENSE`.
