@@ -282,6 +282,8 @@ pub fn beginCast(action: *core.Action) bool {
 			null,
 		.creature => if (action.values[target] < game.party_slots or action.values[target] >= game.creature_count or !game.creature(@intCast(action.values[target])).exists())
 			"the spell is aimed at a creature: give target, a creature's id from the state"
+		else if (!game.creature(@intCast(action.values[target])).visible())
+			"that creature isn't in sight"
 		else
 			null,
 		.space => if (action.values[target_x] < 0 or action.values[target_y] < 0)

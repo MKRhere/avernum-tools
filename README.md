@@ -164,7 +164,7 @@ The count reads the whole town's terrain but gives only the numbers, so it shows
 
 | Tool | What it does |
 |---|---|
-| `state` | Mode, the screen open over the world, with the text and options of a script's message or a conversation, area, coins, the party (position, HP, energy, equipment, quick-use items and pack), the party member acting in combat, and the creatures and the items on the ground within 12 tiles on the party's level. |
+| `state` | Mode, the screen open over the world, with the text and options of a script's message or a conversation, area, coins, the party (position, HP, energy, equipment, quick-use items and pack), the party member acting in combat, the creatures within 12 tiles that the party can see, and the items on the ground within 12 tiles that it has seen. |
 | `map` | The map around the party as text, with north at the top, drawn as Avernum 3's map is: walls and objects that block the way, the edges of raised floors between tiles, unexplored tiles, the party, the creatures by attitude, and the objects the party can use, such as doors, containers, levers, signs and stairs, which `features` lists with their ids. |
 | `goto` | Walks to a position by the game's own path, as a click on the ground does, fewer than 40 tiles away. Says whether the position was reached and, if not, how far it still is and why the walk stopped. |
 | `move` | Walks one or more steps in a compass direction. Stops when blocked, when a screen opens, when the mode changes, when another party member's turn begins in combat, or when a message appears. |

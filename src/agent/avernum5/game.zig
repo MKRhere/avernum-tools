@@ -186,7 +186,20 @@ pub const Creature = struct {
 	fn actionFrames(self: Creature) i16 {
 		return self.word(0x122A);
 	}
+
+	/// Whether the party sees the creature now, by the test that the game
+	/// draws creatures by and lists them as targets with (0x4270BA, 0x458FE1).
+	pub fn visible(self: Creature) bool {
+		const box: *align(1) const volatile [4]i32 = @ptrFromInt(self.address + 0x44);
+		return in_sight(creature_box, box[0], box[1], box[2], box[3]) != 0;
+	}
 };
+
+/// The game's test of whether a box on the map, in 256ths of a tile, is in the
+/// party's sight (0x42B400), from the grid of the tiles that it can see now.
+const in_sight: *const fn (kind: i32, left: i32, top: i32, right: i32, bottom: i32) callconv(.c) u8 = @ptrFromInt(0x42B400);
+/// The test's kind for a creature's box; objects have a test of their own.
+const creature_box = 0;
 
 pub fn creature(index: usize) Creature {
 	return .{ .address = creatures + index * creature_size };

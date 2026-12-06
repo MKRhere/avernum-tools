@@ -155,6 +155,11 @@ fn requestedCreature(action: *core.Action) ?usize {
 		core.fail(action, "that creature isn't on the party's level");
 		return null;
 	}
+	// The game neither draws a creature out of sight nor takes it as a target.
+	if (!game.creature(@intCast(id)).visible()) {
+		core.fail(action, "that creature isn't in sight");
+		return null;
+	}
 	return @intCast(id);
 }
 

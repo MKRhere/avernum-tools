@@ -96,7 +96,8 @@ An item on the ground that is flagged hidden, such as one in a container that ha
 `get_items` opens the inventory with the g key and presses a to l, the keys that take the items in the On Ground area's boxes straight into the pack; a click there would only pick an item up onto the cursor.
 That way the game itself checks the reach, charges action points in combat, and watches for witnesses to a theft.
 
-The game keeps 3 × 3 sectors loaded around the party, and grids of 192 × 192 tiles for them: which tiles the party has seen, and for each tile the directions in which a step out of it is blocked, such as over the edge of a raised floor.
+The game keeps 3 × 3 sectors loaded around the party, and grids of 192 × 192 tiles for them: which tiles the party has seen, which it can see now, and for each tile the directions in which a step out of it is blocked, such as over the edge of a raised floor.
+The state, the map and the actions on a creature take only creatures in sight, by the game's own test of a creature's box against the tiles in sight, which it draws creatures by and lists them as targets with.
 Walls and objects are boxes in 256ths of a tile; walls run through the middle of whole tiles.
 `map` tests each tile with the game's own test of a box around the tile's middle, the one its walk uses for the target, and draws a blocked step between two tiles as A3's map draws a wall.
 `goto` calls the routine that a click on the ground and a step with the keypad both end in: it finds a path for the party member who moves and sets them walking it, and the world's ticks then walk it.

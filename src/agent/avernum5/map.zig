@@ -63,7 +63,7 @@ const View = struct {
 		}
 		for (game.party_slots..game.creature_count) |index| {
 			const creature = game.creature(index);
-			if (!creature.exists() or !creature.onLevel())
+			if (!creature.exists() or !creature.onLevel() or !creature.visible())
 				continue;
 			view.place(creature.x(), creature.y(), switch (creature.attitude()) {
 				.hostile => 'E',

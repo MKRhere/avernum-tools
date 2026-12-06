@@ -32,7 +32,7 @@ const tools = [_]Tool{
 			"area, the coins, the party (slot, name, position, hp, energy, in combat the action points left of 8 a " ++
 			"turn, and the items equipped, for quick use and in the pack, each by its slot), in combat the slot of " ++
 			"the party member acting (space ends that member's turn, and f ends combat), the creatures within 12 " ++
-			"tiles on the party's level (id, name, attitude, position, distance, hp), and the items on the ground " ++
+			"tiles that the party can see (id, name, attitude, position, distance, hp), and the items on the ground " ++
 			"within 12 tiles that the party has seen (id, name, position, distance). An item has charges when it is a " ++
 			"stack or has uses, its weight for one in pounds, and not_yours when taking it is stealing; items still " ++
 			"hidden, such as in a container that hasn't been searched, aren't listed. Positions are [x, y] on the " ++
@@ -46,8 +46,8 @@ const tools = [_]Tool{
 			"state; position is the party member's who moves. The rows run north to south and are labelled with y; " ++
 			"the ruler lines above give the digits of x for each tile column. Each tile is one character, and the " ++
 			"character between two tiles says whether a step from one to the other is blocked. The map stops at the " ++
-			"edges of the loaded area, 192 tiles across. Creatures show on every tile the party has seen, also out " ++
-			"of its sight, and the game's walk doesn't go through unexplored tiles.\n" ++
+			"edges of the loaded area, 192 tiles across. Creatures show only while the party can see them, and the " ++
+			"game's walk doesn't go through unexplored tiles.\n" ++
 			"Tiles: 0 to 7 party members; E hostile creature; A friendly creature; N neutral creature; objects the " ++
 			"party can use (the use tool): D closed door, d open door, C container such as a box or a crate (use it to " ++
 			"search it), ! lever, switch or wheel, S sign, ^ stairs, ladder or trapdoor, O portal, x trap, o other; " ++

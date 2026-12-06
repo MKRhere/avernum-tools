@@ -211,7 +211,7 @@ pub fn write(out: *json.Writer) void {
 	out.arrayBegin();
 	for (game.party_slots..game.creature_count) |index| {
 		const creature = game.creature(index);
-		if (!creature.exists() or !creature.onLevel() or distance(creature, centre) > creature_range)
+		if (!creature.exists() or !creature.onLevel() or distance(creature, centre) > creature_range or !creature.visible())
 			continue;
 		out.objectBegin();
 		out.key("id");
