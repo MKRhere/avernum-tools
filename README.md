@@ -187,6 +187,7 @@ A creature or party member at 0 HP is at death's door, as the game puts it: stil
 An item on the ground has `in_reach: false` when `get_items` won't offer it from where the party stands.
 The item actions, `equip`, `unequip`, `give`, `drop`, `use_item`, `sell` and `identify`, take the item's name with its slot, and refuse when the slot holds another item, since pack slots shift after every change.
 `give` and `drop` take a `count` to move part of a stack, leaving the rest in the slot.
+Outside combat, `cast`, `use_item` and `press` refuse buffs, whose effects wear off as time passes: the spells Haste, Arcane Shield, War Blessing and Radiant Shield, the abilities Go Berzerk and Divine Aid, and the Strength, Haste, Invulnerability and Resistance Potions and Elixirs, Protection Brew, Heroic Brew, Bliss Elixir and Rogue's Elixir.
 Each party member has the `weight` they carry and their `weight_max`, in pounds, with `overloaded` when the weight is over the limit; each item has its `weight`, the whole stack's for a stack.
 While a shop that buys items is open, each pack item has the `sell_price` the shop pays for its whole stack, or `sellable: false`, and `sell` returns the seller's pack after the sale.
 A spell entry in a shop has the level the shopper knows the spell at, `known_level`, and `buy` says which level a spell purchase gave.

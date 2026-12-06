@@ -436,6 +436,13 @@ static int cast_begin(struct action *action)
 		fail(action, "spell must be the name of a spell, as the state lists them");
 		return 0;
 	}
+	if (GAME_I16(MODE) != MODE_COMBAT && buff_spell(request.priest, request.spell)) {
+		spell_name(request.priest, request.spell, name, sizeof(name));
+		snprintf(action->text, sizeof(action->text), "%s is a buff, which wears off as time passes, so the agent casts it "
+			"only in combat", name);
+		fail(action, action->text);
+		return 0;
+	}
 	request.caster = request_int(action, "caster", -1);
 	if (request.caster >= 0 && !check_pc(action, request.caster))
 		return 0;

@@ -118,6 +118,14 @@ void write_get_items(struct json_writer *out);
 void spell_name(int priest, int spell, char *name, int size);
 int spell_number(int priest, const char *name);
 int can_cast_now(int pc, int priest, int spell);
+/*
+ * Spells, abilities and items that buff a party member for a while. Their
+ * effects wear off as time passes, so the agent uses them only in combat.
+ */
+int buff_spell(int priest, int spell);
+int buff_ability(int ability);
+int buff_item(int type);
+void ability_name(int ability, char *name, int size);
 /* The abilities list and the potion recipes a party member is offered, with the keys that choose them. */
 void write_abilities(struct json_writer *out, int pc);
 void write_recipes(struct json_writer *out, int pc);

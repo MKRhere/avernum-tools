@@ -73,6 +73,22 @@ void after_action(void)
 		outdoor_update();
 }
 
+/*
+ * Strength, Haste, Invulnerability and Resistance Potions and Elixirs,
+ * Protection Brew, Heroic Brew, Bliss Elixir and Rogue's Elixir.
+ */
+static const int16_t buff_items[] = {222, 225, 226, 227, 230, 233, 234, 235, 238, 239, 427, 428};
+
+int buff_item(int type)
+{
+	size_t i;
+
+	for (i = 0; i < sizeof(buff_items) / sizeof(buff_items[0]); i++)
+		if (buff_items[i] == type)
+			return 1;
+	return 0;
+}
+
 static struct {
 	int pc;
 	int slot;
@@ -362,6 +378,15 @@ int inventory_begin(struct action *action, const char *op)
 	}
 	if (GAME_I16(INVENTORY_PAGE) != 0) {
 		fail(action, "the inventory is in identify or sell mode");
+		return 0;
+	}
+	if (mode != MODE_COMBAT && buff_item(item.type)) {
+		char name[64];
+
+		item_name(&item, name, sizeof(name));
+		snprintf(action->text, sizeof(action->text), "%s is a buff, which wears off as time passes, so the agent uses it "
+			"only in combat", name);
+		fail(action, action->text);
 		return 0;
 	}
 	return begin_game_call(action, run_use);

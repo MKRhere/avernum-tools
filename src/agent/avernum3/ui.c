@@ -528,6 +528,12 @@ void spell_name(int priest, int spell, char *name, int size)
 	game_string((priest ? PRIEST_SPELL_NAMES : MAGE_SPELL_NAMES) + spell, name, size);
 }
 
+/* Haste and Arcane Shield, War Blessing and Radiant Shield. */
+int buff_spell(int priest, int spell)
+{
+	return priest ? spell == 2 || spell == 12 : spell == 4 || spell == 18;
+}
+
 /* Whether a party member can cast a spell now: known, enough SP and skill, allowed here. Reads only. */
 #define can_cast GAME_FUNCTION(0x47B5E0, uint8_t, int, int, int)
 
@@ -635,6 +641,17 @@ void write_spell_info(struct json_writer *out, int pc)
 #define SKILL_POTION_MAKING 14
 /* The level of a skill with everything that modifies it. Reads only. */
 #define skill_level GAME_FUNCTION(0x45EBD0, int16_t, int, int)
+
+/* Go Berzerk ("Awaken your natural rage") and Divine Aid ("Become a mighty warrior"). */
+int buff_ability(int ability)
+{
+	return ability == 8 || ability == 9;
+}
+
+void ability_name(int ability, char *name, int size)
+{
+	game_string(ABILITY_NAMES + ability, name, size);
+}
 
 void write_abilities(struct json_writer *out, int pc)
 {

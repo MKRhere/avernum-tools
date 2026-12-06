@@ -23,6 +23,12 @@ const pc_property = "\"pc\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3,\"
 const slot_property = "\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":31," ++
 	"\"description\":\"Item slot from the state: 0 to 12 equipped, 13 to 31 in the pack. Pack slots shift after every change.\"}";
 
+/// The buffs that cast, use_item and press refuse outside combat.
+const buffs = "Buffs wear off as time passes, so they are refused outside combat: the spells Haste, Arcane Shield, " ++
+	"War Blessing and Radiant Shield, the abilities Go Berzerk and Divine Aid, and the Strength, Haste, " ++
+	"Invulnerability and Resistance Potions and Elixirs, Protection Brew, Heroic Brew, Bliss Elixir and Rogue's " ++
+	"Elixir.";
+
 const item_property = "\"item\":{\"type\":\"string\",\"description\":\"The item's name as the state gives it for that " ++
 	"slot. The action is refused when the slot holds another item, such as after the pack has shifted.\"}";
 
@@ -185,7 +191,9 @@ const tools = [_]Tool{
 			"the combat loses those items; pick them up with get_items first. skip_outdoor_loot is refused when no " ++
 			"items would be left behind. In combat, d (defend) ends the acting party member's turn, so it is refused " ++
 			"while that member has action points left and an enemy is adjacent, or a missile is ready and an enemy is " ++
-			"in missile range, unless skip_attack_and_defend is true; that flag is refused otherwise." ++ combat_turns,
+			"in missile range, unless skip_attack_and_defend is true; that flag is refused otherwise. Outside combat, " ++
+			"a key that chooses a buff from the open spell or abilities list is refused, and the keys before it stay " ++
+			"pressed. " ++ buffs ++ combat_turns,
 		.schema = "{\"type\":\"object\",\"properties\":{\"keys\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}," ++
 			"\"minItems\":1,\"maxItems\":64},\"skip_outdoor_loot\":{\"type\":\"boolean\",\"description\":\"End an " ++
 			"outdoor combat with e even though items lie on the ground, which are then lost. Only accepted when " ++
@@ -241,7 +249,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "cast" },
 		.description = "Casts a spell. Outside combat the caster becomes the active party member; in combat the acting party " ++
 			"member casts. Give targets for spells on creatures, or target_pc for spells on a party member. With " ++
-			"skills true, the state lists each party member's spells." ++ combat_turns,
+			"skills true, the state lists each party member's spells. " ++ buffs ++ combat_turns,
 		.schema = "{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\",\"enum\":[\"mage\",\"priest\"]}," ++
 			"\"spell\":{\"type\":\"string\",\"description\":\"Spell name, such as Bolt of Fire or Healing.\"}," ++
 			"\"caster\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3},\"targets\":{\"type\":\"array\"," ++
@@ -321,7 +329,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "use" },
 		.description = "Uses an item from the pack, like its use button: potions, food, candles, scrolls and wands. A scroll or " ++
 			"wand that needs a target leaves the game waiting for one; answer with press (party member numbers, " ++
-			"target letters, space or escape).",
+			"target letters, space or escape). " ++ buffs,
 		.schema = item_arguments,
 	},
 	.{

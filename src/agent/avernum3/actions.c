@@ -166,9 +166,43 @@ int queue_key_name(const char *name)
 
 static struct key parsed_keys[MAX_KEYS];
 
+/*
+ * Outside combat, whether a key chooses a buff from the open spell list or
+ * abilities list, where entry i is under the letter 'a' + i. Writes the
+ * refusal into text.
+ */
+static int chooses_buff(const struct key *key, char *text, int size)
+{
+	int screen = GAME_I16(SCREEN), index;
+	char name[64];
+
+	if (GAME_I16(MODE) == MODE_COMBAT || !key->character || top_dialog() >= 0)
+		return 0;
+	index = tolower((int)key->code) - 'a';
+	if (index < 0 || index >= 26)
+		return 0;
+	if ((screen == SCREEN_MAGE_SPELLS || screen == SCREEN_PRIEST_SPELLS) && index < 20 &&
+		buff_spell(screen == SCREEN_PRIEST_SPELLS, index))
+		spell_name(screen == SCREEN_PRIEST_SPELLS, index, name, sizeof(name));
+	else if (screen == SCREEN_ABILITIES && buff_ability(index))
+		ability_name(index, name, sizeof(name));
+	else
+		return 0;
+	snprintf(text, size, "%s is a buff, which wears off as time passes, so the agent uses it only in combat; the list "
+		"is still open", name);
+	return 1;
+}
+
 static enum step_result keys_step(struct action *action)
 {
 	if (action->stage < action->count) {
+		if (chooses_buff(&parsed_keys[action->stage], action->text, sizeof(action->text))) {
+			fail(action, action->text);
+			json_key(action->out, "pressed");
+			json_write_int(action->out, action->stage);
+			write_outcome(action);
+			return STEP_DONE;
+		}
 		queue_key(&parsed_keys[action->stage++]);
 		return STEP_WAIT;
 	}
