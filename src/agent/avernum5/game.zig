@@ -39,7 +39,12 @@ const loaded_y: *const volatile i32 = @ptrFromInt(0x161A2E0);
 const sectors = 0x1621368;
 const sector_size = 0xEF58;
 /// The loaded sectors' tiles, 192 by 192, in the grids the game keeps for them.
-const loaded_size = 192;
+pub const loaded_size = 192;
+
+/// The tile at the north-west corner of the loaded sectors.
+pub fn loadedOrigin() struct { x: i32, y: i32 } {
+	return .{ .x = loaded_x.* * 64, .y = loaded_y.* * 64 };
+}
 
 /// A tile's place in the grids of the loaded sectors, or null outside them.
 fn loadedIndex(x: i32, y: i32) ?usize {

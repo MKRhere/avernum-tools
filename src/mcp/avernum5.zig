@@ -26,6 +26,11 @@ const ignore_enemies_property = "\"ignore_enemies\":{\"type\":\"boolean\",\"desc
 	"while the party sees a hostile creature. Default false.\"}";
 
 /// What every action returns.
+/// The frontiers member of state, map, move and goto.
+const frontiers_meaning = "In the world, frontiers lists up to 20 spots in the loaded area, nearest first, where " ++
+	"explored ground meets unexplored ground that a step can reach: the middle tile of each stretch of such ground, " ++
+	"which goto can walk to. An empty list means nothing explored borders open unexplored ground.";
+
 const action_result = "Returns the mode, the screen and the script's message if one is open, in combat the party " ++
 	"member acting, the position of the party member who moves, and the message log lines written meanwhile. In " ++
 	"combat an action returns once it is a party member's turn again.";
@@ -47,8 +52,9 @@ const tools = [_]Tool{
 			"tiles that the party can see (id, name, attitude, position, distance, hp), and the items on the ground " ++
 			"within 12 tiles that the party has seen (id, name, position, distance). An item has charges when it is a " ++
 			"stack or has uses, its weight for one in pounds, and not_yours when taking it is stealing; items still " ++
-			"hidden, such as in a container that hasn't been searched, aren't listed. Positions are [x, y] on the " ++
-			"map: x grows to the east and y to the south; on the screen north is up and to the right.",
+			"hidden, such as in a container that hasn't been searched, aren't listed. " ++ frontiers_meaning ++
+			" Positions are [x, y] on the map: x grows to the east and y to the south; on the screen north is up and " ++
+			"to the right.",
 		.schema = "{\"type\":\"object\",\"properties\":{}}",
 	},
 	.{
@@ -66,7 +72,8 @@ const tools = [_]Tool{
 			"# impassable (wall, rock or an object such as a pillar or a table); . open ground; , unexplored.\n" ++
 			"Between tiles: | and - a step between the two tiles is blocked, as at the edge of a raised floor; + where " ++
 			"those meet.\n" ++
-			"features lists the usable objects on tiles the party has seen, with the ids that use takes.",
+			"features lists the usable objects on tiles the party has seen, with the ids that use takes. " ++
+			frontiers_meaning,
 		.schema = "{\"type\":\"object\",\"properties\":{\"radius\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":20," ++
 			"\"description\":\"How many tiles around the party. Default 10.\"}}}",
 	},
@@ -78,7 +85,8 @@ const tools = [_]Tool{
 			"until the game takes input again. Stops early when the party is blocked, when a screen opens, when the " ++
 			"mode changes, when another party member's turn begins, or when a message appears. " ++ enemy_stop ++
 			" After each step it centres the view on the party member who moves: the leader in the world, or the " ++
-			"member whose turn it is in combat. Returns the steps taken and why it stopped. " ++ action_result,
+			"member whose turn it is in combat. Returns the steps taken, why it stopped, and frontiers as the state " ++
+			"gives them. " ++ action_result,
 		.schema = "{\"type\":\"object\",\"properties\":{" ++
 			"\"direction\":{\"type\":\"string\",\"enum\":[\"n\",\"ne\",\"e\",\"se\",\"s\",\"sw\",\"w\",\"nw\"]}," ++
 			"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":64,\"description\":\"Default 1.\"}," ++
@@ -94,7 +102,7 @@ const tools = [_]Tool{
 			"get somewhere when it does. In the world it doesn't start while the party sees a hostile creature " ++
 			"(stopped: enemies), unless ignore_enemies is true; the game's walk can't be stopped part of the way, but a " ++
 			"creature that notices the party on the way starts combat, which ends the walk. When the walk ends it " ++
-			"centres the view on the party member who moves. " ++ action_result,
+			"centres the view on the party member who moves. Returns frontiers as the state gives them. " ++ action_result,
 		.schema = "{\"type\":\"object\",\"properties\":{\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"," ++
 			"\"minimum\":0},\"minItems\":2,\"maxItems\":2,\"description\":\"[x, y] on the map.\"}," ++
 			ignore_enemies_property ++ "},\"required\":[\"position\"]}",

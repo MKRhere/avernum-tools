@@ -23,6 +23,11 @@ const pc_property = "\"pc\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3,\"
 const slot_property = "\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":31," ++
 	"\"description\":\"Item slot from the state: 0 to 12 equipped, 13 to 31 in the pack. Pack slots shift after every change.\"}";
 
+/// The frontiers member of state, map, move and goto.
+const frontiers_meaning = "In town and outdoors, frontiers lists up to 20 spots, nearest first, where explored " ++
+	"ground meets unexplored ground that a step can reach: the middle tile of each stretch of such ground, which " ++
+	"goto can walk to. An empty list means nothing explored borders open unexplored ground.";
+
 /// The buffs that cast, use_item and press refuse outside combat.
 const buffs = "Buffs wear off as time passes, so they are refused outside combat: the spells Haste, Arcane Shield, " ++
 	"War Blessing and Radiant Shield, the abilities Go Berzerk and Divine Aid, and the Strength, Haste, " ++
@@ -92,8 +97,9 @@ const tools = [_]Tool{
 			"The view reaches 8 tiles from the party, or 9 in town and 10 outdoors with the game's larger view. " ++
 			"Every enemy that can go for the party is listed too, even beyond the view; one standing in the dark, " ++
 			"which the game doesn't draw, has in_dark, and an invisible one, which the game never draws or offers as " ++
-			"a target though it attacks, has invisible. The map tool draws the map. Positions are [x, y]: x grows to " ++
-			"the east and y to the south, so north is y - 1; outdoors they are world coordinates.",
+			"a target though it attacks, has invisible. " ++ frontiers_meaning ++ " The map tool draws the map. " ++
+			"Positions are [x, y]: x grows to the east and y to the south, so north is y - 1; outdoors they are world " ++
+			"coordinates.",
 		.schema = "{\"type\":\"object\",\"properties\":{" ++
 			"\"skills\":{\"type\":\"boolean\",\"description\":\"Also list each party member's skills and spells.\"}," ++
 			"\"log_lines\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":69,\"description\":\"Default 12.\"}}}",
@@ -121,7 +127,7 @@ const tools = [_]Tool{
 			"In a town or dungeon, explored says how much of it the party has seen: walkable_tiles counts the tiles " ++
 			"of the town proper (inside the X edge) that aren't impassable, and seen how many of those the party has " ++
 			"seen. Solid rock and darkness aren't counted; well below 100 percent, much of the town is still " ++
-			"unexplored.",
+			"unexplored. " ++ frontiers_meaning,
 		.schema = "{\"type\":\"object\",\"properties\":{\"radius\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":20," ++
 			"\"description\":\"How many tiles around the party. Default: as far as the game's view reaches, 8, or 9 in " ++
 			"town and 10 outdoors with the larger view.\"}}}",
@@ -150,8 +156,8 @@ const tools = [_]Tool{
 			"Unless accept_damaging_terrain is true, it doesn't step " ++ harmful_step ++ ": such a first step is refused with " ++
 			"the reason, and a walk under way stops before one (stopped: damaging terrain ahead). " ++ harmful_step_safe ++ " " ++
 			free_attack_step ++ " Returns the number of steps taken, why it stopped, the enemies (" ++ enemies_meaning ++ ", or outdoors the " ++
-			"wandering groups the view shows; left out when there are none), in town explored as the map tool gives it, the new position and the new message log " ++
-			"lines.",
+			"wandering groups the view shows; left out when there are none), in town explored as the map tool gives it, " ++
+			"frontiers as the state gives them, the new position and the new message log lines.",
 		.schema = "{\"type\":\"object\",\"properties\":{" ++
 			"\"direction\":{\"type\":\"string\",\"enum\":[\"n\",\"ne\",\"e\",\"se\",\"s\",\"sw\",\"w\",\"nw\"]}," ++
 			"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":64,\"description\":\"Default 1.\"}," ++ ignore_enemies_property ++ "," ++
@@ -173,7 +179,8 @@ const tools = [_]Tool{
 			"entered), when a dialog or screen opens, in town when " ++ enemy_stop ++ " (before the first step too, " ++
 			"unless ignore_enemies is true), when a message appears, or when the way is blocked; stopped says which, and " ++
 			"steps_left how far the position still is. enemies lists " ++ enemies_meaning ++ ", or outdoors the " ++
-			"wandering groups the view shows, and is left out when there are none; in town, explored is as the map tool gives it. Not in combat or in a boat.",
+			"wandering groups the view shows, and is left out when there are none; in town, explored is as the map tool " ++
+			"gives it; frontiers is as the state gives it. Not in combat or in a boat.",
 		.schema = "{\"type\":\"object\",\"properties\":{\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"}," ++
 			"\"minItems\":2,\"maxItems\":2,\"description\":\"[x, y] as the state gives positions.\"}," ++
 			"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":250,\"description\":\"The most steps to take. Default 100.\"}," ++

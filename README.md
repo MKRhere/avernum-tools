@@ -211,6 +211,10 @@ In a town or dungeon, `explored` gives the number of walkable tiles in the town 
 A tile is walkable unless the map would draw it as `#` or `~`; the void between a dungeon's caves is Darkness, an impassable floor, so it isn't counted.
 The count reads the whole town's terrain but gives only the numbers, so it shows how much is left without showing where.
 
+In town and outdoors, `state`, `map`, `move` and `goto` include `frontiers`: up to 20 spots, nearest first, where explored ground meets unexplored ground that a step can reach.
+Each stretch of such ground gives one spot, the tile nearest its middle, which is explored, so `goto` can walk there.
+Walls and other impassable tiles beyond the explored ground don't count, and an empty list means nothing explored borders open unexplored ground.
+
 ### Avernum 5's tools
 
 | Tool | What it does |
@@ -246,6 +250,7 @@ The game draws north towards the upper right of the screen.
 
 Every action waits until the game takes input again and returns the mode, the screen and what it asks, the position of the party member who moves, and the message log lines it caused.
 `move` and `goto` leave the view centred on the party member who moves: the leader in the world, or in combat the member whose turn it is.
+In the world, `state`, `map`, `move` and `goto` include `frontiers`, as in Avernum 3: up to 20 spots in the loaded area, nearest first, each the middle of a stretch where explored open ground meets unexplored open ground that a step can reach.
 The game takes input once nothing keeps it from doing so: the party isn't walking a path, no scene holds the game's input, and in combat nothing is moving and it is the turn of a party member who can act: one with action points left, and not charmed or terrified, since the game plays those turns itself.
 In combat every action therefore returns once it is a party member's turn again, with what the creatures did in between in the log; the state then gives the acting member and each member's action points.
 Scripts' messages and conversations are one kind of screen, screen 18, and the number keys choose their options.

@@ -8,6 +8,7 @@
 //! of a raised floor. Tiles the party hasn't seen show as unexplored.
 
 const std = @import("std");
+const json = @import("common").json;
 const core = @import("root");
 const game = @import("game.zig");
 
@@ -191,6 +192,120 @@ fn writeRows(action: *core.Action, view: *const View) void {
 	}
 }
 
+/// The most frontiers a result lists, nearest first.
+const max_frontiers = 20;
+const loaded_tiles = game.loaded_size * game.loaded_size;
+
+/// Frontier tiles not yet given to a stretch, and the tiles of the stretch being gathered.
+var frontier_tiles: [loaded_tiles]bool = undefined;
+var stretch: [loaded_tiles]u16 = undefined;
+
+/// By side, as the game numbers them in its blocked steps.
+const side_dx = [8]i32{ 0, -1, -1, -1, 0, 1, 1, 1 };
+const side_dy = [8]i32{ -1, -1, 0, 1, 1, 1, 0, -1 };
+
+/// Whether a tile is explored open ground next to unexplored open ground that a step from it can reach.
+fn onFrontier(x: i32, y: i32) bool {
+	if (!game.seen(x, y))
+		return false;
+	const reaches = for (0..8) |side| {
+		const nx = x + side_dx[side];
+		const ny = y + side_dy[side];
+		const across: u3 = @intCast((side + 4) % 8);
+
+		if (game.seen(nx, ny) or game.blockedSteps(x, y) & (@as(u8, 1) << @intCast(side)) != 0 or
+			game.blockedSteps(nx, ny) & (@as(u8, 1) << across) != 0)
+			continue;
+		if (game.ground(nx, ny) == .open)
+			break true;
+	} else false;
+	return reaches and game.ground(x, y) == .open;
+}
+
+/// The frontiers member in the world: where explored ground meets unexplored
+/// ground that a step can reach, the middle tile of each stretch, nearest to
+/// the party first.
+pub fn writeFrontiers(out: *json.Writer) void {
+	if (game.mode.* != game.mode_world)
+		return;
+	const centre = game.creature(game.mover() orelse return);
+	const origin = game.loadedOrigin();
+	const size: i32 = game.loaded_size;
+	var nearest: [max_frontiers]struct { x: i32, y: i32, distance: u32 } = undefined;
+	var count: usize = 0;
+
+	for (0..loaded_tiles) |tile| {
+		const column: i32 = @intCast(tile / game.loaded_size);
+		const row: i32 = @intCast(tile % game.loaded_size);
+		frontier_tiles[tile] = onFrontier(origin.x + column, origin.y + row);
+	}
+	for (0..loaded_tiles) |tile| {
+		if (!frontier_tiles[tile])
+			continue;
+		// A stretch: the frontier tiles joined to this one by a side or a corner.
+		var length: usize = 1;
+		var gathered: usize = 0;
+		var sum_x: f64 = 0;
+		var sum_y: f64 = 0;
+		frontier_tiles[tile] = false;
+		stretch[0] = @intCast(tile);
+		while (gathered < length) : (gathered += 1) {
+			const column: i32 = stretch[gathered] / game.loaded_size;
+			const row: i32 = stretch[gathered] % game.loaded_size;
+			sum_x += @floatFromInt(column);
+			sum_y += @floatFromInt(row);
+			for (side_dx, side_dy) |dx, dy| {
+				const next_column = column + dx;
+				const next_row = row + dy;
+				if (next_column < 0 or next_row < 0 or next_column >= size or next_row >= size)
+					continue;
+				const next: usize = @intCast(next_column * size + next_row);
+				if (!frontier_tiles[next])
+					continue;
+				frontier_tiles[next] = false;
+				stretch[length] = @intCast(next);
+				length += 1;
+			}
+		}
+		// Its middle: the tile of the stretch nearest the stretch's centre.
+		const centre_x = sum_x / @as(f64, @floatFromInt(length));
+		const centre_y = sum_y / @as(f64, @floatFromInt(length));
+		var best: u16 = stretch[0];
+		var best_offset: f64 = std.math.inf(f64);
+		for (stretch[0..length]) |member| {
+			const dx = @as(f64, @floatFromInt(member / game.loaded_size)) - centre_x;
+			const dy = @as(f64, @floatFromInt(member % game.loaded_size)) - centre_y;
+			if (dx * dx + dy * dy < best_offset) {
+				best_offset = dx * dx + dy * dy;
+				best = member;
+			}
+		}
+		const x = origin.x + @as(i32, best / game.loaded_size);
+		const y = origin.y + @as(i32, best % game.loaded_size);
+		const distance = @max(@abs(x - centre.x()), @abs(y - centre.y()));
+		// Kept in order of distance, with the farthest dropped once the list is full.
+		var place = count;
+		while (place > 0 and nearest[place - 1].distance > distance) : (place -= 1) {
+			if (place < max_frontiers)
+				nearest[place] = nearest[place - 1];
+		}
+		if (place >= max_frontiers)
+			continue;
+		nearest[place] = .{ .x = x, .y = y, .distance = distance };
+		if (count < max_frontiers)
+			count += 1;
+	}
+	out.key("frontiers");
+	out.arrayBegin();
+	for (nearest[0..count]) |frontier| {
+		out.arrayBegin();
+		out.int(frontier.x);
+		out.int(frontier.y);
+		out.arrayEnd();
+	}
+	out.arrayEnd();
+}
+
 fn mapStep(action: *core.Action) callconv(.c) core.StepResult {
 	const index = game.mover() orelse {
 		core.fail(action, "there is no party on the map");
@@ -220,6 +335,7 @@ fn mapStep(action: *core.Action) callconv(.c) core.StepResult {
 	action.out.arrayEnd();
 	action.out.key("features");
 	writeFeatures(action, &view);
+	writeFrontiers(action.out);
 	return .done;
 }
 

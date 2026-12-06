@@ -4,6 +4,7 @@
 const std = @import("std");
 const json = @import("common").json;
 const game = @import("game.zig");
+const map = @import("map.zig");
 const shop = @import("shop.zig");
 const skills = @import("skills.zig");
 
@@ -250,4 +251,5 @@ pub fn write(out: *json.Writer) void {
 	out.arrayEnd();
 	out.key("items");
 	writeGroundItems(out, centre);
+	map.writeFrontiers(out);
 }

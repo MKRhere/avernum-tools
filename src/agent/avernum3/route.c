@@ -10,6 +10,7 @@
  * The walk stops as move does: when the mode changes, a dialog or screen opens,
  * enemies are in sight in town, a message appears, or the party can't go on.
  */
+#include <stdlib.h>
 #include <string.h>
 
 #include "avernum3.h"
@@ -226,6 +227,103 @@ static int town_terrain(int x, int y)
 	return GAME_BYTE(TOWN_TERRAIN + x * TOWN_SIZE + y);
 }
 
+/* The most frontiers a result lists, nearest first. */
+#define MAX_FRONTIERS 20
+
+/* Frontier tiles not yet given to a stretch, and the tiles of the stretch being gathered. */
+static uint8_t frontier_tiles[MAX_TILES];
+static int16_t stretch[MAX_TILES];
+
+/* Whether a tile is explored ground the party can stand on, next to unexplored ground that a step from it can reach. */
+static int on_frontier(int x, int y)
+{
+	int size = route_size(), side, reaches = 0;
+
+	if (!route_seen(x, y))
+		return 0;
+	for (side = 0; side < 8 && !reaches; side++) {
+		int nx = x + step_dx[side], ny = y + step_dy[side];
+
+		reaches = nx >= 0 && ny >= 0 && nx < size && ny < size && !route_seen(nx, ny) && route_walkable(nx, ny) &&
+			can_step(x, y, side);
+	}
+	return reaches && route_walkable(x, y) && route_cost(x, y) != ROUTE_NEVER;
+}
+
+void write_frontiers(struct json_writer *out)
+{
+	int size = route_size(), mode = GAME_I16(MODE), count = 0, tile, i;
+	int party_x, party_y, offset_x, offset_y;
+	struct {
+		int x, y, distance;
+	} nearest[MAX_FRONTIERS];
+
+	if ((mode != MODE_TOWN && mode != MODE_OUTDOORS) || size <= 0 || size > MAX_SIZE)
+		return;
+	party_position(&party_x, &party_y);
+	map_offset(&offset_x, &offset_y);
+	for (tile = 0; tile < size * size; tile++)
+		frontier_tiles[tile] = (uint8_t)on_frontier(tile / size, tile % size);
+	for (tile = 0; tile < size * size; tile++) {
+		int length = 0, gathered = 0, best = tile, x, y, distance, place;
+		double centre_x = 0, centre_y = 0, best_offset = -1;
+
+		if (!frontier_tiles[tile])
+			continue;
+		/* A stretch: the frontier tiles joined to this one by a side or a corner. */
+		frontier_tiles[tile] = 0;
+		stretch[length++] = (int16_t)tile;
+		while (gathered < length) {
+			int current = stretch[gathered++], side;
+
+			centre_x += current / size;
+			centre_y += current % size;
+			for (side = 0; side < 8; side++) {
+				int nx = current / size + step_dx[side], ny = current % size + step_dy[side];
+
+				if (nx < 0 || ny < 0 || nx >= size || ny >= size || !frontier_tiles[nx * size + ny])
+					continue;
+				frontier_tiles[nx * size + ny] = 0;
+				stretch[length++] = (int16_t)(nx * size + ny);
+			}
+		}
+		/* Its middle: the tile of the stretch nearest the stretch's centre. */
+		centre_x /= length;
+		centre_y /= length;
+		for (i = 0; i < length; i++) {
+			double dx = stretch[i] / size - centre_x, dy = stretch[i] % size - centre_y;
+
+			if (best_offset < 0 || dx * dx + dy * dy < best_offset) {
+				best_offset = dx * dx + dy * dy;
+				best = stretch[i];
+			}
+		}
+		x = best / size + offset_x;
+		y = best % size + offset_y;
+		distance = abs(x - party_x) > abs(y - party_y) ? abs(x - party_x) : abs(y - party_y);
+		/* Kept in order of distance, with the farthest dropped once the list is full. */
+		for (place = count; place > 0 && nearest[place - 1].distance > distance; place--)
+			if (place < MAX_FRONTIERS)
+				nearest[place] = nearest[place - 1];
+		if (place >= MAX_FRONTIERS)
+			continue;
+		nearest[place].x = x;
+		nearest[place].y = y;
+		nearest[place].distance = distance;
+		if (count < MAX_FRONTIERS)
+			count++;
+	}
+	json_key(out, "frontiers");
+	json_array_begin(out);
+	for (i = 0; i < count; i++) {
+		json_array_begin(out);
+		json_write_int(out, nearest[i].x);
+		json_write_int(out, nearest[i].y);
+		json_array_end(out);
+	}
+	json_array_end(out);
+}
+
 /* Whether a step of the route from a tile to the target, within the step limit, gives an enemy a free attack. */
 static int free_attack_on_route(int x, int y, int target_x, int target_y, int limit)
 {
@@ -358,6 +456,7 @@ static enum step_result goto_step(struct action *action)
 	if (GAME_I16(MODE) != MODE_COMBAT)
 		write_enemies(action->out);
 	write_exploration(action->out);
+	write_frontiers(action->out);
 	write_outcome(action);
 	return STEP_DONE;
 }

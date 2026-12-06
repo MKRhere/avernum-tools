@@ -830,6 +830,7 @@ void write_map(struct json_writer *out, int radius)
 	json_key(out, "features");
 	write_features(out, &view);
 	write_exploration(out);
+	write_frontiers(out);
 }
 
 /* Routes, in town positions or outdoor window positions. */
@@ -842,6 +843,16 @@ int route_size(void)
 int route_seen(int x, int y)
 {
 	return GAME_I16(MODE) == MODE_OUTDOORS ? outdoor_seen(x, y) : town_seen(x, y);
+}
+
+int route_walkable(int x, int y)
+{
+	int top = GAME_I16(TOWN_RECT), left = GAME_I16(TOWN_RECT + 2);
+	int bottom = GAME_I16(TOWN_RECT + 4), right = GAME_I16(TOWN_RECT + 6);
+
+	if (GAME_I16(MODE) == MODE_OUTDOORS)
+		return outdoor_inside(x, y) && !outdoor_impassable(x, y);
+	return x > left && x < right && y > top && y < bottom && town_inside(x, y) && !town_impassable(x, y);
 }
 
 /*

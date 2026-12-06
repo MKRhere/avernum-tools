@@ -11,6 +11,7 @@ const windows = @import("common").windows;
 const core = @import("root");
 const game = @import("game.zig");
 const input = @import("input.zig");
+const map = @import("map.zig");
 const state = @import("state.zig");
 
 /// How long an action waits for the game to take input before it gives up.
@@ -406,6 +407,7 @@ fn finishMove(action: *core.Action) core.StepResult {
 		action.out.key("stopped");
 		action.out.string(@tagName(reason));
 	}
+	map.writeFrontiers(action.out);
 	return finish(action);
 }
 
@@ -580,6 +582,7 @@ fn gotoStep(action: *core.Action) callconv(.c) core.StepResult {
 			action.out.string("no path");
 		}
 	}
+	map.writeFrontiers(action.out);
 	return finish(action);
 }
 

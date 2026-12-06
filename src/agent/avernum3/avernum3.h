@@ -140,6 +140,14 @@ void party_position(int *x, int *y);
 /* Routes, in town positions or outdoor window positions (map.c). */
 int route_size(void);
 int route_seen(int x, int y);
+/* Whether the map would draw a tile as ground to walk on, and in town whether it lies in the town proper, as explored counts. */
+int route_walkable(int x, int y);
+/*
+ * The frontiers member in town and outdoors: where explored ground meets
+ * unexplored ground that a step can reach, the middle tile of each stretch,
+ * nearest first (route.c).
+ */
+void write_frontiers(struct json_writer *out);
 #define ROUTE_NEVER -1
 int route_cost(int x, int y);
 int closed_door_edge(int x, int y, int side);
