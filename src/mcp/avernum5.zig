@@ -77,7 +77,8 @@ const tools = [_]Tool{
 			"w (x - 1), or a diagonal, with the keypad. In combat the acting party member moves. Each step waits " ++
 			"until the game takes input again. Stops early when the party is blocked, when a screen opens, when the " ++
 			"mode changes, when another party member's turn begins, or when a message appears. " ++ enemy_stop ++
-			" Returns the steps taken and why it stopped. " ++ action_result,
+			" After each step it centres the view on the party member who moves: the leader in the world, or the " ++
+			"member whose turn it is in combat. Returns the steps taken and why it stopped. " ++ action_result,
 		.schema = "{\"type\":\"object\",\"properties\":{" ++
 			"\"direction\":{\"type\":\"string\",\"enum\":[\"n\",\"ne\",\"e\",\"se\",\"s\",\"sw\",\"w\",\"nw\"]}," ++
 			"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":64,\"description\":\"Default 1.\"}," ++
@@ -92,7 +93,8 @@ const tools = [_]Tool{
 			"as for a blocked tile). The game walks fewer than 40 tiles at a time, and says in the log why it can't " ++
 			"get somewhere when it does. In the world it doesn't start while the party sees a hostile creature " ++
 			"(stopped: enemies), unless ignore_enemies is true; the game's walk can't be stopped part of the way, but a " ++
-			"creature that notices the party on the way starts combat, which ends the walk. " ++ action_result,
+			"creature that notices the party on the way starts combat, which ends the walk. When the walk ends it " ++
+			"centres the view on the party member who moves. " ++ action_result,
 		.schema = "{\"type\":\"object\",\"properties\":{\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"," ++
 			"\"minimum\":0},\"minItems\":2,\"maxItems\":2,\"description\":\"[x, y] on the map.\"}," ++
 			ignore_enemies_property ++ "},\"required\":[\"position\"]}",

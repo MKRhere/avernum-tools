@@ -483,6 +483,27 @@ pub fn controlled(index: usize) bool {
 	return routine(creature(index).address) != 0;
 }
 
+/// Calls the game's routine that centres the view on a point (0x42F500),
+/// which takes the point in EAX and ECX, in 256ths of a tile.
+fn centreRoutine() callconv(.naked) void {
+	asm volatile (
+		\\movl 4(%%esp), %%eax
+		\\movl 8(%%esp), %%ecx
+		\\movl $0x42F500, %%edx
+		\\calll *%%edx
+		\\retl
+	);
+}
+
+/// Centres the view on a creature, as the game does for the party member who
+/// walks when its Auto Scroll Terrain View While Walk setting is on (0x46BB11).
+pub fn centreView(index: usize) void {
+	const routine: *const fn (x: i32, y: i32) callconv(.c) void = @ptrCast(&centreRoutine);
+	const record = creature(index);
+
+	routine(record.long(0x28), record.long(0x2C));
+}
+
 /// Whether a party slot holds a member who is alive, by the game's own test (0x4499B0).
 pub fn inParty(index: usize) bool {
 	const member = creature(index);

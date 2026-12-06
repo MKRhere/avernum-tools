@@ -431,6 +431,14 @@ fn stepStop(action: *core.Action) Stop {
 	return .none;
 }
 
+/// Centres the view on the party member who moves now: the leader in the
+/// world, or the member whose turn it is in combat. The game itself follows
+/// only a walk in the world, and only with its auto scroll setting on.
+fn centreOnMover() void {
+	if (game.mover()) |index|
+		game.centreView(index);
+}
+
 /// move: one step at a time with the keypad, waiting after each until the game takes input again.
 fn moveStep(action: *core.Action) callconv(.c) core.StepResult {
 	if (timedOut(action))
@@ -438,6 +446,7 @@ fn moveStep(action: *core.Action) callconv(.c) core.StepResult {
 	switch (action.stage) {
 		ready => if (isReady(action)) {
 			if (action.count > 0) {
+				centreOnMover();
 				const reason = stepStop(action);
 				if (reason != .none)
 					return stopMove(action, reason);
@@ -556,6 +565,7 @@ fn gotoStep(action: *core.Action) callconv(.c) core.StepResult {
 	}
 	const distance = distanceTo(member, action.values[target_x], action.values[target_y]);
 	const moved = member.x() != action.values[start_x] or member.y() != action.values[start_y];
+	centreOnMover();
 	action.out.key("reached");
 	action.out.boolean(distance == 0);
 	if (distance != 0) {

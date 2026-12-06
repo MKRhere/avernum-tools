@@ -87,6 +87,11 @@ Walls and objects are boxes in 256ths of a tile; walls run through the middle of
 The routine refuses a target it finds no path to without saying so.
 Outside combat, `move` stops before a step and `goto` doesn't start while the party sees a hostile creature, by the same test of sight as the state; the game's walk itself can't be stopped part of the way.
 
+The view's centre is a point in 256ths of a tile, which `0x42F500` sets from EAX and ECX, working out the screen offset from it.
+The game moves it to the party member who walks only in the world, when the member is 5 tiles or more from the centre and the setting "Auto Scroll Terrain View While Walk" is on (`0x46BB11`); a click on the ground to walk far away does it too (`0x457406`).
+In combat it moves the view to the creature whose turn begins only when that creature is outside the view (`0x4070EB`).
+`move` centres the view on the party member who moves after each step, and `goto` when the walk ends, calling the same routine through a naked function.
+
 Ground that hurts is an object with walk damage, which a zone's script sets with `set_walk_damage` and the object's record keeps at +0xB5.
 Each party member who overlaps such an object takes that many six-sided dice of damage (`0x4329D0`).
 The agent doesn't avoid such ground yet.
@@ -161,6 +166,9 @@ The save routine takes its arguments in registers, so the backend calls it throu
 | `0x4E7530`, `0x4C3530`, `0x4CC530` | the loaded tiles' grids, 192 × 192 bytes: seen, in sight now, blocked steps |
 | `0x1618DF8` | i32 coins |
 | `0x161A2DA` | i16 the level that the party is on |
+| `0x16DDE3C`, `0x16DDE40` | i32 x and y of the view's centre, in 256ths of a tile |
+| `0x71EFD8`, `0x71EFDC` | i32 the view's screen offset, which follows from its centre |
+| `0x5592D0` | i16 the setting "Auto Scroll Terrain View While Walk", above 0 when on |
 | `0x4A4C68` | i16 the party member whose turn it is in combat |
 | `0x4A2880` | i16 the member selected in the world |
 | `0x71EFE8` | i16 the item on the cursor |
@@ -217,6 +225,7 @@ The quests' names, descriptions and notes are the game's texts 4800, 5100 and 54
 | `0x42A180`, `0x42B400` | whether a box is clear of walls, objects and creatures, and whether it is in sight |
 | `0x457440` | act on a creature, an object or a point |
 | `0x46BE70` | walk to a tile |
+| `0x42F500` | centre the view on a point, taken in EAX and ECX |
 | `0x424470`, `0x424440`, `0x416620` | save, quick save, load |
 | `0x559198`, `0x425910` | the save slots' headers, and the routine that reads them |
 | `0x446FD0`, `0x446AF0`, `0x447190` | equip, put in the pack, bring a member up to date after an item comes off |
