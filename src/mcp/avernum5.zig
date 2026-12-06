@@ -18,6 +18,13 @@ pub const description = game.Game{
 	.tools = &tools,
 };
 
+/// When move stops in the world for enemies.
+const enemy_stop = "In the world it doesn't take a step while the party sees a hostile creature (stopped: enemies), " ++
+	"unless ignore_enemies is true.";
+
+const ignore_enemies_property = "\"ignore_enemies\":{\"type\":\"boolean\",\"description\":\"Walk on in the world " ++
+	"while the party sees a hostile creature. Default false.\"}";
+
 /// What every action returns.
 const action_result = "Returns the mode, the screen and the script's message if one is open, in combat the party " ++
 	"member acting, the position of the party member who moves, and the message log lines written meanwhile. In " ++
@@ -67,12 +74,12 @@ const tools = [_]Tool{
 		.description = "Moves the party one or more steps in a compass direction: n (y - 1), s (y + 1), e (x + 1), " ++
 			"w (x - 1), or a diagonal, with the keypad. In combat the acting party member moves. Each step waits " ++
 			"until the game takes input again. Stops early when the party is blocked, when a screen opens, when the " ++
-			"mode changes, when another party member's turn begins, or when a message appears. Returns the steps " ++
-			"taken and why it stopped. " ++ action_result,
+			"mode changes, when another party member's turn begins, or when a message appears. " ++ enemy_stop ++
+			" Returns the steps taken and why it stopped. " ++ action_result,
 		.schema = "{\"type\":\"object\",\"properties\":{" ++
 			"\"direction\":{\"type\":\"string\",\"enum\":[\"n\",\"ne\",\"e\",\"se\",\"s\",\"sw\",\"w\",\"nw\"]}," ++
-			"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":64,\"description\":\"Default 1.\"}}," ++
-			"\"required\":[\"direction\"]}",
+			"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":64,\"description\":\"Default 1.\"}," ++
+			ignore_enemies_property ++ "},\"required\":[\"direction\"]}",
 	},
 	.{
 		.name = "goto",
@@ -81,10 +88,12 @@ const tools = [_]Tool{
 			"the walk ends: whether the position was reached and, if not, how far it still is and why it stopped " ++
 			"(screen: a scripted spot or a creature opened one on the way; no path: the game didn't start the walk, " ++
 			"as for a blocked tile). The game walks fewer than 40 tiles at a time, and says in the log why it can't " ++
-			"get somewhere when it does. " ++ action_result,
+			"get somewhere when it does. In the world it doesn't start while the party sees a hostile creature " ++
+			"(stopped: enemies), unless ignore_enemies is true; the game's walk can't be stopped part of the way, but a " ++
+			"creature that notices the party on the way starts combat, which ends the walk. " ++ action_result,
 		.schema = "{\"type\":\"object\",\"properties\":{\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"," ++
-			"\"minimum\":0},\"minItems\":2,\"maxItems\":2,\"description\":\"[x, y] on the map.\"}}," ++
-			"\"required\":[\"position\"]}",
+			"\"minimum\":0},\"minItems\":2,\"maxItems\":2,\"description\":\"[x, y] on the map.\"}," ++
+			ignore_enemies_property ++ "},\"required\":[\"position\"]}",
 	},
 	.{
 		.name = "press",

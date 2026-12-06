@@ -102,6 +102,7 @@ The state, the map and the actions on a creature take only creatures in sight, b
 Walls and objects are boxes in 256ths of a tile; walls run through the middle of whole tiles.
 `map` tests each tile with the game's own test of a box around the tile's middle, the one its walk uses for the target, and draws a blocked step between two tiles as A3's map draws a wall.
 `goto` calls the routine that a click on the ground and a step with the keypad both end in: it finds a path for the party member who moves and sets them walking it, and the world's ticks then walk it.
+Outside combat, `move` stops before a step and `goto` doesn't start while the party sees a hostile creature, by the same test of sight as the state; the game's walk itself can't be stopped part of the way.
 `attack`, `talk` and `use` call the routine that a click on a creature or an object runs, and that a step into one runs too; it takes the creature, or 1000 more than the object, in a register, so the backend calls it through a naked function like the save routine's.
 Each member has a default attack, the weapon or the missile weapon, which the bottom bar's two weapon buttons set and the game reads when the attack begins.
 `fire` sets it to the missile weapon, acts on the creature as `attack` does, and sets it back once it is a party member's turn again.

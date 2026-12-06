@@ -194,6 +194,16 @@ pub const Creature = struct {
 	}
 };
 
+/// Whether the party sees a hostile creature.
+pub fn enemyInSight() bool {
+	for (party_slots..creature_count) |index| {
+		const other = creature(index);
+		if (other.exists() and other.onLevel() and other.attitude() == .hostile and other.visible())
+			return true;
+	}
+	return false;
+}
+
 /// The game's test of whether a box on the map, in 256ths of a tile, is in the
 /// party's sight (0x42B400), from the grid of the tiles that it can see now.
 const in_sight: *const fn (kind: i32, left: i32, top: i32, right: i32, bottom: i32) callconv(.c) u8 = @ptrFromInt(0x42B400);

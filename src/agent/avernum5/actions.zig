@@ -367,6 +367,7 @@ const step_log = 7;
 const start_mode = 8;
 const stopped = 9;
 const step_mover = 10;
+const ignore_enemies = 11;
 
 /// Why a walk stopped before all its steps.
 const Stop = enum(c_int) {
@@ -380,7 +381,16 @@ const Stop = enum(c_int) {
 	turn,
 	/// No party member can move.
 	nobody,
+	/// In the world, the party sees a hostile creature.
+	enemies,
 };
+
+/// Whether a walk in the world shouldn't take its next step: outside combat
+/// a hostile creature in sight may not have seen the party yet, and walking
+/// on could bring it into a fight the walk didn't mean.
+fn enemiesStop(action: *const core.Action, ignore: usize) bool {
+	return action.values[ignore] == 0 and game.mode.* == game.mode_world and game.enemyInSight();
+}
 
 fn stopMove(action: *core.Action, reason: Stop) core.StepResult {
 	action.values[stopped] = @intFromEnum(reason);
@@ -434,6 +444,8 @@ fn moveStep(action: *core.Action) callconv(.c) core.StepResult {
 			}
 			if (action.count == action.limit)
 				return finishMove(action);
+			if (enemiesStop(action, ignore_enemies))
+				return stopMove(action, .enemies);
 			const index = game.mover() orelse return stopMove(action, .nobody);
 			const member = game.creature(index);
 			action.values[step_mover] = @intCast(index);
@@ -481,6 +493,7 @@ pub fn beginMove(action: *core.Action) bool {
 	}
 	action.limit = steps;
 	action.values[stopped] = 0;
+	action.values[ignore_enemies] = request.boolean(request.get(0, "ignore_enemies"), 0);
 	begin(action, &moveStep);
 	return true;
 }
@@ -501,6 +514,7 @@ const walked = 5;
 const start_x = 6;
 const start_y = 7;
 const walk_log = 8;
+const walk_ignore_enemies = 9;
 
 fn distanceTo(member: game.Creature, x: i32, y: i32) u32 {
 	return @max(@abs(member.x() - x), @abs(member.y() - y));
@@ -520,6 +534,16 @@ fn gotoStep(action: *core.Action) callconv(.c) core.StepResult {
 	if (action.values[walked] == 0) {
 		if (game.screen.* != 0) {
 			core.fail(action, "a screen is open over the world; answer or close it first");
+			return finish(action);
+		}
+		// The game's walk can't be stopped part of the way, so the guard comes before it.
+		if (enemiesStop(action, walk_ignore_enemies)) {
+			action.out.key("reached");
+			action.out.boolean(false);
+			action.out.key("distance");
+			action.out.int(distanceTo(member, action.values[target_x], action.values[target_y]));
+			action.out.key("stopped");
+			action.out.string("enemies");
 			return finish(action);
 		}
 		action.values[start_x] = member.x();
@@ -576,6 +600,7 @@ pub fn beginGoto(action: *core.Action) bool {
 	action.values[target_x] = x;
 	action.values[target_y] = y;
 	action.values[walked] = 0;
+	action.values[walk_ignore_enemies] = request.boolean(request.get(0, "ignore_enemies"), 0);
 	begin(action, &gotoStep);
 	return true;
 }
