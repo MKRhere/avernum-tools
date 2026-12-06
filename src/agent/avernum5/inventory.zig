@@ -1,11 +1,15 @@
-//! equip, unequip and use_item: a party member's items, through the game's own
-//! routines, as the inventory screen and the quick use buttons call them.
+//! equip, unequip, use_item, give and drop: a party member's items, through the
+//! game's own routines, as the inventory screen and the quick use buttons call
+//! them.
 //!
 //! The screen equips the item held on the cursor (0x40F8B2) and takes an
 //! equipped item off onto the cursor (0x40FE63); equip and unequip do the same
 //! with the pack in place of the cursor. The screen's sun button (0x40F7F3) and
 //! the quick use buttons (0x45167E) use an item with one routine, which
-//! use_item calls for an item in the pack or in a quick use slot.
+//! use_item calls for an item in the pack or in a quick use slot. The screen
+//! gives the item on the cursor to the member whose portrait is clicked
+//! (0x40EC20), and drops it when the On Ground area is clicked (0x40F09A);
+//! give and drop do the same with an item from the pack.
 
 const std = @import("std");
 const core = @import("root");
@@ -80,8 +84,48 @@ fn useRoutine() callconv(.naked) void {
 	);
 }
 
+/// Calls the game's routine that puts an item on the ground (0x437730), at a
+/// point or on the free spot nearest it, which takes on the stack the item
+/// itself, the level, a flag that the inventory screen sets for the ground and
+/// clears for a container, and the point in 256ths of a tile. The routine
+/// keeps the registers that C functions keep.
+fn groundRoutine() callconv(.naked) void {
+	asm volatile (
+		\\pushl %%esi
+		\\pushl %%edi
+		\\pushl 28(%%esp)
+		\\pushl 28(%%esp)
+		\\pushl 28(%%esp)
+		\\pushl 28(%%esp)
+		\\movl 28(%%esp), %%esi
+		\\subl $0x44, %%esp
+		\\movl %%esp, %%edi
+		\\movl $0x11, %%ecx
+		\\rep movsl
+		\\movl $0x437730, %%eax
+		\\calll *%%eax
+		\\addl $0x54, %%esp
+		\\popl %%edi
+		\\popl %%esi
+		\\retl
+	);
+}
+
+/// Calls the game's test of whether an item is a stack, whose charges are a
+/// count of items (0x436580), which takes the item in EDX and answers in AX.
+fn stackRoutine() callconv(.naked) void {
+	asm volatile (
+		\\movl 4(%%esp), %%edx
+		\\movl $0x436580, %%eax
+		\\calll *%%eax
+		\\retl
+	);
+}
+
 const Equip = *const fn (record: usize, item: *const Item, replaced: *Item) callconv(.c) u8;
 const Pack = *const fn (record: usize, item: *const Item) callconv(.c) u8;
+const Ground = *const fn (item: *const Item, level: i32, flag: i32, x: i32, y: i32) callconv(.c) u8;
+const Stack = *const fn (item: *const Item) callconv(.c) i16;
 const Use = *const fn (place: u32, record: usize, source: i32, ability: i32) callconv(.c) void;
 
 /// The use routine's place for a spell, which no item holds.
@@ -116,8 +160,10 @@ const member = 3;
 /// The item's place among the member's items: 0 to 12 equipped, 13 to 16 for quick use, then the pack.
 const place = 4;
 const used = 5;
-/// The party member that use_item's item is for, or -1.
+/// The party member that use_item's item is for, or -1; and the one who gets give's item.
 const target = 7;
+/// How many of a stack give and drop move, or 0 for the whole item.
+const count = 8;
 
 /// The name of the item that use_item uses, copied before the game uses it up.
 var used_name: [40]u8 = undefined;
@@ -218,10 +264,119 @@ fn finishUse(action: *core.Action) core.StepResult {
 	return actions.finish(action);
 }
 
+fn setCharges(item: *Item, charges: c_int) void {
+	@as(*align(1) i16, @ptrCast(&item[0x40])).* = @intCast(charges);
+}
+
+/// What give and drop move: the whole item, or part of a stack.
+fn portion(action: *const core.Action, source: game.Item) Item {
+	var item: Item = itemBytes(source).*;
+	if (action.values[count] > 0)
+		setCharges(&item, action.values[count]);
+	return item;
+}
+
+/// Takes what give or drop moved out of the pack.
+fn takePortion(action: *const core.Action, source: game.Item) void {
+	if (action.values[count] > 0)
+		setCharges(itemBytes(source), source.charges() - action.values[count])
+	else
+		clear(source);
+}
+
+fn redraw(index: usize) void {
+	if (index < redraw_portraits.len)
+		redraw_portraits[index] = 1;
+}
+
+fn writePortion(action: *core.Action, key: []const u8, item: *const Item) void {
+	writeItem(action, key, item);
+	if (action.values[count] > 0) {
+		action.out.key("count");
+		action.out.int(action.values[count]);
+	}
+}
+
+fn giveStep(action: *core.Action) callconv(.c) core.StepResult {
+	if (actions.timedOut(action))
+		return .done;
+	if (!actions.isReady(action))
+		return .wait;
+	const index: usize = @intCast(action.values[member]);
+	const receiver: usize = @intCast(action.values[target]);
+	const source = game.memberItem(index, @intCast(action.values[place]));
+	const item = portion(action, source);
+	const pack: Pack = @ptrCast(&packRoutine);
+
+	if (pack(game.creature(receiver).address, &item) == 0) {
+		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "{s} has no room for it", .{game.creature(receiver).name()}, 0) catch "the receiver has no room for it";
+		core.fail(action, message);
+		return actions.finish(action);
+	}
+	takePortion(action, source);
+	redraw(index);
+	redraw(receiver);
+	writePortion(action, "given", &item);
+	action.out.key("to");
+	action.out.string(game.creature(receiver).name());
+	return actions.finish(action);
+}
+
+/// A member's point on the map in 256ths of a tile, where the inventory screen drops their items (0x40F076).
+fn point(index: usize) [2]i32 {
+	const address = game.creature(index).address;
+	return .{ @as(*const volatile i32, @ptrFromInt(address + 0x28)).*, @as(*const volatile i32, @ptrFromInt(address + 0x2C)).* };
+}
+
+/// The flag that the inventory screen passes to the ground routine for the ground, not a container.
+const on_ground = 1;
+
+fn dropStep(action: *core.Action) callconv(.c) core.StepResult {
+	if (actions.timedOut(action))
+		return .done;
+	if (!actions.isReady(action))
+		return .wait;
+	const index: usize = @intCast(action.values[member]);
+	const source = game.memberItem(index, @intCast(action.values[place]));
+	const item = portion(action, source);
+	const ground: Ground = @ptrCast(&groundRoutine);
+	const at = point(index);
+
+	if (ground(&item, game.level.*, on_ground, at[0], at[1]) == 0) {
+		core.fail(action, "the game can't drop any more items here");
+		return actions.finish(action);
+	}
+	takePortion(action, source);
+	redraw(index);
+	writePortion(action, "dropped", &item);
+	return actions.finish(action);
+}
+
+/// The part of a stack that the request's count names, or 0 for the whole
+/// item; or null after writing why it won't do.
+fn requestedCount(action: *core.Action, source: game.Item) ?c_int {
+	const token = action.request.get(0, "count");
+	if (token < 0)
+		return 0;
+	const number = action.request.int(token, -1);
+	const stack: Stack = @ptrCast(&stackRoutine);
+	if (stack(itemBytes(source)) == 0) {
+		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "count is for a stack, and {s} isn't one", .{source.name()}, 0) catch "count is for a stack";
+		core.fail(action, message);
+		return null;
+	}
+	if (number < 1 or number > source.charges()) {
+		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "count must be from 1 to {d}", .{source.charges()}, 0) catch "count must be within the stack";
+		core.fail(action, message);
+		return null;
+	}
+	return if (number == source.charges()) 0 else number;
+}
+
 /// Checks the member and the item that the request names by a key, among
-/// count items from first; returns the member and the item's place, or null
+/// the slots from first; returns the member and the item's place, or null
 /// after writing why they won't do.
-fn requestedItem(action: *core.Action, key: []const u8, first: usize, count: usize, area: []const u8) ?struct { member: usize, place: usize } {
+fn requestedItem(action: *core.Action, key: []const u8, first: usize, slots: usize, area: []const u8) ?struct { member: usize, place: usize } {
 	const request = action.request;
 	const index = request.int(request.get(0, "member"), -1);
 	const number = request.int(request.get(0, key), -1);
@@ -230,7 +385,7 @@ fn requestedItem(action: *core.Action, key: []const u8, first: usize, count: usi
 		core.fail(action, "member must be the slot of a party member who is alive");
 		return null;
 	}
-	if (number < 0 or number >= count or !game.memberItem(@intCast(index), first + @as(usize, @intCast(number))).exists()) {
+	if (number < 0 or number >= slots or !game.memberItem(@intCast(index), first + @as(usize, @intCast(number))).exists()) {
 		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "{s} must be the slot of an item in the member's {s}, as the state lists them", .{ key, area }, 0) catch "the slot must hold an item";
 		core.fail(action, message);
 		return null;
@@ -295,5 +450,29 @@ pub fn beginUseItem(action: *core.Action) bool {
 	}
 	begin(action, requested, &useStep);
 	action.values[target] = receiver;
+	return true;
+}
+
+pub fn beginGive(action: *core.Action) bool {
+	const requested = requestedItem(action, "slot", game.first_pack_slot, game.pack_slots, "pack") orelse return false;
+	const receiver = action.request.int(action.request.get(0, "to"), -1);
+
+	if (receiver < 0 or receiver >= game.party_slots or receiver == requested.member or !game.inParty(@intCast(receiver))) {
+		core.fail(action, "to must be the slot of another party member who is alive");
+		return false;
+	}
+	const amount = requestedCount(action, game.memberItem(requested.member, requested.place)) orelse return false;
+	begin(action, requested, &giveStep);
+	action.values[target] = receiver;
+	action.values[count] = amount;
+	return true;
+}
+
+pub fn beginDrop(action: *core.Action) bool {
+	const requested = requestedItem(action, "slot", game.first_pack_slot, game.pack_slots, "pack") orelse return false;
+	const amount = requestedCount(action, game.memberItem(requested.member, requested.place)) orelse return false;
+
+	begin(action, requested, &dropStep);
+	action.values[count] = amount;
 	return true;
 }

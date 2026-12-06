@@ -200,6 +200,28 @@ const tools = [_]Tool{
 			"\"The party member an item for someone else is for.\"}},\"required\":[\"member\"]}",
 	},
 	.{
+		.name = "give",
+		.kind = .{ .agent = "give" },
+		.description = "Gives an item from a party member's pack, by its slot in the state, or count of a stack, to another " ++
+			"party member's pack, as the inventory screen does when the item is put on their portrait. In combat only " ++
+			"the acting member can give. Returns the item, the count for part of a stack, and who got it. " ++ action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{\"member\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":7}," ++
+			"\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":32},\"to\":{\"type\":\"integer\",\"minimum\":0," ++
+			"\"maximum\":7,\"description\":\"The party member who gets the item.\"},\"count\":{\"type\":\"integer\"," ++
+			"\"minimum\":1,\"description\":\"How many of a stack. Default: all of it.\"}},\"required\":[\"member\",\"slot\",\"to\"]}",
+	},
+	.{
+		.name = "drop",
+		.kind = .{ .agent = "drop" },
+		.description = "Drops an item from a party member's pack, by its slot in the state, or count of a stack, on the " ++
+			"ground where the member stands, or on the nearest free spot, as the inventory screen does. In combat only " ++
+			"the acting member can drop. Returns the item and the count for part of a stack; the state lists it on " ++
+			"the ground. " ++ action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{\"member\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":7}," ++
+			"\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":32},\"count\":{\"type\":\"integer\",\"minimum\":1," ++
+			"\"description\":\"How many of a stack. Default: all of it.\"}},\"required\":[\"member\",\"slot\"]}",
+	},
+	.{
 		.name = "spells",
 		.kind = .{ .agent = "spells" },
 		.description = "Lists the 20 mage and 20 priest spells for a party member: each one's name, kind, the level " ++

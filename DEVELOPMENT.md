@@ -108,6 +108,9 @@ Objects are records of 0x350 bytes, 1000 for the loaded area; their types name t
 Searching a container opens the inventory with the container's items in the On Ground area, where `get_items` takes them as it takes items in reach.
 `equip` and `unequip` call the routines that the inventory screen uses with the item on the cursor: one that equips an item, handing back the one it replaced, and one that puts an item in the pack.
 Both take the member's record in a register and the item's 0x44 bytes on the stack, which their naked functions copy there.
+`give` puts an item in the other member's pack with the same pack routine, which adds it to a stack of the same kind there, as the inventory screen does with the item on the cursor when a portrait is clicked.
+`drop` calls the routine that the screen's On Ground area calls, which puts an item on the ground at the member's position in 256ths of a tile, or on the nearest free spot.
+For part of a stack, both pass a copy of the item with that count as its charges and take the count from the stack.
 `use_item` calls the routine that the inventory's sun button and the quick use buttons call, with the item's place among the member's items and the ability it calls.
 The ability's record says how it is aimed: at oneself, which takes effect at once, or at a party member, a creature or a space, for which the game asks on a screen of its own.
 `cast` calls the same routine with no item, as the spell screen does, and the ability that the game's table gives for the spell; in the world it first selects the caster with the number keys, since the game casts with the selected member there.

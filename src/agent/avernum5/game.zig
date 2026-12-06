@@ -102,7 +102,7 @@ pub fn area(x: i32, y: i32) []const u8 {
 
 pub const coins: *const volatile i32 = @ptrFromInt(0x1618DF8);
 /// The level of the area that the party is on; creatures on other levels are loaded too.
-const level: *const volatile i16 = @ptrFromInt(0x161A2DA);
+pub const level: *const volatile i16 = @ptrFromInt(0x161A2DA);
 /// The party member whose turn it is in combat.
 pub const acting: *const volatile i16 = @ptrFromInt(0x4A4C68);
 /// The item that the party holds on the cursor, or -1.

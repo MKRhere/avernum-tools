@@ -177,6 +177,8 @@ const ops = [_]struct { name: []const u8, begin: *const fn (*core.Action) bool }
 	.{ .name = "equip", .begin = &inventory.beginEquip },
 	.{ .name = "unequip", .begin = &inventory.beginUnequip },
 	.{ .name = "use_item", .begin = &inventory.beginUseItem },
+	.{ .name = "give", .begin = &inventory.beginGive },
+	.{ .name = "drop", .begin = &inventory.beginDrop },
 	.{ .name = "spells", .begin = &spells.beginSpells },
 	.{ .name = "cast", .begin = &spells.beginCast },
 	.{ .name = "attack", .begin = &act.beginAttack },
