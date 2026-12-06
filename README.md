@@ -184,6 +184,7 @@ The count reads the whole town's terrain but gives only the numbers, so it shows
 | `skills`, `train` | Lists a party member's skill points and skills with the cost of each one's next level, as the training window does; buys levels of a skill with skill points by the window's rules. |
 | `quests` | The party's current quests with their descriptions, as the Current Quests page of the records screen shows them. |
 | `buy` | Buys an entry from the open shop, as a click on its Buy button does; the state lists the shop's entries with their prices while it is open. |
+| `sell` | Sells an item from a party member's pack, or part of a stack, while a merchant has the inventory open to sell, as a click on its Coins icon does; the state gives each pack item's sell price then. |
 | `saves`, `save`, `load` | Lists the slots that hold a game; saves to a slot, the first empty one unless one is given; loads a slot, also from the title screen. |
 | `screenshot` | The game's screen as the game last drew it, 1024 × 768 pixels before scaling. The game doesn't need to be in front. |
 | `launch` | Starts the game if it isn't running. |

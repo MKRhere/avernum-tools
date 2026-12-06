@@ -2,12 +2,17 @@
 //! state, and buy, which clicks an entry's Buy button as a player does, so
 //! that the game itself checks the coins, puts the item in the shopper's pack,
 //! takes the price and counts the stock down (0x41DD1C, 0x41DFB1).
+//!
+//! A merchant's conversation can also open the inventory to sell (0x40E768),
+//! with a Coins icon by each item; sell does what a click on one does
+//! (0x40F65F), through the game's routine that sells an item.
 
 const std = @import("std");
 const json = @import("common").json;
 const core = @import("root");
 const actions = @import("actions.zig");
 const game = @import("game.zig");
+const inventory = @import("inventory.zig");
 const spells = @import("spells.zig");
 
 pub const screen_shop = 27;
@@ -170,6 +175,128 @@ fn buyStep(action: *core.Action) callconv(.c) core.StepResult {
 	action.out.key("message");
 	action.out.string(game.cString(shop_message, 256));
 	return actions.finish(action);
+}
+
+/// Whether the inventory is open to sell items.
+pub fn selling() bool {
+	return game.screen.* == screen_inventory and @as(*const volatile i16, @ptrFromInt(0x559158)).* != 0;
+}
+
+const screen_inventory = 10;
+/// The party member whose items the inventory shows, which the number keys change.
+const inventory_member: *const volatile i16 = @ptrFromInt(0x4B3A40);
+
+/// Calls the game's routine for what the party gets for an item, all of a
+/// stack (0x436690): a quarter of its value, or nothing for an item that
+/// can't be sold. It takes the item in EAX.
+fn sellPriceRoutine() callconv(.naked) void {
+	asm volatile (
+		\\movl 4(%%esp), %%eax
+		\\movl $0x436690, %%ecx
+		\\calll *%%ecx
+		\\retl
+	);
+}
+
+/// Calls the game's routine that sells some of an item (0x451AE0), which
+/// takes how many in EAX and on the stack the item's place among the items of
+/// the member that the inventory shows; it takes them from the item and adds
+/// their price to the coins.
+fn sellRoutine() callconv(.naked) void {
+	asm volatile (
+		\\movl 4(%%esp), %%eax
+		\\pushl 8(%%esp)
+		\\movl $0x451AE0, %%ecx
+		\\calll *%%ecx
+		\\addl $4, %%esp
+		\\retl
+	);
+}
+
+pub fn sellPrice(item: game.Item) i16 {
+	const routine: Value = @ptrCast(&sellPriceRoutine);
+	return routine(@ptrFromInt(item.address));
+}
+
+// sell: action.values from 3 on, around the one that actions.pressKey uses.
+const seller = 3;
+const sold_place = 4;
+const sold_count = 5;
+const sell_coins = 7;
+
+fn sellStep(action: *core.Action) callconv(.c) core.StepResult {
+	if (actions.timedOut(action))
+		return .done;
+	const member: usize = @intCast(action.values[seller]);
+	// The inventory shows one member's items, and the game sells from those.
+	if (inventory_member.* != action.values[seller]) {
+		_ = actions.pressKey(action, .{ .code = 0x02 + @as(u8, @intCast(member)) });
+		return .wait;
+	}
+	if (!actions.isReady(action))
+		return .wait;
+	const item = game.memberItem(member, @intCast(action.values[sold_place]));
+	var name_buffer: [40]u8 = @splat(0);
+	const name = item.name();
+	@memcpy(name_buffer[0..@min(name.len, name_buffer.len)], name[0..@min(name.len, name_buffer.len)]);
+	const sell: *const fn (count: i32, place: i32) callconv(.c) void = @ptrCast(&sellRoutine);
+	sell(action.values[sold_count], action.values[sold_place]);
+	const earned = game.coins.* - action.values[sell_coins];
+	action.out.key("sold");
+	action.out.string(name_buffer[0 .. std.mem.findScalar(u8, &name_buffer, 0) orelse name_buffer.len]);
+	action.out.key("count");
+	action.out.int(action.values[sold_count]);
+	action.out.key("price");
+	action.out.int(earned);
+	action.out.key("coins");
+	action.out.int(game.coins.*);
+	return actions.finish(action);
+}
+
+pub fn beginSell(action: *core.Action) bool {
+	const request = action.request;
+	const member = request.int(request.get(0, "member"), -1);
+	const slot = request.int(request.get(0, "slot"), -1);
+
+	if (!selling()) {
+		core.fail(action, "the inventory isn't open to sell; ask a merchant to trade, then choose to sell");
+		return false;
+	}
+	if (member < 0 or member > 3 or !game.inParty(@intCast(member))) {
+		core.fail(action, "member must be the slot of a party member who is alive, 0 to 3");
+		return false;
+	}
+	if (slot < 0 or slot >= game.pack_slots or !game.memberItem(@intCast(member), game.first_pack_slot + @as(usize, @intCast(slot))).exists()) {
+		core.fail(action, "slot must be the slot of an item in the member's pack, as the state lists them");
+		return false;
+	}
+	const place = game.first_pack_slot + @as(usize, @intCast(slot));
+	const item = game.memberItem(@intCast(member), place);
+	if (sellPrice(item) <= 0) {
+		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "the merchant won't pay anything for {s}", .{item.name()}, 0) catch "the merchant won't pay anything for that";
+		core.fail(action, message);
+		return false;
+	}
+	// The game sells all of an item, and asks how many only of a stack (0x40F63D).
+	const all = @max(item.charges(), 1);
+	const count_token = request.get(0, "count");
+	const count = request.int(count_token, all);
+	if (count_token >= 0 and !inventory.isStack(item) and count != all) {
+		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "count is for a stack, and {s} isn't one", .{item.name()}, 0) catch "count is for a stack";
+		core.fail(action, message);
+		return false;
+	}
+	if (count < 1 or count > all) {
+		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "count must be from 1 to {d}", .{all}, 0) catch "count must be within the stack";
+		core.fail(action, message);
+		return false;
+	}
+	action.values[seller] = member;
+	action.values[sold_place] = @intCast(place);
+	action.values[sold_count] = count;
+	action.values[sell_coins] = game.coins.*;
+	actions.begin(action, &sellStep);
+	return true;
 }
 
 pub fn beginBuy(action: *core.Action) bool {

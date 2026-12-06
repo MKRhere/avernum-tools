@@ -117,6 +117,13 @@ fn writeMemberItems(out: *json.Writer, member: usize, first: usize, count: usize
 			out.string(game.equipment_slot_names[slot]);
 		}
 		writeItemMembers(out, item);
+		if (first == game.first_pack_slot and shop.selling()) {
+			const price = shop.sellPrice(item);
+			if (price > 0) {
+				out.key("sell_price");
+				out.int(price);
+			}
+		}
 		out.objectEnd();
 	}
 	out.arrayEnd();

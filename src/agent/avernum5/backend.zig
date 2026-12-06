@@ -188,6 +188,7 @@ const ops = [_]struct { name: []const u8, begin: *const fn (*core.Action) bool }
 	.{ .name = "train", .begin = &skills.beginTrain },
 	.{ .name = "quests", .begin = &quests.beginQuests },
 	.{ .name = "buy", .begin = &shop.beginBuy },
+	.{ .name = "sell", .begin = &shop.beginSell },
 	.{ .name = "attack", .begin = &act.beginAttack },
 	.{ .name = "fire", .begin = &act.beginFire },
 	.{ .name = "talk", .begin = &act.beginTalk },

@@ -294,6 +294,17 @@ const tools = [_]Tool{
 			"\"required\":[\"entry\"]}",
 	},
 	.{
+		.name = "sell",
+		.kind = .{ .agent = "sell" },
+		.description = "Sells an item from a party member's pack, by its slot in the state, or count of a stack, while " ++
+			"a merchant's conversation has the inventory open to sell (screen 10; the state then gives each pack " ++
+			"item's sell_price, for all of it), as a click on the item's Coins icon does. Items without a sell_price " ++
+			"aren't bought. Returns the item, how many, the price and the coins. " ++ action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{\"member\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3}," ++
+			"\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":32},\"count\":{\"type\":\"integer\",\"minimum\":1," ++
+			"\"description\":\"How many of a stack. Default: all of it.\"}},\"required\":[\"member\",\"slot\"]}",
+	},
+	.{
 		.name = "quests",
 		.kind = .{ .agent = "quests" },
 		.description = "Lists the party's current quests, as the game's quest list shows them: each one's name, " ++

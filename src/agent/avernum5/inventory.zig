@@ -352,6 +352,12 @@ fn dropStep(action: *core.Action) callconv(.c) core.StepResult {
 	return actions.finish(action);
 }
 
+/// Whether an item is a stack, whose charges count its items.
+pub fn isStack(item: game.Item) bool {
+	const stack: Stack = @ptrCast(&stackRoutine);
+	return stack(itemBytes(item)) != 0;
+}
+
 /// The part of a stack that the request's count names, or 0 for the whole
 /// item; or null after writing why it won't do.
 fn requestedCount(action: *core.Action, source: game.Item) ?c_int {
@@ -359,8 +365,7 @@ fn requestedCount(action: *core.Action, source: game.Item) ?c_int {
 	if (token < 0)
 		return 0;
 	const number = action.request.int(token, -1);
-	const stack: Stack = @ptrCast(&stackRoutine);
-	if (stack(itemBytes(source)) == 0) {
+	if (!isStack(source)) {
 		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "count is for a stack, and {s} isn't one", .{source.name()}, 0) catch "count is for a stack";
 		core.fail(action, message);
 		return null;
