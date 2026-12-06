@@ -198,9 +198,15 @@ fn picture(game: *const Game, kind: Picture, message: *const json.Json, argument
 	out.arrayEnd();
 }
 
+/// Set when the client should fetch the tool list again, after the response
+/// to the call that sets it.
+pub var tools_changed = false;
+
 fn reloadAgent(game: *const Game, out: *json.Writer) void {
 	var failure: agent.Failure = .{};
 
+	// Also when the reload fails, so that a client that kept an older list of tools fetches this server's.
+	tools_changed = true;
 	if (agent.reload(game, &failure))
 		writeResult(out, "{\"reloaded\":true}", false)
 	else

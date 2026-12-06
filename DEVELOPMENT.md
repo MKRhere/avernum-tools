@@ -57,6 +57,7 @@ claude mcp add --scope user avernum3 -- "$PWD\zig-out\bin\avernum-mcp.exe" --gam
 
 Windows keeps `avernum-mcp.exe` locked while it runs, so `zig build` can't replace it until the server is disconnected; reconnect the server after the build.
 The agent is loaded from a copy in `zig-out\bin\loaded`, so `zig build` can replace `avernum-agent.dll` while the game runs; `reload_agent` then swaps the new build into the game.
+The client can keep a server's old tools past a restart, so the server sends `notifications/tools/list_changed` whenever a client connects and after every `reload_agent`, whether the list changed or not.
 
 ## 4. How it works
 

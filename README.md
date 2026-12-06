@@ -79,6 +79,7 @@ The game doesn't need to be in front, and nothing is written to the game folder.
 
 Windows keeps `avernum-mcp.exe` locked while it runs, so disconnect the server before replacing it with a new version, and reconnect it afterwards.
 `reload_agent` then swaps the new agent into a game that is already running.
+Claude Code can keep the old list of tools even past a restart of the server, so the server tells it to fetch the list again whenever it connects and after every `reload_agent`.
 The server also unloads an agent from before the rename to `avernum-agent.dll` before it loads its own.
 
 ### Avernum 3's tools

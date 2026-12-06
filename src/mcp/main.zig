@@ -1,6 +1,6 @@
 //! avernum-mcp.exe: an MCP server over stdio for playing an Avernum game.
-//! `--game 3` or `--game 5` chooses the game; each game has its own tools, and an MCP
-//! client fetches them once, so a server serves one game.
+//! `--game 3` or `--game 5` chooses the game; each game has its own tools, and a
+//! server serves one game.
 //!
 //! Messages are JSON-RPC 2.0, one per line on stdin and stdout.
 
@@ -56,6 +56,18 @@ fn beginResponse(out: *json.Writer, request: *const json.Json, id: c_int) void {
 	}
 }
 
+/// Tells the client to fetch the tool list again. Clients keep a server's
+/// tools even past a restart of the server, so a new build's tools don't show
+/// until they fetch the list again; the server sends this whenever a client
+/// connects and after reload_agent, whether or not the list changed.
+fn sendToolsChanged() void {
+	var buffer: json.Buffer = .{};
+	defer buffer.free();
+
+	buffer.append("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}");
+	send(&buffer);
+}
+
 fn sendError(request: *const json.Json, id: c_int, code: i64, message: []const u8) void {
 	var buffer: json.Buffer = .{};
 	defer buffer.free();
@@ -84,7 +96,7 @@ fn initialize(game: *const Game, request: *const json.Json, params: c_int, out: 
 	out.key("protocolVersion");
 	out.string(version);
 	out.key("capabilities");
-	out.raw("{\"tools\":{\"listChanged\":false}}");
+	out.raw("{\"tools\":{\"listChanged\":true}}");
 	out.key("serverInfo");
 	out.objectBegin();
 	out.key("name");
@@ -104,9 +116,13 @@ fn handle(game: *const Game, request: *const json.Json) void {
 	// A response from the client, which this server never asks for.
 	if (request.typeOf(method) != .string)
 		return;
-	// Notifications have no id and get no response.
-	if (id < 0)
+	// Notifications have no id and get no response. Once the client has
+	// connected, the server may send notifications of its own.
+	if (id < 0) {
+		if (request.equals(method, "notifications/initialized"))
+			sendToolsChanged();
 		return;
+	}
 
 	var buffer: json.Buffer = .{};
 	defer buffer.free();
@@ -130,6 +146,10 @@ fn handle(game: *const Game, request: *const json.Json) void {
 	out.objectEnd();
 	out.objectEnd();
 	send(&buffer);
+	if (tools.tools_changed) {
+		tools.tools_changed = false;
+		sendToolsChanged();
+	}
 }
 
 fn handleLine(game: *const Game, line: []u8) void {

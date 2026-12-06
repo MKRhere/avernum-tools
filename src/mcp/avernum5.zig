@@ -355,7 +355,8 @@ const tools = [_]Tool{
 	.{
 		.name = "reload_agent",
 		.kind = .reload_agent,
-		.description = "Unloads the agent from the running game and loads the current build of it. For development.",
+		.description = "Unloads the agent from the running game and loads the current build of it, and tells the " ++
+			"client to fetch the tool list again, also when no game is running. For development.",
 		.schema = "{\"type\":\"object\",\"properties\":{}}",
 	},
 };
