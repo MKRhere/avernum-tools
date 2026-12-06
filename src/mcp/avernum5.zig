@@ -35,7 +35,9 @@ const tools = [_]Tool{
 		.name = "state",
 		.kind = .{ .agent = "state" },
 		.description = "Returns the mode (title, world or combat), the screen open over the world by its number, with " ++
-			"the text and options of a script's message (screen 18; press the option's number to choose it), the " ++
+			"the text and options of a script's message (screen 18; press the option's number to choose it) or an " ++
+			"open shop (screen 27: its name, prices, the shopper's slot, and each entry's number, name, kind, price, " ++
+			"how many are left unless they don't run out, and for a spell or skill the shopper's level in it), the " ++
 			"area, the coins, the party (slot, name, position, hp, energy, level, skill_points when there are some to " ++
 			"spend with train, in combat the action points left of 8 a " ++
 			"turn, and the items equipped, for quick use and in the pack, each by its slot; an equipped item has its " ++
@@ -280,6 +282,16 @@ const tools = [_]Tool{
 			"\"skill\":{\"type\":\"string\",\"description\":\"Skill name, such as Melee Weapons or Mage Spells.\"}," ++
 			"\"levels\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":40,\"description\":\"Default 1.\"}}," ++
 			"\"required\":[\"member\",\"skill\"]}",
+	},
+	.{
+		.name = "buy",
+		.kind = .{ .agent = "buy" },
+		.description = "Buys an entry from the open shop (screen 27) by its number in the state's shop entries, as a " ++
+			"click on its Buy button does: the game takes the price from the coins and puts an item in the shopper's " ++
+			"pack, or teaches a spell or skill. A shop opens from a merchant's conversation; escape closes it. Returns " ++
+			"whether it was bought, the price, the coins left and the shop's message, such as why it wasn't. " ++ action_result,
+		.schema = "{\"type\":\"object\",\"properties\":{\"entry\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":23}}," ++
+			"\"required\":[\"entry\"]}",
 	},
 	.{
 		.name = "quests",

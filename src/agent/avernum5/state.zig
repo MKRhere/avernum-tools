@@ -4,6 +4,7 @@
 const std = @import("std");
 const json = @import("common").json;
 const game = @import("game.zig");
+const shop = @import("shop.zig");
 const skills = @import("skills.zig");
 
 /// How far from the party the state lists creatures, in tiles in any direction;
@@ -26,6 +27,8 @@ fn writeMode(out: *json.Writer) void {
 	}
 	if (game.screen.* == game.screen_dialog)
 		writeDialog(out);
+	if (game.screen.* == shop.screen_shop)
+		shop.write(out);
 }
 
 /// A script's message and its options, which the number keys choose from 1.

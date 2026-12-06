@@ -376,8 +376,8 @@ pub fn object(index: usize) Object {
 }
 
 /// Item types: the name in the first 40 bytes, and the weight of one at 0x2E.
-const item_types = 0x16D2A68;
-const item_type_size = 0x5C;
+pub const item_types = 0x16D2A68;
+pub const item_type_size = 0x5C;
 
 /// The items on the ground in the loaded area.
 pub const ground_item_count = 2000;
@@ -555,7 +555,7 @@ const dialog_text = 0x4B3028;
 const dialog_options = 0x4B12F0;
 pub const dialog_lines = 8;
 
-fn cString(address: usize, size: usize) []const u8 {
+pub fn cString(address: usize, size: usize) []const u8 {
 	const bytes: [*]const u8 = @ptrFromInt(address);
 	return bytes[0 .. std.mem.findScalar(u8, bytes[0..size], 0) orelse size];
 }

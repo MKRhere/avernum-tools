@@ -47,7 +47,7 @@ fn abilityAddress(spell: usize) usize {
 	return abilities + @as(usize, @intCast(ability(spell))) * ability_size;
 }
 
-fn name(spell: usize) []const u8 {
+pub fn name(spell: usize) []const u8 {
 	const text: *const [0x14]u8 = @ptrFromInt(abilityAddress(spell));
 	return text[0 .. std.mem.findScalar(u8, text, 0) orelse text.len];
 }
