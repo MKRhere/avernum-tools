@@ -189,6 +189,27 @@ int is_enemy(int index);
 int view_reach(void);
 /* The value slot where move and goto keep ignore_enemies. */
 #define IGNORE_ENEMIES 15
+/* The value slot where move and goto keep leave_adjacent_enemy. */
+#define LEAVE_ADJACENT_ENEMY 13
+/*
+ * The party members who move on a step, in walking order, with their tiles:
+ * the acting member in combat, every living member in town mode, and none
+ * outdoors.
+ */
+struct party_line {
+	int count;
+	int pc[PARTY_SIZE];
+	int x[PARTY_SIZE], y[PARTY_SIZE];
+};
+void party_line(struct party_line *line);
+/*
+ * Moves the line one step by dx and dy as the game's move code does: the
+ * first member steps, and in town each member behind it steps onto the tile
+ * of the member ahead, unless the first steps onto a member's tile and the two
+ * switch places. Returns whether the step gives a creature a free attack, with
+ * the refusal in text.
+ */
+int line_step(struct party_line *line, int dx, int dy, char *text, int size);
 /* Whether a walk in town mode stops for enemies near, unless the request set ignore_enemies. */
 int stops_for_enemies(const struct action *action);
 /* The enemies member of a combat, move or goto result, left out when no enemy is in sight. */

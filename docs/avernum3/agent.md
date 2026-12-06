@@ -140,6 +140,20 @@ In town mode the party walks in a line: each living party member steps onto the 
 A step onto another party member's tile switches the two ("You switch places."), and nobody else moves.
 `0x44F940(x | y << 8)` tells whether the party can see a tile.
 
+Every ordinary step that the move code makes gives free attacks (`0x47F970`), in town mode and in combat, to party members and creatures alike, and to each party member who follows the leader.
+Before the mover leaves its tile, each creature that meets all of these attacks it with the melee attack routine `0x40A770(attacker, target)`:
+
+- it is alive (`0x454C80`);
+- it is on the other side (`0x40DCB0(mover, creature)`): attitudes below 4 are friendly and 10 or more hostile, two hostile creatures with different attitudes are on opposite sides, and a charmed creature, or a confused one when the game's turn counter at `0xC5CA94` is even, counts as on the other side from its own;
+- it is on the same level as the tile left (`0x452C00` gives 1);
+- it is not next to the tile entered (`0x44F650`);
+- it can see the tile left (`0x44FCC0(creature, tile, 0, 0)`);
+- the attack routine itself refuses an attacker that is asleep or paralyzed, one that isn't adjacent to the target with no wall or corner between (`0x453CA0`), and one in a forcecage, and it refuses to attack a target in a forcecage.
+
+A target with sanctuary turns the attack away three times in four ("Attack failed: Target has sanctuary."), and an attacker with sanctuary loses it.
+When the attacker is a party member, `0xC8B2F5` is 1 for the length of the attack.
+A drop, which the game offers as a jump, a step to a tile that isn't adjacent, and a switch of places give no free attacks.
+
 Terrain records are 80 bytes at `0xC751AE`; ids 240 to 255 in town come from `0xC8A7FA`.
 +48 to +51 block the north, west, south and east sides, +52 to +55 block sight on them, +58 means the terrain covers the floor, and +74 is the special property: 11 container, 12 sign, 13 closed door, 15 and 16 locked doors, 17 switch or open door, 19 to 30 slopes and stairs, 32 table, counter, bed or altar, 34 bridge.
 A door in a wall ("Wall w. Door", one terrain per side) blocks only the side it sits on, and the movement mask includes that side; an open one blocks nothing and marks its side with 2 in the sight bytes.

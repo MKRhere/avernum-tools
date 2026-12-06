@@ -402,6 +402,9 @@ enum terrain_special {
 #define EFFECT_FEATHERFALL 24
 #define EFFECT_SAFE_TRAVEL 26
 #define EFFECT_HOVERING_FEET 27
+/* A creature that is asleep or paralyzed doesn't attack (0x40A812). */
+#define EFFECT_ASLEEP 10
+#define EFFECT_PARALYZED 11
 #define CREATURE_ATTITUDE 0x2C4
 /*
  * i16: the creature's kind, copied from its type. Kind 24 is invisible, such
@@ -575,6 +578,14 @@ static inline const uint8_t *item_type(int type)
 #define tile_distance GAME_FUNCTION(0x44F550, int16_t, uint32_t, uint32_t)
 /* Line of sight; with walk set, every step must also be passable and level, as for a missile. */
 #define clear_path GAME_FUNCTION(0x44FCC0, uint8_t, uint32_t, uint32_t, int, int)
+/*
+ * Whether two creatures are on opposite sides by their attitudes, counting a
+ * charmed creature, and a confused one on even turns, on the other side
+ * (0x40DCB0). Reads only.
+ */
+#define creatures_hostile GAME_FUNCTION(0x40DCB0, uint8_t, int, int)
+/* Whether a creature can hit one on another tile in melee: adjacent, with no wall or corner between (0x453CA0). Reads only. */
+#define melee_reach GAME_FUNCTION(0x453CA0, uint8_t, uint32_t, uint32_t)
 
 /*
  * Firing (0x494780, 0x40A770): the missile weapon is in slot 2. A bow can't

@@ -56,6 +56,10 @@ const accept_damaging_terrain_property = "\"accept_damaging_terrain\":{\"type\":
 	harmful_step ++ " anyway. Only with a strong reason, such as there being no other way on. Refused when the walk " ++
 	"has no such step.\"}";
 
+const leave_adjacent_enemy_property = "\"leave_adjacent_enemy\":{\"type\":\"boolean\",\"description\":\"In combat, " ++
+	"take a step that gives an enemy next to the acting party member a free attack anyway. Refused when no step of " ++
+	"the move does.\"}";
+
 const count_property = "\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100," ++
 	"\"description\":\"How many of a stack to move; the rest stay in the slot. Default: the whole slot.\"}";
 
@@ -128,13 +132,17 @@ const tools = [_]Tool{
 			"it doesn't take a step while " ++ enemy_stop ++ " (stopped: enemies near), unless ignore_enemies is true. " ++
 			"Unless accept_damaging_terrain is true, it doesn't step " ++ harmful_step ++ ": such a first step is refused with " ++
 			"the reason, and a walk under way stops before one (stopped: damaging terrain ahead). " ++ harmful_step_safe ++ " " ++
-			"Returns the number of steps taken, why it stopped, the enemies (" ++ enemies_meaning ++ ", or outdoors the " ++
+			"In combat, unless leave_adjacent_enemy is true, it doesn't take a step that gives an enemy a free attack: the " ++
+			"game lets each hostile creature next to the acting party member attack when a step leaves it, if the creature " ++
+			"is on the same level with no wall between and isn't asleep, paralyzed or in a forcecage. Such a first step is " ++
+			"refused with the reason, and a walk under way stops before one (stopped: free attack ahead). Returns the " ++
+			"number of steps taken, why it stopped, the enemies (" ++ enemies_meaning ++ ", or outdoors the " ++
 			"wandering groups the view shows; left out when there are none), in town explored as the map tool gives it, the new position and the new message log " ++
 			"lines.",
 		.schema = "{\"type\":\"object\",\"properties\":{" ++
 			"\"direction\":{\"type\":\"string\",\"enum\":[\"n\",\"ne\",\"e\",\"se\",\"s\",\"sw\",\"w\",\"nw\"]}," ++
 			"\"steps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":64,\"description\":\"Default 1.\"}," ++ ignore_enemies_property ++ "," ++
-			accept_damaging_terrain_property ++ "}," ++
+			accept_damaging_terrain_property ++ "," ++ leave_adjacent_enemy_property ++ "}," ++
 			"\"required\":[\"direction\"]}",
 	},
 	.{

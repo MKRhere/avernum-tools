@@ -340,6 +340,19 @@ static enum step_result move_step(struct action *action)
 			stopped = "damaging terrain ahead";
 		}
 	}
+	if (!stopped && action->stage < action->limit && !action->values[LEAVE_ADJACENT_ENEMY]) {
+		char reason[256];
+
+		if (leaves_adjacent_enemy(x, y, directions[action->values[0]].dx, directions[action->values[0]].dy, reason,
+			sizeof(reason))) {
+			/* As for damaging terrain: the first step is refused with the reason, and a walk under way stops. */
+			if (action->stage == 0) {
+				fail(action, reason);
+				return STEP_DONE;
+			}
+			stopped = "free attack ahead";
+		}
+	}
 	if (!stopped && action->stage < action->limit) {
 		action->values[1] = x;
 		action->values[2] = y;
@@ -385,6 +398,22 @@ static int harm_on_line(int direction, int steps)
 	return 0;
 }
 
+/* Whether any of a walk's steps in a straight line gives an enemy a free attack on the acting party member in combat. */
+static int leaves_enemy_on_line(int direction, int steps)
+{
+	char text[256];
+	int x, y, step;
+
+	party_position(&x, &y);
+	for (step = 0; step < steps; step++) {
+		if (leaves_adjacent_enemy(x, y, directions[direction].dx, directions[direction].dy, text, sizeof(text)))
+			return 1;
+		x += directions[direction].dx;
+		y += directions[direction].dy;
+	}
+	return 0;
+}
+
 static int move_begin(struct action *action)
 {
 	char name[8];
@@ -420,6 +449,12 @@ static int move_begin(struct action *action)
 	if (action->values[ACCEPT_DAMAGING_TERRAIN] && !harm_on_line((int)i, action->limit)) {
 		fail(action, "accept_damaging_terrain is only for a walk that steps onto ground that hurts, into a spell "
 			"field or off a ledge, and this one doesn't, so leave it out");
+		return 0;
+	}
+	action->values[LEAVE_ADJACENT_ENEMY] = json_bool(action->request, request_member(action, "leave_adjacent_enemy"), 0);
+	if (action->values[LEAVE_ADJACENT_ENEMY] && !leaves_enemy_on_line((int)i, action->limit)) {
+		fail(action, "leave_adjacent_enemy is only for a move in combat with a step that gives an enemy a free attack, and "
+			"this one has none, so leave it out");
 		return 0;
 	}
 	action->step = move_step;

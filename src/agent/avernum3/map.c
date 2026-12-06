@@ -1318,6 +1318,124 @@ int attack_instead_of_defending(char *text, int size)
 }
 
 /*
+ * The creature that gets a free attack on a party member stepping from one
+ * tile to the next, or -1: the move code's free attacks (0x47F970), with the
+ * attack routine's own refusals (0x40A7DB). Every living creature on the other
+ * side, on the same level, in sight and in melee reach of the tile left, and
+ * not next to the tile entered, attacks unless it is asleep, paralyzed or in a
+ * forcecage.
+ */
+static int free_attacker(int pc, uint32_t from, uint32_t to)
+{
+	int i;
+
+	for (i = 0; i < CREATURE_COUNT; i++) {
+		const uint8_t *record = creature(i);
+		uint32_t at = loc(record[CREATURE_POSITION], record[CREATURE_POSITION + 1]);
+
+		if (i == pc || read16(record, CREATURE_STATUS) != 1 || !creatures_hostile(pc, i) || height_step(at, from) != 1 ||
+			tiles_adjacent(at, to) || clear_path(at, from, 0, 0) != 1 || !melee_reach(at, from) ||
+			read16(record, CREATURE_STATUS_EFFECTS + 2 * EFFECT_ASLEEP) > 0 ||
+			read16(record, CREATURE_STATUS_EFFECTS + 2 * EFFECT_PARALYZED) > 0 || read16(record, CREATURE_FORCECAGE) > 0)
+			continue;
+		return i;
+	}
+	return -1;
+}
+
+void party_line(struct party_line *line)
+{
+	int pc;
+
+	line->count = 0;
+	if (GAME_I16(MODE) == MODE_COMBAT) {
+		pc = acting_pc();
+		if (pc < 0)
+			return;
+		line->pc[0] = pc;
+		line->x[0] = creature(pc)[CREATURE_POSITION];
+		line->y[0] = creature(pc)[CREATURE_POSITION + 1];
+		line->count = 1;
+		return;
+	}
+	if (GAME_I16(MODE) != MODE_TOWN)
+		return;
+	for (pc = 0; pc < PARTY_SIZE; pc++) {
+		const uint8_t *record = creature(pc);
+
+		if (read16(record, CREATURE_STATUS) != 1)
+			continue;
+		line->pc[line->count] = pc;
+		line->x[line->count] = record[CREATURE_POSITION];
+		line->y[line->count] = record[CREATURE_POSITION + 1];
+		line->count++;
+	}
+}
+
+/* A party member's place in a line, or -1 for one who isn't in it. */
+static int line_place(const struct party_line *line, int pc)
+{
+	int place;
+
+	for (place = 0; place < line->count; place++)
+		if (line->pc[place] == pc)
+			return place;
+	return -1;
+}
+
+int line_step(struct party_line *line, int dx, int dy, char *text, int size)
+{
+	int x, y, k, pc, from_x[PARTY_SIZE], from_y[PARTY_SIZE];
+
+	if (line->count == 0)
+		return 0;
+	x = line->x[0] + dx;
+	y = line->y[0] + dy;
+	if (x < 0 || y < 0 || x >= TOWN_SIZE || y >= TOWN_SIZE)
+		return 0;
+	/* A step onto another member's tile switches the two (0x47F6D3), and a switch gives no free attacks. */
+	for (pc = 0; pc < PARTY_SIZE; pc++) {
+		const uint8_t *record = creature(pc);
+		int place = line_place(line, pc);
+		int at_x = place >= 0 ? line->x[place] : record[CREATURE_POSITION];
+		int at_y = place >= 0 ? line->y[place] : record[CREATURE_POSITION + 1];
+
+		if (pc == line->pc[0] || read16(record, CREATURE_STATUS) != 1 || at_x != x || at_y != y)
+			continue;
+		if (place >= 0) {
+			line->x[place] = line->x[0];
+			line->y[place] = line->y[0];
+		}
+		line->x[0] = x;
+		line->y[0] = y;
+		return 0;
+	}
+	for (k = 0; k < line->count; k++) {
+		from_x[k] = line->x[k];
+		from_y[k] = line->y[k];
+	}
+	/* In town each member behind the first steps onto the tile of the member ahead (0x498A6D). */
+	for (k = 0; k < line->count; k++) {
+		int to_x = k == 0 ? x : from_x[k - 1], to_y = k == 0 ? y : from_y[k - 1], attacker;
+		uint32_t from = loc(from_x[k], from_y[k]), to = loc(to_x, to_y);
+
+		line->x[k] = to_x;
+		line->y[k] = to_y;
+		/* A member that doesn't move, or jumps to a tile that isn't adjacent, gets no free attacks (0x47F54A). */
+		if (from == to || !tiles_adjacent(from, to))
+			continue;
+		attacker = free_attacker(line->pc[k], from, to);
+		if (attacker < 0)
+			continue;
+		snprintf(text, size, "%.20s (id %d) gets a free attack on %.20s, who leaves the tile next to it on this step. "
+			"Attack it, or pass leave_adjacent_enemy: true to step away anyway.",
+			(const char *)creature(attacker) + CREATURE_NAME, attacker, (const char *)creature(line->pc[k]) + CREATURE_NAME);
+		return 1;
+	}
+	return 0;
+}
+
+/*
  * Only town mode stops a walk, for an enemy that threatens the party, since
  * there it can attack while the party moves. Outdoors combat starts only when
  * a group meets the party, so
