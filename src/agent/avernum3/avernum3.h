@@ -201,6 +201,12 @@ void write_outdoor_groups(struct json_writer *out);
 int enemies_near(void);
 /* A hostile creature the party can see, or that can go for the party by the monsters' rule. */
 int is_enemy(int index);
+/*
+ * Marks a creature in a list that the party can't see: invisible for one the
+ * game never draws, in_dark for one a party member's line of sight reaches but
+ * that has no light, and out_of_sight for any other.
+ */
+void write_sight(struct json_writer *out, int index);
 /* How far the game's view reaches from the party, by its view size setting. */
 int view_reach(void);
 /* The value slot where move and goto keep ignore_enemies. */

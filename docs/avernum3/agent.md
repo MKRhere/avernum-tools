@@ -138,7 +138,7 @@ The game's own check is `0x453850(loc, side)`, "is entering loc through side blo
 The move code (`0x47F440`) asks first, then says "You fall." and deals damage by the height of the drop, or "You float to the ground." when a party member has featherfall; in combat it refuses with "You can't jump down in combat."
 In town mode the party walks in a line: each living party member steps onto the tile of the living member before it.
 A step onto another party member's tile switches the two ("You switch places."), and nobody else moves.
-`0x44F940(x | y << 8)` tells whether the party can see a tile.
+`0x44F940(x | y << 8)` tells whether the party can see a tile, and `0x44F9A0` whether it can see the creatures on it; "Sight and light" in section 6 describes both.
 
 Every ordinary step that the move code makes gives free attacks (`0x47F970`), in town mode and in combat, to party members and creatures alike, and to each party member who follows the leader.
 Before the mover leaves its tile, each creature that meets all of these attacks it with the melee attack routine `0x40A770(attacker, target)`:
@@ -189,6 +189,19 @@ The i16 after each array, `0xC64BA6` for boats and `0xC64CD4` for horses, is the
 The town proper is the rectangle at `0xC897F8`: i16 top, left, bottom, right.
 `0x44F830(loc)` says a tile is out of town when it lies on that rectangle's edge or outside it; when a town loads, creatures and items out of town are removed.
 After a step in town mode, the click handler (`0x4921EC`) leaves the town through `0x49AC90` when the party stands out of town and not on the map's outer edge; it doesn't ask first.
+
+### Sight and light
+
+The sight values (`0xC46B68`, 96 bytes to a column even in town) are filled as needed by `0x44FA70` and cleared after each move by `0x44F8B0`.
+On the town map a tile's value is 3 when a living party member's line of sight, `0x44FCF0(from, to, 1, 0, &side, &inside)`, reaches into it, 2 when the line reaches only the side of the tile, and 1 otherwise.
+`0x44F940` tests for a value of 2 or more, and `0x44F9A0` for 3, or true outdoors; the agent counts a creature as seen by `0x44F9A0`, as the view and the fire command do.
+The line reaches 10 tiles (`0x44F610`), sees everything in an outdoor combat, and with its third argument set needs light on the tile: `0x453F80(loc, 0)`, the light from the neighbours the tile is open to, or `0x453F80(loc, 1)`, its own, above 0.
+A dark tile therefore gets the same value as a tile behind a wall, so to tell an enemy in the dark from one out of sight the agent draws the line again without light, `0x44FCC0(from, to, 0, 0)`.
+
+On the town map a tile's light (`0x453F80`) is its value in the light layer (`0xC059E0`), plus 2 to 10 from the sky by the time of day (`0x454460`) unless the town is underground (`0x4242B0`, the per-town flag at `0x4B8A70`), plus the most that a living party member gives: `0x453EF0()` minus its `tile_distance` from the tile.
+When the town's lighting, the i16 at `0xC897E6`, is 0, every tile has a light of at least 4.
+`0x453EF0` is 200 outdoors, and elsewhere 2, plus 1 for each of 1, 10, 20, 50, 75, 110 and 140 that the party's light, the i16 at `0xC6055E`, is above.
+The Light spell raises the party's light (`0x4121F1`); each turn `0x40E2C0` lowers it by 1, by 9 more at lighting 2 while the i16 at `0xC6C354` is 1, and sets it to 0 at lighting 3.
 
 ## 7. Dialogs, conversations and targeting
 

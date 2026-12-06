@@ -134,7 +134,7 @@ Every action waits until the game is ready for input again and returns the mode,
 
 | Tool | What it does |
 |---|---|
-| `state` | Mode, screen, area, date, gold, reputation, the number of current quests, the party (HP, SP, conditions, equipment, pack; with `skills`, also skills with their bonuses and as trained, spells and abilities), visible creatures with their attitude, items on the ground, and whatever the game is asking: a dialog, conversation, shop, targets, or the spell, ability or potion list with the keys that choose from it. |
+| `state` | Mode, screen, area, date, the party's light, gold, reputation, the number of current quests, the party (HP, SP, conditions, equipment, pack; with `skills`, also skills with their bonuses and as trained, spells and abilities), visible creatures with their attitude, items on the ground, and whatever the game is asking: a dialog, conversation, shop, targets, or the spell, ability or potion list with the keys that choose from it. |
 | `map` | The map around the party as text, and the doors, signs, containers and other features in view. |
 | `quests` | The party's current quests, as the character info screen lists them. |
 | `spells` | Every mage and priest spell for one party member, as the character info screen shows them: the level known, the skill needed, when it can be cast, and the description. |
@@ -164,7 +164,17 @@ Outdoors combat starts only when a wandering group meets the party, so the walk 
 Their results, and every result in combat, list the enemies under `enemies`.
 In town and combat an enemy is a hostile creature the party can see, or one that can go for the party by the monsters' own rule: within 7 tiles of a party member on a clear line, lit or not, invisible ones included.
 Outdoors it is a wandering group the view shows, within its reach of the party and on a tile the game would draw creatures on.
-A creature's entry has its `distance` from the party, or from the acting party member in combat, and `walk_distance`, the steps to a tile next to it around walls and other creatures; `in_forcecage` marks one that can't be attacked or fired at, `in_dark` one in the dark, which the game doesn't draw or offer as a target, and `invisible` one the game never draws or offers as a target, such as a Black shade, though it attacks.
+A creature's entry has its `distance` from the party, or from the acting party member in combat, and `walk_distance`, the steps to a tile next to it around walls and other creatures; `in_forcecage` marks one that can't be attacked or fired at, and `invisible` one the game never draws or offers as a target, such as a Black shade, though it attacks.
+The game doesn't draw or offer as a target an enemy marked `in_dark` or `out_of_sight`.
+A party member's line of sight reaches one `in_dark`, but its tile has no light, so light would show it.
+A wall, or more than 10 tiles, hides one `out_of_sight` from every party member, and light doesn't change that.
+
+The state's `light` has `turns`, the party's light, which the Light spell raises and each turn lowers by 1.
+In town and in combat in town it also has `radius`, `lighting` and `underground`.
+The party's light reaches the tiles closer than `radius` to a party member: 2 without Light, and up to 9 as `turns` rise.
+`lighting` is `lit` when every tile in the town has light; otherwise it is `dark`, `drains_light`, where the party's light also runs out faster, or `no_light`, where it goes out each turn.
+`underground` marks a town the sky doesn't light; there a tile of a town that isn't `lit` has only the light of lamps and of the party.
+Elsewhere the sky lights every tile, day and night, and nothing is in the dark.
 
 `move` and `goto` don't step onto ground that hurts, such as lava, an icy or zap floor or swamp, into a spell field that hurts, or, outside combat, off a ledge into a fall, unless `accept_damaging_terrain` is true.
 A first step like that is refused with the reason, and a walk under way stops before one.

@@ -56,8 +56,9 @@ const combat_turns = " The last action in a party member's turn succeeds even wi
 	"In combat, enemies in the result lists " ++ enemies_meaning ++ " with its distance from the acting party member " ++
 	"and walk_distance, the steps to a tile next to it (left out when there is no way there). in_forcecage " ++
 	"marks one that can't be attacked or fired at, and can't attack either; in_dark one the game doesn't draw or " ++
-	"offer as a target until there is light; invisible one the game never draws or offers as a target, though " ++
-	"it attacks.";
+	"offer as a target until there is light on its tile, though a party member's line of sight reaches it; " ++
+	"out_of_sight one that a wall, or more than 10 tiles, hides from every party member, which light doesn't " ++
+	"change; invisible one the game never draws or offers as a target, though it attacks.";
 
 const ignore_enemies_property = "\"ignore_enemies\":{\"type\":\"boolean\",\"description\":\"Walk on in town while " ++
 	"enemies threaten the party. Default false: in town mode, the walk stops before any step while " ++ enemy_stop ++ ".\"}";
@@ -98,9 +99,17 @@ const tools = [_]Tool{
 			"over the limit, and each item's weight), the creatures the game's view shows with their attitude, " ++
 			"items on the ground in view, the open dialog, conversation, shop or targets, and the latest log lines. " ++
 			"The view reaches 8 tiles from the party, or 9 in town and 10 outdoors with the game's larger view. " ++
-			"Every enemy that can go for the party is listed too, even beyond the view; one standing in the dark, " ++
-			"which the game doesn't draw, has in_dark, and an invisible one, which the game never draws or offers as " ++
-			"a target though it attacks, has invisible. " ++ frontiers_meaning ++ " The map tool draws the map. " ++
+			"Every enemy that can go for the party is listed too, even beyond the view. The game doesn't draw or " ++
+			"offer as a target an enemy with in_dark, which a party member's line of sight reaches but which has no " ++
+			"light on its tile, or one with out_of_sight, which a wall, or more than 10 tiles, hides from every party " ++
+			"member; light shows only the first. An invisible one, which the game never draws or offers as a target " ++
+			"though it attacks, has invisible. light has turns, the party's light, which the Light spell raises and " ++
+			"each turn lowers by 1; in town and in combat in town also radius, the party's light reaching the tiles " ++
+			"closer than that to a party member (2 without Light, and up to 9 as turns rise), and lighting: lit, " ++
+			"where every tile has light, or dark, drains_light (the party's light runs out faster) or no_light (it " ++
+			"goes out each turn), where an underground tile has only the light of lamps and of the party. underground " ++
+			"marks a town the sky doesn't light; elsewhere the sky lights every tile, day and night, and nothing is " ++
+			"in the dark. " ++ frontiers_meaning ++ " The map tool draws the map. " ++
 			"Positions are [x, y]: x grows to the east and y to the south, so north is y - 1; outdoors they are world " ++
 			"coordinates.",
 		.schema = "{\"type\":\"object\",\"properties\":{" ++

@@ -13,7 +13,6 @@
 #define party_gone GAME_FUNCTION(0x436DC0, uint8_t, void)
 #define next_combatant GAME_FUNCTION(0x40C330, void, int)
 #define redraw_combat GAME_FUNCTION(0x42E1D0, void, int)
-#define light_level GAME_FUNCTION(0x453EF0, int16_t, void)
 #define pass_turn GAME_FUNCTION(0x496670, void, void)
 #define screen_started GAME_FUNCTION(0x4A6CE0, uint8_t, void)
 #define update_light GAME_FUNCTION(0x44F8B0, void, void)

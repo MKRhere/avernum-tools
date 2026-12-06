@@ -401,14 +401,8 @@ static void write_creature(struct json_writer *out, int index)
 	json_write_string(out, attitude_name(index));
 	json_key(out, "position");
 	write_position(out, record[CREATURE_POSITION], record[CREATURE_POSITION + 1]);
-	/* An enemy that can go for the party but that the game doesn't draw. */
-	if (field16(record, CREATURE_KIND) == KIND_INVISIBLE) {
-		json_key(out, "invisible");
-		json_write_bool(out, 1);
-	} else if (!creature_visible(index)) {
-		json_key(out, "in_dark");
-		json_write_bool(out, 1);
-	}
+	/* Only an enemy that can go for the party is listed while the party can't see it. */
+	write_sight(out, index);
 	json_key(out, "hp");
 	json_write_int(out, field16(record, CREATURE_HP));
 	json_key(out, "hp_max");
@@ -747,6 +741,46 @@ void write_summary(struct json_writer *out)
 	json_array_end(out);
 }
 
+static const char *lighting_name(int lighting)
+{
+	switch (lighting) {
+	case LIGHTING_LIT:
+		return "lit";
+	case LIGHTING_DARK:
+		return "dark";
+	case LIGHTING_DRAINS:
+		return "drains_light";
+	case LIGHTING_NONE:
+		return "no_light";
+	}
+	return 0;
+}
+
+/* Outdoors no tile is dark, so only the turns of light left are written there, for the next cave. */
+static void write_light(struct json_writer *out, int mode)
+{
+	json_key(out, "light");
+	json_object_begin(out);
+	json_key(out, "turns");
+	json_write_int(out, GAME_I16(PARTY_LIGHT));
+	if (mode == MODE_TOWN || (mode == MODE_COMBAT && GAME_I16(COMBAT_IN_TOWN))) {
+		int lighting = GAME_I16(TOWN_LIGHTING);
+
+		json_key(out, "radius");
+		json_write_int(out, light_level());
+		json_key(out, "lighting");
+		if (lighting_name(lighting))
+			json_write_string(out, lighting_name(lighting));
+		else
+			json_write_int(out, lighting);
+		if (underground()) {
+			json_key(out, "underground");
+			json_write_bool(out, 1);
+		}
+	}
+	json_object_end(out);
+}
+
 void write_state(struct json_writer *out, const struct json *request)
 {
 	int skills = json_bool(request, json_get(request, 0, "skills"), 0);
@@ -791,6 +825,8 @@ void write_state(struct json_writer *out, const struct json *request)
 	write_position(out, x, y);
 	if (mode == MODE_OUTDOORS || mode == MODE_TOWN)
 		write_transport(out);
+	if (playing)
+		write_light(out, mode);
 	json_key(out, "gold");
 	json_write_int(out, GAME_I16(GOLD));
 	json_key(out, "reputation");

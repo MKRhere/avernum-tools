@@ -164,6 +164,19 @@
 #define TOWN_TERRAIN 0xC029E0u
 #define TOWN_FLOOR 0xC039E0u
 #define TOWN_LIGHT 0xC059E0u
+/* i16: the party's light. The Light spell raises it, and each turn lowers it by 1 (0x40E2C0). */
+#define PARTY_LIGHT 0xC6055Eu
+/*
+ * i16: the current town's lighting. At LIGHTING_LIT every tile has light; in
+ * the others a tile underground has only the light of lamps and of the party
+ * (0x453F80). LIGHTING_DRAINS also lowers PARTY_LIGHT faster, and
+ * LIGHTING_NONE sets it to 0 each turn (0x40E2C0).
+ */
+#define TOWN_LIGHTING 0xC897E6u
+#define LIGHTING_LIT 0
+#define LIGHTING_DARK 1
+#define LIGHTING_DRAINS 2
+#define LIGHTING_NONE 3
 
 /* i16: the current town's index into TOWN_SIZES, i16 {64, 48, 32, 48, 28}, as 0x4552A0 reads them. */
 #define TOWN_SIZE_INDEX 0xC6C3DEu
@@ -306,8 +319,14 @@ enum terrain_special {
 /* i16: 1 for a combat in town, 0 for an outdoor combat, which loads its arena into the town layers. */
 #define COMBAT_IN_TOWN 0xC6C354u
 
-/* uint8_t can_see(loc): whether the party can see the tile; fills the game's visibility cache. */
-#define can_see_tile GAME_FUNCTION(0x44F940, uint8_t, uint32_t)
+/*
+ * uint8_t shows_creatures(loc): whether the party can see creatures on the
+ * tile (0x44F9A0): outdoors always, elsewhere when the tile's sight value is
+ * 3, the value at which the view draws creatures and the fire command offers
+ * them. At 2 the view draws the tile but not the creatures on it. Fills the
+ * game's sight values as needed.
+ */
+#define shows_creatures GAME_FUNCTION(0x44F9A0, uint8_t, uint32_t)
 /*
  * int16_t height_step(from, to), locations as x | y << 8 (window positions
  * outdoors): 1 for a step on the same level or along a slope, 0 for a step up
@@ -578,6 +597,19 @@ static inline const uint8_t *item_type(int type)
 #define tile_distance GAME_FUNCTION(0x44F550, int16_t, uint32_t, uint32_t)
 /* Line of sight; with walk set, every step must also be passable and level, as for a missile. */
 #define clear_path GAME_FUNCTION(0x44FCC0, uint8_t, uint32_t, uint32_t, int, int)
+/*
+ * The radius of the party's light: 200 outdoors, and elsewhere 2, plus 1 for
+ * each of 1, 10, 20, 50, 75, 110 and 140 that PARTY_LIGHT is above
+ * (0x453EF0). A party member's light reaches the tiles at a tile_distance
+ * below the radius.
+ */
+#define light_level GAME_FUNCTION(0x453EF0, int16_t, void)
+/*
+ * Whether no sky light reaches the map, as in a cave; in town this is a flag
+ * of each town (0x4242B0). Elsewhere the sky adds 2 to 10 to the light of
+ * every tile, by the time of day, so no tile is dark (0x453F80).
+ */
+#define underground GAME_FUNCTION(0x4242B0, uint8_t, void)
 /*
  * Whether two creatures are on opposite sides by their attitudes, counting a
  * charmed creature, and a confused one on even turns, on the other side

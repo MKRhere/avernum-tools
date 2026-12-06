@@ -270,7 +270,7 @@ int creature_visible(int index)
 	const uint8_t *record = creature(index);
 
 	return read16(record, CREATURE_STATUS) == 1 && read16(record, CREATURE_KIND) != KIND_INVISIBLE &&
-		can_see_tile((uint32_t)record[CREATURE_POSITION] | (uint32_t)record[CREATURE_POSITION + 1] << 8);
+		shows_creatures((uint32_t)record[CREATURE_POSITION] | (uint32_t)record[CREATURE_POSITION + 1] << 8);
 }
 
 const char *attitude_name(int index)
@@ -1160,8 +1160,8 @@ void write_outdoor_groups(struct json_writer *out)
  * reach of the party, on a tile whose sight value lets it draw creatures
  * (0x4307B0). In town and combat they are hostile creatures the party can see,
  * the ones the map shows as E, and hostile creatures that can go for the party
- * by the monsters' own rule, which needs no light: those can stand in the dark,
- * where the game doesn't draw them.
+ * by the monsters' own rule, which needs no light: those can stand in the dark
+ * or out of the party's sight, where the game doesn't draw them.
  */
 
 /* The game's sight value of a tile, filled on demand: above 1 the view draws the tile, above 2 the creatures on it. */
@@ -1232,6 +1232,39 @@ int is_enemy(int index)
 		read16(record, CREATURE_ATTITUDE) < ATTITUDE_HOSTILE)
 		return 0;
 	return creature_visible(index) || reaches_party(index);
+}
+
+/*
+ * Whether a party member's line of sight reaches into the creature's tile when
+ * light is left out. The game's own test also needs light on the tile
+ * (0x44FA70), so a creature the party can't see but that passes this one
+ * stands in the dark, and light on its tile would show it.
+ */
+static int in_dark(int index)
+{
+	const uint8_t *record = creature(index);
+	uint32_t to = loc(record[CREATURE_POSITION], record[CREATURE_POSITION + 1]);
+	int pc;
+
+	for (pc = 0; pc < PARTY_SIZE; pc++) {
+		const uint8_t *member = creature(pc);
+
+		if (read16(member, CREATURE_STATUS) == 1 &&
+			clear_path(loc(member[CREATURE_POSITION], member[CREATURE_POSITION + 1]), to, 0, 0) == 1)
+			return 1;
+	}
+	return 0;
+}
+
+void write_sight(struct json_writer *out, int index)
+{
+	if (read16(creature(index), CREATURE_KIND) == KIND_INVISIBLE) {
+		json_key(out, "invisible");
+		json_write_bool(out, 1);
+	} else if (!creature_visible(index)) {
+		json_key(out, in_dark(index) ? "in_dark" : "out_of_sight");
+		json_write_bool(out, 1);
+	}
 }
 
 /*
@@ -1511,14 +1544,7 @@ void write_enemies(struct json_writer *out)
 				json_key(out, "in_forcecage");
 				json_write_bool(out, 1);
 			}
-			/* It can go for the party but the game doesn't draw it or offer it as a target. */
-			if (read16(record, CREATURE_KIND) == KIND_INVISIBLE) {
-				json_key(out, "invisible");
-				json_write_bool(out, 1);
-			} else if (!creature_visible(i)) {
-				json_key(out, "in_dark");
-				json_write_bool(out, 1);
-			}
+			write_sight(out, i);
 			json_object_end(out);
 		}
 	}
