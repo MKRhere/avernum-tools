@@ -129,7 +129,15 @@ The ability's record says how it is aimed: at oneself, which takes effect at onc
 `cast` calls the same routine as `use_item` with no item, as the spell screen does, and the ability that the game's table gives for the spell; in the world it first selects the caster with the number keys, since the game casts with the selected member there.
 It answers the question of a party member with the number keys, and the question of a creature or a space with the routine that a click runs, which `attack` calls too.
 `spells` reads the level at which a member knows each spell as one of the statistics that the game's own routine counts, from 40 on, and the skill each spell needs from the game's tables.
+It tells whether a member can cast a spell by the game's own tests: the spell is known, the skill is high enough and the energy covers the cost.
+The routine that uses abilities also refuses a summoning spell while two summoned creatures are on the level, so `spells` and `cast` test that too.
 The game takes a spell's energy once it has cast it, so `cast` compares the caster's energy to tell whether it did.
+
+What a spell hits follows from its ability's type, and doesn't change with the level at which the caster knows the spell.
+A spell aimed at a party member, or at a creature without a missile, hits that one.
+A missile spell hits the target, and for each missile after the first another foe in sight within 2 spaces of it, up to 8; only Lightning Spray fires more than one.
+A spell aimed at a space hits every foe within about 2 spaces of it, 600 256ths of a space from the foe's centre.
+The group spells and the dazes have no aim and hit every ally or every foe in sight within the ability's range of the caster; Unlock Doors and Dispel Barrier do the same to doors and barriers.
 
 The training window works on a copy of the member's skill points and applies it when OK is pressed, raising each skill through the game's routine, which keeps a skill between 0 and 40, counts the levels bought and brings the member's health up to date.
 Training spends skill points, which members get as they gain levels, and needs no trainer and no coins.
@@ -188,12 +196,12 @@ The save routine takes its arguments in registers, so the backend calls it throu
 
 | Record | Address | Size | Fields |
 |---|---|---|---|
-| Creature | `0xE56AD0`, 700 | `0x152C` | +2 exists, +4 name, +0x28 and +0x2C point in 256ths of a tile, +0x30 and +0x34 tile, +0x38 level, +0x44 box, +0x274 character level, +0x276 and +0x278 health and maximum, +0x27A and +0x27C energy and maximum, +0x27E attitude, +0x29A statistics, +0x362 levels trained, +0x466 statuses (5 charmed, 7 terrified), +0x4A6 skill points, +0x4C0 items, +0x122A frames left of an action, +0x1252 default attack, +0x125C action points in thousandths |
+| Creature | `0xE56AD0`, 700 | `0x152C` | +2 exists, +4 name, +0x28 and +0x2C point in 256ths of a tile, +0x30 and +0x34 tile, +0x38 level, +0x44 box, +0x274 character level, +0x276 and +0x278 health and maximum, +0x27A and +0x27C energy and maximum, +0x27E attitude, +0x29A statistics, +0x362 levels trained, +0x466 statuses (5 charmed, 7 terrified), +0x4A6 skill points, +0x4C0 items, +0x122A frames left of an action, +0x1252 default attack, +0x125C action points in thousandths, +0x1526 summoned |
 | Item | in a creature, or `0xE328B0`, 2000 on the ground | `0x44` | +0 type, +0xC and +0x10 tile, +0x14 level, +0x28 and +0x2C point, +0x40 charges or count, +0x42 flags (1 not the party's, 2 hidden) |
 | Item type | `0x16D2A68` | `0x5C` | +0 name, +0x28 kind, +0x2C charges, +0x2E weight in tenths of a pound, +0x32 ability, +0x34 sell class (above 12 sellable) |
 | Object | `0xD63830`, 1000 | `0x350` | +2 type, +6 blocks, +0x14 and +0x18 tile, +0x1C level, +0xB5 damage to a creature walking onto it |
 | Object type | `0x16DDE48` | `0x64` | +0 class, +2 name, +0x1E script |
-| Ability | `0x16E4248` | `0x58` | +0x14 how it is aimed, +0x22 energy |
+| Ability | `0x16E4248` | `0x58` | +0 name, +0x14 type (how it is aimed and what it hits), +0x18 missiles, +0x22 energy, +0x2E effect (34 summons), +0x3C range in spaces |
 
 The party members are creatures 0 to 3, and 4 to 7 are for others who join the party.
 `0x4A2658` gives the equipment slot for each kind of item, and slot 10 holds the missile weapon.
@@ -234,6 +242,8 @@ The quests' names, descriptions and notes are the game's texts 4800, 5100 and 54
 | `0x559198`, `0x425910` | the save slots' headers, and the routine that reads them |
 | `0x446FD0`, `0x446AF0`, `0x447190` | equip, put in the pack, bring a member up to date after an item comes off |
 | `0x4401C0` | use an item or cast a spell |
+| `0x4495D0` | whether a creature can cast a spell |
+| `0x440DA0`, `0x4414A0`, `0x440EE0` | carry out an ability once it is aimed, by its type: on what it hits, and for a missile spell |
 | `0x437730`, `0x436580` | put an item on the ground, whether an item is a stack |
 | `0x436620`, `0x436690`, `0x451AE0` | an item's value, what a merchant pays for it, sell it |
 | `0x4465D0` | a creature's statistic |

@@ -181,6 +181,12 @@ pub const Creature = struct {
 		return .friendly;
 	}
 
+	/// Whether a spell summoned the creature, by the field that the game counts
+	/// summoned creatures by (0x440284).
+	pub fn summoned(self: Creature) bool {
+		return self.word(0x1526) > 0;
+	}
+
 	/// What the creature has left of its action points in combat, in thousandths.
 	pub fn actionPoints(self: Creature) i16 {
 		return self.word(0x125C);

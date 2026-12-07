@@ -251,12 +251,20 @@ const tools = [_]Tool{
 	.{
 		.name = "spells",
 		.kind = .{ .agent = "spells" },
-		.description = "Lists the 20 mage and 20 priest spells for a party member: each one's name, kind, the level " ++
-			"the member knows it at (0 when not known), the Mage Spells or Priest Spells skill it needs, the energy " ++
-			"it costs, what it is aimed at (creature, space or party_member; left out for a spell with no target), and " ++
-			"castable when the member can cast it now, or for a known spell cannot_cast with why not.",
-		.schema = "{\"type\":\"object\",\"properties\":{\"member\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3}}," ++
-			"\"required\":[\"member\"]}",
+		.description = "Lists a party member's 20 mage or 20 priest spells: each one's name; the level the member " ++
+			"knows it at (0 when not known); can_cast, whether the member can cast it now, with why when not (the " ++
+			"spell isn't known, the skill or the energy is too low, or two summoned creatures are already here); " ++
+			"cost, the energy it takes; the Mage Spells or Priest Spells skill it needs; aim, what it is aimed at " ++
+			"(creature, space or party_member; left out for a spell with no target); and what it hits. targets is " ++
+			"how many creatures a spell aimed at a creature or a party member hits: for a spell that fires " ++
+			"several missiles, such as Lightning Spray, the target and other foes within 2 spaces of it. radius " ++
+			"is for a spell that hits everything of a kind, hits (foes, allies, doors or barriers), within that " ++
+			"many spaces of the space it is aimed at, or of the caster when it has no aim.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"member\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3}," ++
+			"\"kind\":{\"type\":\"string\",\"enum\":[\"mage\",\"priest\"]}," ++
+			"\"include_uncastable\":{\"type\":\"boolean\",\"description\":\"Also list the spells the member can't cast " ++
+			"now, unknown ones included. false lists only the spells the member can cast now.\"}}," ++
+			"\"required\":[\"member\",\"kind\",\"include_uncastable\"]}",
 	},
 	.{
 		.name = "cast",
