@@ -35,6 +35,16 @@ pub fn build(b: *std.Build) void {
 	windowing.root_module.linkSystemLibrary("gdi32", .{});
 	install(b, windowing);
 
+	// It must not import from opengl32.dll, which would be itself.
+	const opengl_windowing = b.addLibrary(.{
+		.name = "opengl32",
+		.linkage = .dynamic,
+		.root_module = module(b, target, optimize, b.path("src/windowing/opengl32.zig")),
+	});
+	opengl_windowing.root_module.addImport("common", common);
+	opengl_windowing.root_module.linkSystemLibrary("user32", .{});
+	install(b, opengl_windowing);
+
 	const agent = b.addLibrary(.{
 		.name = "avernum-agent",
 		.linkage = .dynamic,

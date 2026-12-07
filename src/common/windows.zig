@@ -20,6 +20,7 @@ pub const WindowEnumProc = *const fn (HWND, isize) callconv(.winapi) BOOL;
 pub const WNDPROC = *const fn (HWND, UINT, usize, isize) callconv(.winapi) isize;
 pub const HMONITOR = *opaque {};
 pub const HCURSOR = *opaque {};
+pub const HGLRC = *opaque {};
 
 pub const WS_POPUP: DWORD = 0x80000000;
 pub const WS_VISIBLE: DWORD = 0x10000000;
@@ -38,6 +39,7 @@ pub const WM_KILLFOCUS = 0x0008;
 pub const WM_PAINT = 0x000F;
 pub const WM_ACTIVATEAPP = 0x001C;
 pub const WM_SETCURSOR = 0x0020;
+pub const WM_GETMINMAXINFO = 0x0024;
 pub const WM_KEYDOWN = 0x0100;
 pub const WM_SIZING = 0x0214;
 pub const WA_INACTIVE = 0;
@@ -51,6 +53,14 @@ pub const WMSZ_TOPLEFT = 4;
 pub const WMSZ_TOPRIGHT = 5;
 pub const WMSZ_BOTTOM = 6;
 pub const WMSZ_BOTTOMLEFT = 7;
+
+pub const MINMAXINFO = extern struct {
+	reserved: POINT,
+	max_size: POINT,
+	max_position: POINT,
+	min_track_size: POINT,
+	max_track_size: POINT,
+};
 
 pub const MONITORINFO = extern struct {
 	size: DWORD = @sizeOf(MONITORINFO),
@@ -91,6 +101,7 @@ pub const PROCESS_VM_READ = 0x0010;
 pub const PROCESS_VM_WRITE = 0x0020;
 pub const PROCESS_QUERY_INFORMATION = 0x0400;
 pub const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: isize = -4;
+pub const DISP_CHANGE_SUCCESSFUL = 0;
 pub const PW_CLIENTONLY = 0x1;
 pub const PW_RENDERFULLCONTENT = 0x2;
 pub const SRCCOPY = 0x00CC0020;
@@ -238,10 +249,12 @@ pub extern "kernel32" fn VirtualFreeEx(process: HANDLE, address: *anyopaque, siz
 pub extern "kernel32" fn WaitNamedPipeA(name: [*:0]const u8, timeout: DWORD) callconv(.winapi) BOOL;
 pub extern "kernel32" fn WriteProcessMemory(process: HANDLE, address: *anyopaque, buffer: *const anyopaque, size: usize, written: ?*usize) callconv(.winapi) BOOL;
 
+pub extern "user32" fn AdjustWindowRectEx(rect: *RECT, style: DWORD, menu: BOOL, extended_style: DWORD) callconv(.winapi) BOOL;
 pub extern "user32" fn AdjustWindowRectExForDpi(rect: *RECT, style: DWORD, menu: BOOL, extended_style: DWORD, dpi: UINT) callconv(.winapi) BOOL;
 pub extern "user32" fn CallWindowProcW(procedure: WNDPROC, window: HWND, message: UINT, wparam: usize, lparam: isize) callconv(.winapi) isize;
 pub extern "user32" fn CreateWindowExA(extended_style: DWORD, class_name: ?[*:0]const u8, title: ?[*:0]const u8, style: DWORD, x: c_int, y: c_int, width: c_int, height: c_int, parent: ?HWND, menu: ?*anyopaque, instance: ?HINSTANCE, parameter: ?*anyopaque) callconv(.winapi) ?HWND;
 pub extern "user32" fn CreateWindowExW(extended_style: DWORD, class_name: ?[*:0]const u16, title: ?[*:0]const u16, style: DWORD, x: c_int, y: c_int, width: c_int, height: c_int, parent: ?HWND, menu: ?*anyopaque, instance: ?HINSTANCE, parameter: ?*anyopaque) callconv(.winapi) ?HWND;
+pub extern "user32" fn GetAsyncKeyState(key: c_int) callconv(.winapi) i16;
 pub extern "user32" fn GetCursorPos(point: *POINT) callconv(.winapi) BOOL;
 pub extern "user32" fn GetDesktopWindow() callconv(.winapi) HWND;
 pub extern "user32" fn GetDpiForWindow(window: HWND) callconv(.winapi) UINT;
@@ -264,6 +277,8 @@ pub extern "user32" fn FindWindowA(class_name: ?[*:0]const u8, title: ?[*:0]cons
 pub extern "user32" fn GetAncestor(window: HWND, flags: UINT) callconv(.winapi) ?HWND;
 pub extern "user32" fn GetClassNameA(window: HWND, name: [*]u8, size: c_int) callconv(.winapi) c_int;
 pub extern "user32" fn WindowFromPoint(point: POINT) callconv(.winapi) ?HWND;
+pub extern "user32" fn WindowFromDC(dc: HDC) callconv(.winapi) ?HWND;
+pub extern "user32" fn ValidateRect(window: ?HWND, rect: ?*const RECT) callconv(.winapi) BOOL;
 pub extern "user32" fn GetClientRect(window: HWND, rect: *RECT) callconv(.winapi) BOOL;
 pub extern "user32" fn GetDC(window: ?HWND) callconv(.winapi) ?HDC;
 pub extern "user32" fn GetWindowRect(window: HWND, rect: *RECT) callconv(.winapi) BOOL;

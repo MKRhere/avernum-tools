@@ -11,6 +11,7 @@ pub const Game = enum {
 	avernum_3,
 	avernum_4,
 	avernum_5,
+	avernum_6,
 	blades,
 };
 
@@ -32,6 +33,8 @@ const executables = [_]Executable{
 	.{ .game = .avernum_4, .time_stamp = 0x441583C1, .image_size = 0x11FE000 },
 	// Avernum 5 v1.0.1, built in 2008.
 	.{ .game = .avernum_5, .time_stamp = 0x47EBC19C, .image_size = 0x19BA000 },
+	// Avernum 6 v1.0.1, built in 2010: Avernum 6.exe, which draws with OpenGL.
+	.{ .game = .avernum_6, .time_stamp = 0x4BEC7050, .image_size = 0x1003000 },
 	// Blades of Avernum v1.0.1, built in 2004.
 	.{ .game = .blades, .time_stamp = 0x40D0F522, .image_size = 0x8AE000 },
 };

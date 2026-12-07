@@ -2,7 +2,7 @@
 
 Tools for Spiderweb Software's Avernum games: a resizable window, and an MCP server that lets a Claude session play the game.
 
-The window works with Avernum 1 to 5 and Blades of Avernum, in the Windows versions that GOG sells.
+The window works with Avernum 1 to 6 and Blades of Avernum, in the Windows versions that GOG sells.
 The MCP server plays Avernum 3 and Avernum 5, with tools of its own for each.
 The tools rely on addresses in those executables, and check that they are running in one of those exact builds before they change anything.
 
@@ -25,6 +25,7 @@ It holds these files, with this README and the license:
 | File | What it is |
 |---|---|
 | `ddraw.dll` | Replaces the game's DirectDraw so that it runs in a scaled, resizable window. |
+| `opengl32.dll` | Replaces Avernum 6's OpenGL so that it runs in a resizable window. |
 | `avernum-mcp.exe` | The MCP server. It loads the agent into the running game and passes tool calls to it. |
 | `avernum-agent.dll` | Runs inside the game. It answers requests from the MCP server on the game's own thread. |
 
@@ -34,9 +35,11 @@ Keep `avernum-mcp.exe` and `avernum-agent.dll` together in a folder you can writ
 ## 2. The window
 
 Copy `ddraw.dll` into the game folder, next to `Avernum.exe`, `Avernum 2.exe`, `Avernum 3.exe`, `Avernum 4.exe`, `Avernum 5.exe` or `Blades of Avernum.exe`.
-The game then runs in a window that keeps the picture at 4:3, scaled to the window's size, or in a borderless window that covers the monitor.
+For Avernum 6, copy `opengl32.dll` instead, next to `Avernum 6.exe`.
+The game then runs in a resizable window, or in a borderless window that covers the monitor.
 F11 switches between the two while playing.
-In any other program the DLL passes DirectDraw on to Windows' own and changes nothing.
+Avernum 1 to 5 and Blades of Avernum keep the picture at 4:3, scaled to the window's size.
+In any other program each DLL passes DirectDraw or OpenGL on to Windows' own and changes nothing.
 
 ### Avernum 1, 2 and 3 and Blades of Avernum
 
@@ -57,6 +60,14 @@ Its own cursor follows the mouse over the game while the window is in front, and
 In Avernum 5, pointing at the edge of the game's picture scrolls the view, as the edge of the screen does in fullscreen, and so does the black area beside a picture narrower than the window.
 The view stops scrolling as soon as the mouse leaves the window's inside, onto the title bar, the frame or anything else, and while another window is in front.
 The game keeps running while its window isn't focused, with its sounds and music, and it doesn't take keys or clicks meant for other windows.
+
+### Avernum 6
+
+The game runs at the desktop's resolution, without asking for one at startup and without changing the display's.
+It starts in a window that covers the screen, and its game area, where everything happens, fills the window at whatever size the window has, down to 1024 × 768.
+The picture isn't scaled, and the game's Game Area Size setting no longer applies.
+The game keeps running while its window isn't focused, with its sounds, and it doesn't take keys or clicks meant for other windows.
+The DLL doesn't change `Avernum 6 DX.exe`, the DirectX version.
 
 ## 3. The MCP server
 
@@ -287,6 +298,7 @@ This section describes what they need there.
 ### The window
 
 Wine uses its own `ddraw.dll` and ignores the one in the game folder, unless the DLL override for `ddraw` says native then builtin.
+For Avernum 6 the override is for `opengl32`.
 Set it in `winecfg`'s Libraries tab, or with `WINEDLLOVERRIDES` in the game's environment, such as in a launcher's environment variables or in Steam's launch options for the game:
 
 ```

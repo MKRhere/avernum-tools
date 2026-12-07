@@ -17,11 +17,12 @@ This document covers building the tools, how their parts fit together, and where
 | Path | Output | What it is |
 |---|---|---|
 | `src/windowing` | `ddraw.dll` | Replaces the game's DirectDraw so that it runs in a scaled, resizable window. |
+| `src/windowing` | `opengl32.dll` | Replaces Avernum 6's OpenGL so that it runs in a resizable window. |
 | `src/agent` | `avernum-agent.dll` | Runs inside the game. It answers requests from the MCP server on the game's own thread. |
 | `src/mcp` | `avernum-mcp.exe` | The MCP server. It loads the agent into the running game and passes tool calls to it over a named pipe. |
-| `src/common` | – | Code that the three share: JSON, the pipe's protocol, identifying the game, and the Win32 and DirectX declarations. |
+| `src/common` | – | Code that the parts share: JSON, the pipe's protocol, identifying the game, and the Win32 and DirectX declarations. |
 
-Each game has its own part in each of the three:
+Each game has its own part in the window, the agent and the server:
 
 | Game | Window | Agent backend | Tools |
 |---|---|---|---|
@@ -30,10 +31,13 @@ Each game has its own part in each of the three:
 | Avernum 3 | `src/windowing/gdi.c` | `src/agent/avernum3` | `src/mcp/avernum3.zig` |
 | Avernum 4 | `src/windowing/directdraw.zig` | – | – |
 | Avernum 5 | `src/windowing/directdraw.zig` | `src/agent/avernum5` | `src/mcp/avernum5.zig` |
+| Avernum 6 | `src/windowing/opengl.zig` | – | – |
 | Blades of Avernum | `src/windowing/gdi.c` | – | – |
 
 `src/windowing/gdi.c` is the window code of the games that draw with GDI, with a `struct game` for each that holds what differs between them.
 `src/windowing/directdraw.zig` is the window code of the games that draw with DirectDraw, with a `Game` for each.
+Both it and `src/windowing/opengl.zig` show the game in the resizable window of `src/windowing/window.zig`, scaled or unscaled.
+`src/windowing/opengl32.zig` is the root of `opengl32.dll`, which passes the functions that `src/windowing/opengl32_exports.zig` lists on to the system's `opengl32.dll`.
 Everything is Zig except Avernum 3's backend and `gdi.c`, which are C.
 They reach the Zig code through `src/agent/core.h` and `src/common/json.h`, whose types must stay laid out as the Zig code declares them.
 New code is written in Zig.
@@ -51,6 +55,7 @@ The game's code that each part works with is described in `docs`, one folder per
 | `docs/avernum4/window.md` | Avernum 4's display and input code, how it differs from Avernum 5's, and why the GOG release crashes |
 | `docs/avernum5/window.md` | Avernum 5's display, input and sound code, and what `ddraw.dll` changes |
 | `docs/avernum5/agent.md` | How the agent's Avernum 5 backend works, and the game state and routines it uses |
+| `docs/avernum6/window.md` | Avernum 6's display and input code, and what `opengl32.dll` changes |
 | `docs/blades/window.md` | Blades of Avernum's display code, which `ddraw.dll` works with |
 
 ## 3. Building
@@ -60,7 +65,7 @@ zig build
 ```
 
 The build needs Zig 0.17.0.
-The three files go to `zig-out\bin`, together with `README.md` and `LICENSE`.
+The four files go to `zig-out\bin`, together with `README.md` and `LICENSE`.
 Everything is built for 32-bit x86, like the games.
 `zig build -Doptimize=debug` builds with debug information.
 `-Dversion` sets the version the MCP server reports to its client.
@@ -88,8 +93,9 @@ After changing a tool's arguments or description, run `/compact` in the conversa
 
 ## 5. How the parts fit
 
-`ddraw.dll` and the agent run inside the game, and identify it by its executable's link time stamp and image size (`src/common/games.zig`).
+`ddraw.dll`, `opengl32.dll` and the agent run inside the game, and identify it by its executable's link time stamp and image size (`src/common/games.zig`).
 `ddraw.dll` then starts that game's window code (`src/windowing/main.zig`); in any other program it passes DirectDraw on to Windows' own and changes nothing.
+`opengl32.dll` does the same for Avernum 6 (`src/windowing/opengl32.zig`), and passes OpenGL on to Windows' own.
 
 The server serves the game that `--game` names (`src/mcp/main.zig`), with the tools that the game's description lists, such as `src/mcp/avernum3.zig`.
 Most tools pass their arguments to the agent as a request with the tool's op (`src/mcp/tools.zig`); a few, such as `launch` and the window screenshot, the server does itself.
@@ -115,4 +121,5 @@ The documents in section 2 describe how each backend gets its turns, gives the g
 A game needs an entry in `src/common/games.zig`, its window code in `src/windowing`, a backend in `src/agent`, and a tool table in `src/mcp`, which `src/mcp/main.zig` lists by the number that `--game` takes.
 A game that draws with GDI needs a `struct game` and a start function in `src/windowing/gdi.c`.
 Each game has its own tool table, even where two games share an engine.
-Avernum 4 and 6 run on Avernum 5's engine, and Avernum 1 and 2 and Blades of Avernum on Avernum 3's, so their parts can start from those games' parts.
+Avernum 4 runs on Avernum 5's engine, and Avernum 1 and 2 and Blades of Avernum on Avernum 3's, so their parts can start from those games' parts.
+Avernum 6 draws with OpenGL through Phelios' PTK game library, so its window code is its own.

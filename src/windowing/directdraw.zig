@@ -5,10 +5,11 @@
 //! The game takes the whole screen with DirectDraw: it asks for exclusive
 //! fullscreen, switches the display to 16-bit colour, draws each frame into a
 //! 1024x768 offscreen buffer and blits that onto the primary surface. Here it
-//! runs in a normal window instead. DirectDraw stays in normal (windowed)
-//! cooperative mode; every surface is RGB565 in system memory, so that the
-//! game's 16-bit drawing works on any desktop; and the primary is an offscreen
-//! surface, which is drawn scaled into the window after each blit to it.
+//! runs in the scaled window of window.zig instead. DirectDraw stays in normal
+//! (windowed) cooperative mode; every surface is RGB565 in system memory, so
+//! that the game's 16-bit drawing works on any desktop; and the primary is an
+//! offscreen surface, which is drawn scaled into the window after each blit to
+//! it.
 //!
 //! The game reads the keyboard and mouse with DirectInput 7, in the background
 //! too, and moves its own cursor by the mouse's movement. Here it reads nothing
@@ -27,6 +28,7 @@ const directx = common.directx;
 const surface = directx.surface;
 const direct_input = directx.direct_input;
 const direct_sound = directx.direct_sound;
+const window = @import("window.zig");
 
 const game_width = 1024;
 const game_height = 768;
@@ -59,16 +61,9 @@ fn cursorY() *volatile i32 {
 /// The DirectInput scan code of F11, which switches the window mode instead of reaching the game.
 const scan_code_f11 = 0x57;
 
-var window: ?windows.HWND = null;
-var game_proc: windows.WNDPROC = undefined;
 var primary: ?*anyopaque = null;
 var keyboard: ?*anyopaque = null;
 var mouse: ?*anyopaque = null;
-/// The part of the client area that shows the game, in 4:3.
-var view: windows.RECT = .{};
-var fullscreen = false;
-/// Where the window was when it last left windowed mode; empty until then.
-var windowed_rect: windows.RECT = .{};
 
 const succeeded = directx.succeeded;
 const method = directx.method;
@@ -90,7 +85,7 @@ var real_blt_fast: BltFast = undefined;
 
 /// Draws the primary surface into the window, scaled to the view.
 fn present() void {
-	const target = window orelse return;
+	const target = window.handle orelse return;
 	const source = primary orelse return;
 	const get_dc: GetSurfaceDc = @ptrFromInt(method(source, surface.get_dc));
 	const release_dc: ReleaseSurfaceDc = @ptrFromInt(method(source, surface.release_dc));
@@ -101,11 +96,12 @@ fn present() void {
 	defer _ = release_dc(source, surface_dc.?);
 	const window_dc = windows.GetDC(target) orelse return;
 	defer _ = windows.ReleaseDC(target, window_dc);
+	const view = window.view;
 	const width = view.right - view.left;
 	const height = view.bottom - view.top;
 
 	// Whole multiples of the game's size stay sharp; other sizes are smoothed.
-	if (@mod(height, game_height) == 0) {
+	if (window.wholeMultiple()) {
 		_ = windows.SetStretchBltMode(window_dc, windows.COLORONCOLOR);
 	} else {
 		_ = windows.SetStretchBltMode(window_dc, windows.HALFTONE);
@@ -198,20 +194,7 @@ var real_direct_input_create_ex: DirectInputCreateEx = undefined;
 var real_create_device: CreateDevice = undefined;
 var real_get_device_state: direct_input.GetDeviceState = undefined;
 
-fn inFront() bool {
-	const target = window orelse return false;
-	return windows.GetForegroundWindow() == target;
-}
-
-/// Whether the Windows cursor is over a window rather than over one in front of it.
-fn cursorOverWindow(target: windows.HWND) bool {
-	var point: windows.POINT = .{};
-
-	if (windows.GetCursorPos(&point) == 0)
-		return false;
-	const under = windows.WindowFromPoint(point) orelse return false;
-	return windows.GetAncestor(under, windows.GA_ROOT) == target;
-}
+const inFront = window.inFront;
 
 fn setCursor(x: i32, y: i32) void {
 	cursorX().* = x;
@@ -235,7 +218,8 @@ fn keepOutOfBand(x: i32, y: i32) void {
 /// and while another window is in front, the game's cursor stays out of the
 /// scroll band, so the view stops scrolling as soon as the mouse leaves.
 fn followCursor() bool {
-	const target = window orelse return false;
+	const target = window.handle orelse return false;
+	const view = window.view;
 	const width = view.right - view.left;
 	const height = view.bottom - view.top;
 	var point: windows.POINT = .{};
@@ -245,7 +229,7 @@ fn followCursor() bool {
 		keepOutOfBand(cursorX().*, cursorY().*);
 		return false;
 	}
-	const over_window = cursorOverWindow(target);
+	const over_window = window.cursorOverWindow(target);
 	_ = windows.ScreenToClient(target, &point);
 	_ = windows.GetClientRect(target, &client);
 	const x = @divFloor((point.x - view.left) * game_width, width);
@@ -367,170 +351,20 @@ fn directSoundCreate(guid: ?*const windows.GUID, sound: *?*anyopaque, outer: ?*a
 
 // The window.
 
-/// Fits the largest 4:3 rectangle in a client area of this size.
-fn setView(width: i32, height: i32) void {
-	var view_height = @min(height, @divTrunc(width * 3, 4));
-	// A height that is a multiple of 3 has a whole 4:3 width.
-	view_height = @max(view_height - @mod(view_height, 3), 3);
-	const view_width = @divExact(view_height, 3) * 4;
+/// Both games call their window class WINXCLASS.
+const game_class = "WINXCLASS";
 
-	view.left = @divTrunc(width - view_width, 2);
-	view.top = @divTrunc(height - view_height, 2);
-	view.right = view.left + view_width;
-	view.bottom = view.top + view_height;
-}
-
-fn frameSize(target: windows.HWND, style: windows.DWORD) windows.POINT {
-	var rect: windows.RECT = .{};
-
-	_ = windows.AdjustWindowRectExForDpi(&rect, style, 0, 0, windows.GetDpiForWindow(target));
-	return .{ .x = rect.right - rect.left, .y = rect.bottom - rect.top };
-}
-
-fn monitorOf(target: windows.HWND) windows.MONITORINFO {
-	var information: windows.MONITORINFO = .{};
-
-	if (windows.MonitorFromWindow(target, windows.MONITOR_DEFAULTTONEAREST)) |monitor|
-		_ = windows.GetMonitorInfoW(monitor, &information);
-	return information;
-}
-
-/// A window rectangle centred in the work area, with the largest whole-number scale that fits.
-fn defaultWindowedRect(target: windows.HWND) windows.RECT {
-	const work = monitorOf(target).work;
-	const frame = frameSize(target, windows.WS_OVERLAPPEDWINDOW);
-	const work_width = work.right - work.left;
-	const work_height = work.bottom - work.top;
-	const factor = @max(@min(@divTrunc(work_width - frame.x, game_width), @divTrunc(work_height - frame.y, game_height)), 1);
-	const width = game_width * factor + frame.x;
-	const height = game_height * factor + frame.y;
-	const left = work.left + @divTrunc(work_width - width, 2);
-	const top = work.top + @divTrunc(work_height - height, 2);
-
-	return .{ .left = left, .top = top, .right = left + width, .bottom = top + height };
-}
-
-fn setFullscreen(enable: bool) void {
-	const target = window orelse return;
-	var rect: windows.RECT = undefined;
-
-	if (enable) {
-		_ = windows.GetWindowRect(target, &windowed_rect);
-		rect = monitorOf(target).monitor;
-	} else if (windowed_rect.right == windowed_rect.left) {
-		rect = defaultWindowedRect(target);
-	} else {
-		rect = windowed_rect;
-	}
-	fullscreen = enable;
-	const style: u32 = @bitCast(windows.GetWindowLongW(target, windows.GWL_STYLE));
-	const new_style = (style & windows.WS_VISIBLE) | windows.WS_CLIPCHILDREN | (if (enable) windows.WS_POPUP else windows.WS_OVERLAPPEDWINDOW);
-	_ = windows.SetWindowLongW(target, windows.GWL_STYLE, @bitCast(new_style));
-	_ = windows.SetWindowPos(target, null, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
-		windows.SWP_NOZORDER | windows.SWP_NOACTIVATE | windows.SWP_FRAMECHANGED);
-}
-
-/// Changes the window rectangle that the user is dragging so that the client area is 4:3.
-fn keepAspect(target: windows.HWND, edge: usize, rect: *windows.RECT) void {
-	const frame = frameSize(target, @bitCast(windows.GetWindowLongW(target, windows.GWL_STYLE)));
-	var width = rect.right - rect.left - frame.x;
-	var height = rect.bottom - rect.top - frame.y;
-
-	if (edge != windows.WMSZ_TOP and edge != windows.WMSZ_BOTTOM)
-		height = @divTrunc(width * 3, 4);
-	// A height that is a multiple of 3 has a whole 4:3 width.
-	height = @max(height - @mod(height, 3), 3);
-	width = @divExact(height, 3) * 4;
-	if (edge == windows.WMSZ_LEFT or edge == windows.WMSZ_TOPLEFT or edge == windows.WMSZ_BOTTOMLEFT)
-		rect.left = rect.right - width - frame.x
-	else
-		rect.right = rect.left + width + frame.x;
-	if (edge == windows.WMSZ_TOP or edge == windows.WMSZ_TOPLEFT or edge == windows.WMSZ_TOPRIGHT)
-		rect.top = rect.bottom - height - frame.y
-	else
-		rect.bottom = rect.top + height + frame.y;
-}
-
-fn windowProc(target: windows.HWND, message: windows.UINT, wparam: usize, lparam: isize) callconv(.winapi) isize {
-	switch (message) {
-		// The game stops running while it isn't active, and it isn't told when another window comes in front.
-		windows.WM_ACTIVATEAPP => if (wparam == 0) return 0,
-		windows.WM_ACTIVATE => if (wparam & 0xFFFF == windows.WA_INACTIVE) {
-			// The game no longer follows the mouse, so a cursor resting over it shows again without waiting for a move.
-			if (cursorOverWindow(target))
-				_ = windows.SetCursor(windows.LoadCursorW(null, windows.IDC_ARROW));
-			return 0;
-		},
-		windows.WM_KILLFOCUS => return 0,
-		// Bit 30 marks auto-repeat.
-		windows.WM_KEYDOWN => if (wparam == windows.VK_F11) {
-			if (lparam & (1 << 30) == 0)
-				setFullscreen(!fullscreen);
-			return 0;
-		},
-		windows.WM_SIZING => if (!fullscreen) {
-			keepAspect(target, wparam, @ptrFromInt(@as(usize, @bitCast(lparam))));
-			return 1;
-		},
-		windows.WM_SIZE => if (wparam != windows.SIZE_MINIMIZED) {
-			const size: usize = @bitCast(lparam);
-			setView(@intCast(size & 0xFFFF), @intCast(size >> 16 & 0xFFFF));
-			_ = windows.InvalidateRect(target, null, 1);
-		},
-		// The game draws its own cursor while it follows the mouse, which is while the window is in front;
-		// the Windows one shows outside the client area, and over it while another window is in front.
-		windows.WM_SETCURSOR => if (lparam & 0xFFFF == windows.HTCLIENT) {
-			_ = windows.SetCursor(if (inFront()) null else windows.LoadCursorW(null, windows.IDC_ARROW));
-			return 1;
-		},
-		windows.WM_PAINT => {
-			const result = windows.CallWindowProcW(game_proc, target, message, wparam, lparam);
-			present();
-			return result;
-		},
-		else => {},
-	}
-	return windows.CallWindowProcW(game_proc, target, message, wparam, lparam);
-}
-
-/// Whether a class name, in u8 or u16 characters, is the game's: both games call their class WINXCLASS.
-fn isGameClass(comptime Char: type, class_name: ?[*:0]const Char) bool {
-	const name = class_name orelse return false;
-	// A class can also be given as an atom, a number below 0x10000.
-	if (@intFromPtr(name) < 0x10000)
-		return false;
-	const expected = "WINXCLASS";
-	const text = std.mem.span(name);
-	if (text.len != expected.len)
-		return false;
-	for (text, expected) |w, c| {
-		if (w != c)
-			return false;
-	}
-	return true;
-}
-
-/// Takes the game's window, created with a normal frame, and places it.
-///
-/// The window procedure is replaced with SetWindowLongW also in Avernum 4,
-/// whose window is an ANSI one: CallWindowProcW passes the game's procedure
-/// its messages in ANSI.
-fn takeWindow(created: windows.HWND) void {
-	window = created;
-	game_proc = @ptrFromInt(@as(u32, @bitCast(windows.SetWindowLongW(created, windows.GWL_WNDPROC, @bitCast(@as(u32, @intCast(@intFromPtr(&windowProc))))))));
-	const rect = defaultWindowedRect(created);
-	_ = windows.SetWindowPos(created, null, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, windows.SWP_NOZORDER);
-}
+const game_size: window.Size = .{ .width = game_width, .height = game_height };
 
 /// Avernum 4 creates its window with CreateWindowExA.
 fn createWindowExA(extended_style: windows.DWORD, class_name: ?[*:0]const u8, title: ?[*:0]const u8, style: windows.DWORD, x: c_int, y: c_int,
 	width: c_int, height: c_int, parent: ?windows.HWND, menu: ?*anyopaque, instance: ?windows.HINSTANCE, parameter: ?*anyopaque) callconv(.winapi) ?windows.HWND
 {
-	if (window != null or !isGameClass(u8, class_name))
+	if (window.handle != null or !window.isClass(u8, class_name, game_class))
 		return windows.CreateWindowExA(extended_style, class_name, title, style, x, y, width, height, parent, menu, instance, parameter);
-	const created = windows.CreateWindowExA(extended_style, class_name, title, (style & windows.WS_VISIBLE) | windows.WS_OVERLAPPEDWINDOW,
+	const created = windows.CreateWindowExA(extended_style, class_name, title, window.style(style),
 		0, 0, game_width, game_height, parent, menu, instance, parameter) orelse return null;
-	takeWindow(created);
+	window.take(created, game_size);
 	return created;
 }
 
@@ -538,11 +372,11 @@ fn createWindowExA(extended_style: windows.DWORD, class_name: ?[*:0]const u8, ti
 fn createWindowExW(extended_style: windows.DWORD, class_name: ?[*:0]const u16, title: ?[*:0]const u16, style: windows.DWORD, x: c_int, y: c_int,
 	width: c_int, height: c_int, parent: ?windows.HWND, menu: ?*anyopaque, instance: ?windows.HINSTANCE, parameter: ?*anyopaque) callconv(.winapi) ?windows.HWND
 {
-	if (window != null or !isGameClass(u16, class_name))
+	if (window.handle != null or !window.isClass(u16, class_name, game_class))
 		return windows.CreateWindowExW(extended_style, class_name, title, style, x, y, width, height, parent, menu, instance, parameter);
-	const created = windows.CreateWindowExW(extended_style, class_name, title, (style & windows.WS_VISIBLE) | windows.WS_OVERLAPPEDWINDOW,
+	const created = windows.CreateWindowExW(extended_style, class_name, title, window.style(style),
 		0, 0, game_width, game_height, parent, menu, instance, parameter) orelse return null;
-	takeWindow(created);
+	window.take(created, game_size);
 	return created;
 }
 
@@ -555,18 +389,6 @@ fn getWindowRect(target: windows.HWND, rect: *windows.RECT) callconv(.winapi) wi
 	return windows.GetWindowRect(target, rect);
 }
 
-/// The game moves its window over the whole screen; the window stays where it is.
-fn moveWindow(target: windows.HWND, x: c_int, y: c_int, width: c_int, height: c_int, repaint: windows.BOOL) callconv(.winapi) windows.BOOL {
-	if (target == window)
-		return 1;
-	return windows.MoveWindow(target, x, y, width, height, repaint);
-}
-
-/// The game hides the Windows cursor for good; the window procedure hides it over the client area only.
-fn showCursor(show: windows.BOOL) callconv(.winapi) c_int {
-	return if (show != 0) 0 else -1;
-}
-
 fn replace(library: []const u8, function: common.image.Import, replacement: usize) usize {
 	return common.image.replaceImport(library, function, replacement);
 }
@@ -575,12 +397,13 @@ fn replace(library: []const u8, function: common.image.Import, replacement: usiz
 /// A function that the game doesn't import stays as it is.
 pub fn start(started: *const Game) void {
 	game = started;
+	window.present = present;
 	_ = windows.SetProcessDpiAwarenessContext(windows.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 	_ = replace("USER32.dll", .{ .name = "CreateWindowExA" }, @intFromPtr(&createWindowExA));
 	_ = replace("USER32.dll", .{ .name = "CreateWindowExW" }, @intFromPtr(&createWindowExW));
 	_ = replace("USER32.dll", .{ .name = "GetWindowRect" }, @intFromPtr(&getWindowRect));
-	_ = replace("USER32.dll", .{ .name = "MoveWindow" }, @intFromPtr(&moveWindow));
-	_ = replace("USER32.dll", .{ .name = "ShowCursor" }, @intFromPtr(&showCursor));
+	_ = replace("USER32.dll", .{ .name = "MoveWindow" }, @intFromPtr(&window.moveWindow));
+	_ = replace("USER32.dll", .{ .name = "ShowCursor" }, @intFromPtr(&window.showCursor));
 	const direct_input_create = replace("DINPUT.dll", .{ .name = "DirectInputCreateA" }, @intFromPtr(&directInputCreateA));
 	if (direct_input_create != 0)
 		real_direct_input_create = @ptrFromInt(direct_input_create);

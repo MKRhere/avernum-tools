@@ -66,7 +66,8 @@ pub export fn DllMain(instance: windows.HINSTANCE, reason: windows.DWORD, reserv
 			.avernum_4 => directdraw.start(&directdraw.avernum4),
 			.avernum_5 => directdraw.start(&directdraw.avernum5),
 			.blades => blades_window_start(instance),
-			.unknown => {},
+			// Avernum 6 doesn't load ddraw.dll; its window is in opengl32.dll.
+			.avernum_6, .unknown => {},
 		}
 	}
 	return 1;
