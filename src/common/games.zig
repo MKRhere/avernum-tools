@@ -10,6 +10,7 @@ pub const Game = enum {
 	avernum_2,
 	avernum_3,
 	avernum_5,
+	blades,
 };
 
 const Executable = struct {
@@ -28,6 +29,8 @@ const executables = [_]Executable{
 	.{ .game = .avernum_3, .time_stamp = 0x3D894425, .image_size = 0x89C000 },
 	// Avernum 5 v1.0.1, built in 2008.
 	.{ .game = .avernum_5, .time_stamp = 0x47EBC19C, .image_size = 0x19BA000 },
+	// Blades of Avernum v1.0.1, built in 2004.
+	.{ .game = .blades, .time_stamp = 0x40D0F522, .image_size = 0x8AE000 },
 };
 
 /// The game whose executable this process runs, by the executable's link time

@@ -29,6 +29,7 @@ Each game has its own part in each of the three:
 | Avernum 2 | `src/windowing/gdi.c` | – | – |
 | Avernum 3 | `src/windowing/gdi.c` | `src/agent/avernum3` | `src/mcp/avernum3.zig` |
 | Avernum 5 | `src/windowing/avernum5.zig` | `src/agent/avernum5` | `src/mcp/avernum5.zig` |
+| Blades of Avernum | `src/windowing/gdi.c` | – | – |
 
 `src/windowing/gdi.c` is the window code of the games that draw with GDI, with a `struct game` for each that holds what differs between them.
 Everything is Zig except Avernum 3's backend and `gdi.c`, which are C.
@@ -47,6 +48,7 @@ The game's code that each part works with is described in `docs`, one folder per
 | `docs/avernum3/agent.md` | How the agent's Avernum 3 backend works, and the game state and routines it uses |
 | `docs/avernum5/window.md` | Avernum 5's display, input and sound code, and what `ddraw.dll` changes |
 | `docs/avernum5/agent.md` | How the agent's Avernum 5 backend works, and the game state and routines it uses |
+| `docs/blades/window.md` | Blades of Avernum's display code, which `ddraw.dll` works with |
 
 ## 3. Building
 
@@ -110,4 +112,4 @@ The documents in section 2 describe how each backend gets its turns, gives the g
 A game needs an entry in `src/common/games.zig`, its window code in `src/windowing`, a backend in `src/agent`, and a tool table in `src/mcp`, which `src/mcp/main.zig` lists by the number that `--game` takes.
 A game that draws with GDI needs a `struct game` and a start function in `src/windowing/gdi.c`.
 Each game has its own tool table, even where two games share an engine.
-Avernum 4 and 6 run on Avernum 5's engine, and Avernum 1 and 2 on Avernum 3's, so their parts can start from those games' parts.
+Avernum 4 and 6 run on Avernum 5's engine, and Avernum 1 and 2 and Blades of Avernum on Avernum 3's, so their parts can start from those games' parts.

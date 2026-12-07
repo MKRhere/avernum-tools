@@ -266,6 +266,7 @@ fn findBackend() union(enum) { found: *const Backend, missing: []const u8 } {
 		.avernum_2 => .{ .missing = "the agent doesn't play Avernum 2" },
 		.avernum_3 => .{ .found = &avernum3_backend },
 		.avernum_5 => .{ .found = &avernum5.backend },
+		.blades => .{ .missing = "the agent doesn't play Blades of Avernum" },
 		.unknown => .{ .missing = "this is not an Avernum game that the agent knows" },
 	};
 }

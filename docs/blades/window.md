@@ -1,0 +1,114 @@
+# Blades of Avernum's window
+
+This document describes the display code of `Blades of Avernum.exe` from the GOG install, which `ddraw.dll`'s window code for the games that draw with GDI (`src/windowing/gdi.c`) works with.
+Blades of Avernum runs on Avernum 3's engine, and its display code works as `docs/avernum3/window.md` describes; this document gives Blades of Avernum's addresses and what differs.
+The addresses come from static analysis.
+The window behaviour comes from running a copy of the game on a 2880×1800 display at 175% scaling.
+
+## Contents
+
+1. Executable
+2. DirectDraw
+3. Windows
+4. Dialogs
+5. Cursors
+6. Layout
+7. Drawing
+8. Preferences
+9. Background play
+
+## 1. Executable
+
+| Property | Value |
+|---|---|
+| SHA-256 | `3E5B556FEC292037461ADB6A47DD23B132CDFEF7AF1773587869DE08291F60C2` |
+| Size | 8,183,296 bytes |
+| Version | 1.0.1, from the version resource |
+| Format | PE32, x86, GUI subsystem, image base `0x400000` |
+| Built | 2004-06-17, linker 2.50 (Metrowerks CodeWarrior) |
+| Relocations | present |
+| Import table | `0xBC52F4`–`0xBC5544`, in the writable `.idata` section |
+
+`src/common/games.zig` recognises the executable by its link time stamp, `0x40D0F522`, and its image size, `0x8AE000`.
+It imports the same window and drawing functions as Avernum 3, and also `GetWindowWord`.
+
+## 2. DirectDraw
+
+As in Avernum 3, DirectDraw only switches the display mode.
+All references to the `IDirectDraw` pointer (`0xC826E4`) are in `WinMain` (`0x40B330`).
+
+| Address | Call |
+|---|---|
+| `0x40B509` | `DirectDrawCreate(NULL, &dd, NULL)`, through the thunk at `0x48DE1E` |
+| `0x40B600` | `dd->SetCooperativeLevel(hwnd, DDSCL_NORMAL)` |
+| `0x40B627` | `dd->SetDisplayMode(800, 600, bpp)` |
+| `0x40BE1B` | `dd->RestoreDisplayMode()` |
+
+`bpp` is the current desktop colour depth, returned by `0x40CF50`.
+The byte at `0xC9FC63` says whether DirectDraw is available.
+`WinMain` sets it to 0 when `LoadLibraryA("DDRAW.DLL")` or `DirectDrawCreate` fails, and then the game doesn't ask about the resolution and doesn't switch the display mode.
+The question is dialog 810, a real `DialogBoxParamA` dialog that `0x448010` opens at `0x448031`.
+
+## 3. Windows
+
+| Window | Class | Style | Created at |
+|---|---|---|---|
+| Main | `Blades of Avernum` | `WS_POPUP \| WS_VISIBLE \| WS_BORDER` | `0x40B576` |
+| 5 scrollbars | `scrollbar` | child of the main window | `0x40B7ED`–`0x40B93A` |
+| Game dialogs | `Blades of Avernum` | `WS_POPUP \| WS_BORDER`, parent `NULL` | `0x41EF04`, `0x41F80E` |
+| Dialog text input | `edit` | child of a dialog | `0x41FF49` |
+| 2 list boxes | `listbox` | hidden child of the main window | `0x42AC49`, `0x42AD10` |
+
+`WinMain` registers two classes with the window procedure `0x40BF00`, at `0x40B3D2` and `0x40B448`.
+Both are named `Blades of Avernum`, so the second registration fails, and the dialogs are windows of the main window's class.
+`ddraw.dll` takes the first window of the class to be the main window, and the windows after it to be dialogs.
+The main window handle is stored at `0xC83914`.
+Dialog window handles are stored in the array at `0xC826EC`, and the text input at `0xC82728`.
+The list boxes belong to `0x42AA40`, which looks for scenarios.
+
+## 4. Dialogs
+
+`0x41F5C0` creates a dialog.
+It instantiates the template with `CreateDialogParamA` at `0x41F6B6` and the dialog procedure `0x41F740`.
+The dialog procedure creates the dialog's window at `0x41F80E` and sizes it with `MoveWindow` at `0x420024`.
+`0x41ED70` also creates a dialog's window, at `0x41EF04`, and sizes it at `0x41F56B`.
+
+## 5. Cursors
+
+`0x40CB10` loads the cursor resources with `LoadCursorA`, and 120, the sword, into `0xC8266C`.
+It sets cursor 120 through `0x40CC80`, called at `0x40CC6B`.
+
+## 6. Layout
+
+`0x42BA60` positions the main window and the scrollbars.
+
+| `0xBACA64` | Main window | `0xBACA78` (x offset) | `0xBACA7C` (y offset) |
+|---|---|---|---|
+| 1 | covers the desktop | (desktop width − 800) / 2 | (desktop height − 600) / 2 |
+| 0 | 800×600, centred, 20 px above centre | 11 | 11 |
+
+`0xBACA64` is the setting "Blades of Avernum takes up full screen".
+`WinMain` calls `0x42BA60` at `0x40B9A9`, and the preferences dialog (`0x41D670`) calls it at `0x41DAF5`.
+`0x42BD10` moves the main window over the desktop, and `MoveWindow` at `0x42BB10` moves it to the 800×600 rectangle.
+
+The Avernum games add 10 and 5 to the offsets when the setting is on, and Blades of Avernum doesn't.
+With the setting on, its interface starts at the top left corner of the 800×600 area and leaves a black band about 20 pixels wide on the right and at the bottom.
+With the setting off, the interface starts 11 pixels from the left and top edges, and the black band goes round all four sides.
+
+## 7. Drawing
+
+`0x42BE30` calls `GetDC` on the main window at `0x42BE92` and stores the device context at `0xC83910`.
+The window procedure calls it through `0x40BE70`, at `0x40CA78`.
+
+## 8. Preferences
+
+The preferences are in `Data\BladesofAvernumData.dat` in the game folder.
+`0x41D080` reads the file and `0x41D440` writes it.
+
+## 9. Background play
+
+The game's active byte is at `0xBACA38`.
+The `WM_ACTIVATE` case of the window procedure sets it at `0x40C30A` and clears it at `0x40C347` when the main window is deactivated.
+Its only readers are three timer cases of the window procedure: `0x40C492`, before `0x40AA40` is called, `0x40C4BB`, before `0x440890`, and `0x40C514`, before AutoCombat (`0x410030`).
+`0x40B210` creates a sound buffer from a wave resource; it sets the buffer flags to `0xE2` at `0x40B253`, without `DSBCAPS_GLOBALFOCUS`.
+`ddraw.dll` changes one byte in each of those two instructions, as it does in Avernum 3.

@@ -17,6 +17,7 @@ pub const panic = std.debug.no_panic;
 extern fn avernum1_window_start(instance: windows.HINSTANCE) void;
 extern fn avernum2_window_start(instance: windows.HINSTANCE) void;
 extern fn avernum3_window_start(instance: windows.HINSTANCE) void;
+extern fn blades_window_start(instance: windows.HINSTANCE) void;
 
 const DirectDrawCreateFunction = *const fn (?*anyopaque, *?*anyopaque, ?*anyopaque) callconv(.winapi) windows.HRESULT;
 
@@ -38,10 +39,10 @@ fn systemDirectDrawCreate() ?DirectDrawCreateFunction {
 
 export fn DirectDrawCreate(guid: ?*anyopaque, ddraw: *?*anyopaque, outer: ?*anyopaque) callconv(.winapi) windows.HRESULT {
 	ddraw.* = null;
-	// Avernum 1, 2 and 3 treat a failed DirectDrawCreate as "DirectDraw is
-	// not installed": they don't ask about the resolution and don't switch the
-	// display mode.
-	if (game == .avernum_1 or game == .avernum_2 or game == .avernum_3)
+	// Avernum 1, 2 and 3 and Blades of Avernum treat a failed DirectDrawCreate
+	// as "DirectDraw is not installed": they don't ask about the resolution and
+	// don't switch the display mode.
+	if (game == .avernum_1 or game == .avernum_2 or game == .avernum_3 or game == .blades)
 		return windows.E_FAIL;
 	if (system_direct_draw_create == null)
 		system_direct_draw_create = systemDirectDrawCreate();
@@ -63,6 +64,7 @@ pub export fn DllMain(instance: windows.HINSTANCE, reason: windows.DWORD, reserv
 			.avernum_2 => avernum2_window_start(instance),
 			.avernum_3 => avernum3_window_start(instance),
 			.avernum_5 => avernum5.start(),
+			.blades => blades_window_start(instance),
 			.unknown => {},
 		}
 	}
