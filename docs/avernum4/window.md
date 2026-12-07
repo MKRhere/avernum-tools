@@ -57,14 +57,24 @@ The finished frame reaches the primary through this routine at `0x407F8E`.
 
 ## 3. The crash
 
-On current Windows the GOG release crashes at startup: Windows' Application log records an access violation in `Avernum 4.exe` at offset `0x2F41`.
-That is `0x402F41`, in the blend `0x402D80`.
-The blend locks the source surface (`0x402E4E`) and the destination (`0x402E88`), and writes 16-bit pixels to the destination through the pointer that `Lock` returned.
-None of the game's 30 calls to `Lock` checks its result, so a `Lock` that fails leaves a null pointer that the game writes through.
-A surface in video memory can be lost when the display mode changes or the game loses the focus, and then `Lock` fails; the game restores lost surfaces (`0x4071B0`) only when it is activated again.
-This was found by reading the code; the unmodified game was not run to confirm which `Lock` fails.
+On current Windows the GOG release crashes at startup: Windows' Application log records an access violation in `Avernum 4.exe` at offset `0x2F41`, which is `0x402F41`, in the blend `0x402D80`.
+GOG gives the installed game the compatibility settings `DWM8And16BitMitigation` and `HIGHDPIAWARE`, and with them `SetDisplayMode` succeeds by emulating the 16-bit mode.
+A copy of the game run under a debugger with the same settings, given through `__COMPAT_LAYER`, crashes in the same place:
 
-With `ddraw.dll`, every surface is RGB565 in system memory, as for Avernum 5, and the game runs through its opening into the title screen.
+| Time | What happens |
+|---|---|
+| 1.7 s | The display switches to 1024 × 768 in 16-bit colour, and the game creates its primary and its buffer. |
+| 4.4 s | Copies to the buffer still succeed. |
+| 5.2 s | The window gets `TaskbarButtonCreated`, a copy to the buffer with `BltFast` returns `DDERR_SURFACELOST`, and `WM_SETTINGCHANGE` with `SPI_SETWORKAREA` follows. |
+| 10.2 s | The first blend locks the source (`0x402E4E`) and then the buffer (`0x402E88`); `Lock` of the buffer returns `DDERR_SURFACELOST` and leaves the surface description empty, and the game writes through its null pointer at `0x402F41`. |
+
+So the buffer in video memory is lost when the shell catches up with the new resolution, about 3.5 seconds after the switch, while the game's window stays in front.
+The game doesn't check what `Lock` or `BltFast` return (none of its 30 calls to `Lock` does), and it restores lost surfaces (`0x4071B0`) only when its window is activated again, which doesn't happen here.
+
+Without those compatibility settings, `SetDisplayMode` fails with `E_NOTIMPL`, and the game says that it "requires the monitor to be set to exactly 16 Bit color".
+After OK it reads a surface that it never created, at `0x40293E`.
+
+With `ddraw.dll`, the display mode doesn't change and every surface is RGB565 in system memory, which can't be lost, so the game runs through its opening into the title screen.
 
 ## 4. The window
 
