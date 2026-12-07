@@ -81,6 +81,12 @@ struct automap_game {
 	 */
 	struct routine draw;
 	struct routine blit;
+	/*
+	 * The call to blit with which the routine that draws the panel's tabs
+	 * copies the AutoMap to the window, or 0 when that routine draws the
+	 * AutoMap again afterwards, as Avernum 3's does.
+	 */
+	DWORD panel_copy;
 	/* The strips of the game's dialog frame, along the top and bottom and down the sides. */
 	const char *frame_horizontal;
 	const char *frame_vertical;
@@ -716,6 +722,8 @@ static BOOL scroll_wheel(struct surface *surface, WPARAM wparam, LPARAM lparam)
 #define MODE_COMBAT 30
 #define AUTOMAP_DRAWN_SIZE 512
 #define AUTOMAP_FULL_REDRAW 10
+/* Draws the tiles not drawn yet, copies the AutoMap to the window and draws the party's markers on it. */
+#define AUTOMAP_UPDATE 5
 /* The game's surfaces: at least this many bytes, with the table of row pointers at +0 and the HBITMAP at +8. */
 #define GAME_SURFACE_SIZE 0x7C
 #define GAME_SURFACE_ROWS 0
@@ -1111,6 +1119,47 @@ static void show_automap(BOOL show)
 		if (map_window)
 			ShowWindow(map_window, SW_HIDE);
 	}
+}
+
+/*
+ * The game draws the party's markers on the window only, never into the
+ * panel. When Avernum 1 or 2 repaints its window, the routine that draws the
+ * panel's tabs copies the panel over the AutoMap and its markers, and nothing
+ * draws them again until the party moves. Avernum 3's routine draws the
+ * AutoMap again after that copy; with the call redirected here, theirs does
+ * too.
+ */
+static void __cdecl copy_panel(void *source, int left, int top, int right, int bottom,
+	void *destination, int destination_left, int destination_top, int destination_right, int destination_bottom,
+	int raster, int kind)
+{
+	const struct automap_game *map = game->automap;
+
+	((game_blit_function)(DWORD_PTR)map->blit.address)(source, left, top, right, bottom,
+		destination, destination_left, destination_top, destination_right, destination_bottom, raster, kind);
+	if (playing())
+		((draw_automap_function)(DWORD_PTR)map->draw.address)(AUTOMAP_UPDATE);
+}
+
+/* Points a call instruction (E8 and an offset) at replacement, if it calls target. */
+static void redirect_call(DWORD address, DWORD target, void *replacement)
+{
+	BYTE *base = (BYTE *)GetModuleHandleA(NULL);
+	IMAGE_NT_HEADERS *headers = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+	BYTE *code = (BYTE *)(DWORD_PTR)address;
+	DWORD protection;
+	LONG offset;
+
+	if (code < base || code + 5 > base + headers->OptionalHeader.SizeOfImage || code[0] != 0xE8)
+		return;
+	memcpy(&offset, code + 1, sizeof(offset));
+	if (address + 5 + offset != target)
+		return;
+	offset = (LONG)((DWORD)(DWORD_PTR)replacement - (address + 5));
+	VirtualProtect(code + 1, sizeof(offset), PAGE_EXECUTE_READWRITE, &protection);
+	memcpy(code + 1, &offset, sizeof(offset));
+	VirtualProtect(code + 1, sizeof(offset), protection, &protection);
+	FlushInstructionCache(GetCurrentProcess(), code, 5);
 }
 
 /* After the game has handled a key or a timer while the map is shown: redraws the map if the game moved on. */
@@ -1737,6 +1786,8 @@ static const struct automap_game avernum1_automap = {
 	0xDC1C70, 0xDCD110, 0xDA7ED8, 0x488178, 0x4881BC,
 	{0x461F60, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x81, 0xEC, 0x18, 0x02, 0x00, 0x00}},
 	{0x46F8F0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x50, 0x8B, 0x75, 0x30}},
+	/* In 0x45D2E0. */
+	0x45D501,
 	"Data\\G842.bmp", "Data\\G840.bmp",
 };
 
@@ -1746,6 +1797,8 @@ static const struct automap_game avernum2_automap = {
 	0x743908, 0x749CF8, 0x720C60, 0x49CE48, 0x49CE8C,
 	{0x46CB80, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x81, 0xEC, 0x10, 0x02, 0x00, 0x00}},
 	{0x4812D0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x50, 0x8B, 0x4D, 0x08}},
+	/* In 0x467C40. */
+	0x467E5F,
 	"Data\\G842.bmp", "Data\\G840.bmp",
 };
 
@@ -1755,6 +1808,8 @@ static const struct automap_game avernum3_automap = {
 	0xC5C97C, 0xC6C310, 0xC388F0, 0x4CA088, 0x4CA0CC,
 	{0x49C370, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x81, 0xEC, 0x20, 0x02, 0x00, 0x00}},
 	{0x437130, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x50, 0x8B, 0x4D, 0x08}},
+	/* 0x4A4390 draws the AutoMap again itself, at 0x4A45B9. */
+	0,
 	"Data\\842.bmp", "Data\\840.bmp",
 };
 
@@ -1765,6 +1820,8 @@ static const struct automap_game blades_automap = {
 	0xC83910, 0xC97ABC, 0xC4DAF8, 0xBB7B70, 0xBB7BB4,
 	{0x4768E0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x81, 0xEC, 0x78, 0x02, 0x00, 0x00}},
 	{0x438C60, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x50, 0x8B, 0x4D, 0x08}},
+	/* The small AutoMap keeps its markers. */
+	0,
 	"Data\\Game Graphics\\G842.bmp", "Data\\Game Graphics\\G840.bmp",
 };
 
@@ -1854,6 +1911,8 @@ static void start(HINSTANCE instance, const struct game *started)
 	hook("GDI32.dll", "LineTo", hooked_LineTo);
 	patch_code();
 	automap.available = game->automap && check_routine(&game->automap->draw) && check_routine(&game->automap->blit);
+	if (automap.available && game->automap->panel_copy)
+		redirect_call(game->automap->panel_copy, game->automap->blit.address, copy_panel);
 }
 
 void avernum1_window_start(HINSTANCE instance)

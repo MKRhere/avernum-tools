@@ -133,3 +133,13 @@ Its copy routine selects bitmaps into the device contexts at `0xDC7A74` and `0xD
 The AutoMap button sets the panel's flag at `0x401EC5` and then calls `0x461F60(10)`.
 In combat outdoors, `0x461F60` sets the game mode to 10 while it draws, and back to 30 at `0x46389B`.
 The frame of the game's dialogs, which `ddraw.dll` draws round the big AutoMap, is in `Data\G842.bmp` and `Data\G840.bmp`.
+
+`0x461F60` draws the party's markers at its end (from `0x463971`), except in combat, and draws them on the window only, not into the panel.
+When the main window is repainted, its window procedure calls `0x40A270`, which calls `0x426FC0`, which calls `0x45D2E0(0)` at `0x427159`.
+`0x45D2E0` draws the panel's tabs, and while the panel shows the AutoMap it copies the panel to the window at `0x45D501`, over the markers.
+Nothing draws them again until the party moves.
+The Automap button itself leads to such a repaint, because `0x45D0F0` moves and redraws the inventory panel's scrollbar, so the small AutoMap shows no markers from when it is opened until the party's first step.
+After a step, `0x407920` draws the AutoMap with `0x461F60(5)` at `0x408113`, and the markers stay until the next repaint, such as the one when a dialog over the window closes, or when another program calls `PrintWindow` on the window.
+Avernum 3's `0x4A4390` draws the AutoMap again after the same copy, at `0x4A45B9`.
+`ddraw.dll` points the call at `0x45D501` at a function of its own, which makes the copy and then calls `0x461F60(5)`.
+Mode 5 draws the tiles not drawn yet, copies the AutoMap to the window and draws the markers.

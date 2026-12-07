@@ -124,3 +124,7 @@ The AutoMap works as "The AutoMap" in `docs/avernum3/agent.md` describes for Ave
 The AutoMap button sets the panel's flag at `0x42B6F5` and then calls `0x46CB80(10)`.
 In combat outdoors, `0x46CB80` sets the game mode to 10 while it draws, and back to 30 at `0x46E5A1`.
 The frame of the game's dialogs, which `ddraw.dll` draws round the big AutoMap, is in `Data\G842.bmp` and `Data\G840.bmp`.
+
+As in Avernum 1, the game's small AutoMap loses the party's markers whenever the main window is repainted.
+`0x467C40` draws the panel's tabs, and while the panel shows the AutoMap it copies the panel to the window at `0x467E5F`, over the markers, which `0x46CB80` draws on the window only.
+`ddraw.dll` points that call at a function of its own, which makes the copy and then calls `0x46CB80(5)`, as Avernum 3's `0x4A4390` does.
