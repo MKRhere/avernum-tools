@@ -15,6 +15,7 @@ The window behaviour comes from running a copy of the game on a 2880×1800 displ
 6. Layout
 7. Drawing
 8. Background play
+9. AutoMap
 
 ## 1. Executable
 
@@ -102,3 +103,24 @@ The `WM_ACTIVATE` case of the window procedure sets it at `0x40C739` and clears 
 Its only readers are two timer cases of the window procedure: `0x40C8CB`, before `0x406480` is called, and `0x40C918`, before AutoCombat (`0x410070`).
 `0x40B650` creates a sound buffer from a wave resource; it sets the buffer flags to `0xE2` at `0x40B693`, without `DSBCAPS_GLOBALFOCUS`.
 `ddraw.dll` changes one byte in each of those two instructions, as it does in Avernum 3.
+
+## 9. AutoMap
+
+The AutoMap works as "The AutoMap" in `docs/avernum3/agent.md` describes for Avernum 3, and `ddraw.dll` draws the big AutoMap that Tab shows in the same way, with these addresses.
+
+| Address | Meaning |
+|---|---|
+| `0x757C94` | The game mode, an i16: 10 outdoors, 20 in town and 30 in combat |
+| `0x7233F8` | The party's age in turns, an i32, at the start of the party's record |
+| `0x749C24` | The inventory panel's surface |
+| `0x743908` | The device context of the main window |
+| `0x749CF8` | 1 while the panel shows the AutoMap, an i16 |
+| `0x720C60` | The record of drawn tiles, 512 bytes |
+| `0x49CE48` | The byte that makes the next showing of the AutoMap redraw all of it |
+| `0x49CE8C` | Two bytes of flags |
+| `0x46CB80` | `(mode)` draws the AutoMap |
+| `0x4812D0` | Copies between surfaces; it starts with the same bytes as Avernum 3's `0x437130` |
+
+The AutoMap button sets the panel's flag at `0x42B6F5` and then calls `0x46CB80(10)`.
+In combat outdoors, `0x46CB80` sets the game mode to 10 while it draws, and back to 30 at `0x46E5A1`.
+The frame of the game's dialogs, which `ddraw.dll` draws round the big AutoMap, is in `Data\G842.bmp` and `Data\G840.bmp`.

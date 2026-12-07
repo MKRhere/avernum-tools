@@ -16,6 +16,7 @@ The window behaviour comes from running a copy of the game on a 2880×1800 displ
 7. Drawing
 8. Preferences
 9. Background play
+10. AutoMap
 
 ## 1. Executable
 
@@ -121,3 +122,28 @@ The `WM_ACTIVATE` case of the window procedure sets it at `0x40C30A` and clears 
 Its only readers are three timer cases of the window procedure: `0x40C492`, before `0x40AA40` is called, `0x40C4BB`, before `0x440890`, and `0x40C514`, before AutoCombat (`0x410030`).
 `0x40B210` creates a sound buffer from a wave resource; it sets the buffer flags to `0xE2` at `0x40B253`, without `DSBCAPS_GLOBALFOCUS`.
 `ddraw.dll` changes one byte in each of those two instructions, as it does in Avernum 3.
+
+## 10. AutoMap
+
+The AutoMap works as "The AutoMap" in `docs/avernum3/agent.md` describes for Avernum 3, and `ddraw.dll` draws the big AutoMap that Tab shows in the same way, with these addresses.
+
+| Address | Meaning |
+|---|---|
+| `0xC9BC28` | The game mode, an i16: 10 outdoors, 20 in town and 30 in combat |
+| `0xC85F98` | The party's age in turns, an i32 |
+| `0xC979DC` | The inventory panel's surface |
+| `0xC83910` | The device context of the main window |
+| `0xC97ABC` | 1 while the panel shows the AutoMap, an i16 |
+| `0xC4DAF8` | The record of drawn tiles, 512 bytes |
+| `0xBB7B70` | The byte that makes the next showing of the AutoMap redraw all of it |
+| `0xBB7BB4` | Two bytes of flags |
+| `0x4768E0` | `(mode)` draws the AutoMap |
+| `0x438C60` | Copies between surfaces; it starts with the same bytes as Avernum 3's `0x437130` |
+
+The AutoMap button sets the panel's flag at `0x401E95` and then calls `0x4768E0(10)`.
+
+Blades of Avernum draws the AutoMap's tiles with `0x43AB10`, which writes 24-bit pixels into the panel itself rather than through its bitmap.
+A surface starts with a pointer to a table of pointers to its rows of pixels, and holds its width at +0x14 and its height at +0x18; `0x4190F0(surface, x, y)` returns the address of a pixel.
+`ddraw.dll` gives its copy of the panel's surface a table of its own, for a bitmap of the panel's depth.
+
+The frame of the game's dialogs, which `ddraw.dll` draws round the big AutoMap, is in `Data\Game Graphics\G842.bmp` and `Data\Game Graphics\G840.bmp`.
