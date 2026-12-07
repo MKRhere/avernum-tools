@@ -85,6 +85,11 @@ It sets cursor 120 through `0x40D090`, called at `0x40D07B`.
 `WinMain` calls `0x401000` at `0x40BD7B`, and the preferences dialog calls it at `0x41F714`.
 `0x4012B0` moves the main window over the desktop, and `MoveWindow` at `0x4010B0` moves it to the 800×600 rectangle.
 
+The interface is 780×579, so neither pair of offsets centres it in the 800×600 picture.
+`ddraw.dll` changes the 11 at `0x4010BF` and the 5 at `0x401106` to 10, which makes the offsets (10, 10) whichever the setting is.
+That leaves 10 pixels on the left, the right and the top, and 11 at the bottom.
+The title screen is drawn 10 pixels above and to the left of the offsets, so it then fills the picture; with the setting on, the unchanged game leaves a strip 5 pixels high below it.
+
 ## 7. Drawing
 
 `0x4013D0`, called once from `WinMain` at `0x40C257`, calls `GetDC` on the main window at `0x401429` and stores the device context at `0x743908`.

@@ -39,22 +39,19 @@
 #define BORDER_WIDTH 1
 #define DIALOG_FRAME_WIDTH 3
 
-#define PATCH_LENGTH 7
-
-/* A change to one byte of the game's code, made only where the code holds the expected instruction. */
+/* A change to the game's code, made only where the code holds the expected bytes. */
 struct patch {
 	DWORD address;
-	BYTE expected[PATCH_LENGTH];
-	/* The byte of the instruction to change, and its new value. */
-	int offset;
-	BYTE value;
+	size_t length;
+	const char *expected;
+	const char *replacement;
 };
 
 /* What differs between the games. */
 struct game {
 	const char *main_class;
 	const char *dialog_class;
-	/* The patches for background play. */
+	/* The patches for background play and for centring the interface. */
 	const struct patch *patches;
 	size_t patch_count;
 	/* Whether Tab shows the big AutoMap, whose routines and variables are Avernum 3's. */
@@ -1600,43 +1597,84 @@ static void hook(const char *library, const char *function, void *replacement)
  * byte, which some of its timers need, and DirectSound mutes its sound
  * buffers, which the game creates without DSBCAPS_GLOBALFOCUS. Each game has
  * one patch for each.
+ *
+ * Centring. The game draws its 780x579 interface at offsets that it sets when
+ * it places its main window: (10, 5) when the window covers the desktop, which
+ * the DLL says is 800x600, and (11, 11) when it doesn't. Neither centres the
+ * interface. The patches make both (10, 10), which leaves 10 pixels on the
+ * left, the right and the top, and 11 at the bottom. The game draws its title
+ * screen 10 pixels above and to the left of the offsets, so it then fills the
+ * picture.
  */
 static const struct patch avernum1_patches[] = {
 	/* mov dword ptr [ebp - 0x3C], 0xE2: the sound buffer flags; 0x80E2 adds DSBCAPS_GLOBALFOCUS. */
-	{0x4096C3, {0xC7, 0x45, 0xC4, 0xE2, 0x00, 0x00, 0x00}, 4, 0x80},
+	{0x4096C3, 7, "\xC7\x45\xC4\xE2\x00\x00\x00", "\xC7\x45\xC4\xE2\x80\x00\x00"},
 	/*
 	 * mov byte ptr [0xDE98E1], 0 when the main window is deactivated; writing
 	 * 1 keeps the game active. The byte's only readers are the timers that run
 	 * AutoCombat (0x40DDF0) and 0x42ABF0.
 	 */
-	{0x40A7A9, {0xC6, 0x05, 0xE1, 0x98, 0xDE, 0x00, 0x00}, 6, 0x01},
+	{0x40A7A9, 7, "\xC6\x05\xE1\x98\xDE\x00\x00", "\xC6\x05\xE1\x98\xDE\x00\x01"},
+	/* mov word ptr [0x47BFD0], 11: both offsets when the main window doesn't cover the desktop. */
+	{0x425A7F, 9, "\x66\xC7\x05\xD0\xBF\x47\x00\x0B\x00", "\x66\xC7\x05\xD0\xBF\x47\x00\x0A\x00"},
+	/* add eax, 5; mov word ptr [0x47BFD0], ax: the y offset when it covers the desktop. */
+	{0x425AC3, 9, "\x83\xC0\x05\x66\xA3\xD0\xBF\x47\x00", "\x83\xC0\x0A\x66\xA3\xD0\xBF\x47\x00"},
 };
 
 static const struct patch avernum2_patches[] = {
 	/* The sound buffer flags, as in Avernum 1. */
-	{0x40B693, {0xC7, 0x45, 0xC4, 0xE2, 0x00, 0x00, 0x00}, 4, 0x80},
+	{0x40B693, 7, "\xC7\x45\xC4\xE2\x00\x00\x00", "\xC7\x45\xC4\xE2\x80\x00\x00"},
 	/* mov byte ptr [0x766495], 0. The byte's only readers are the timers that run AutoCombat (0x410070) and 0x406480. */
-	{0x40C774, {0xC6, 0x05, 0x95, 0x64, 0x76, 0x00, 0x00}, 6, 0x01},
+	{0x40C774, 7, "\xC6\x05\x95\x64\x76\x00\x00", "\xC6\x05\x95\x64\x76\x00\x01"},
+	/* The offsets, as in Avernum 1. */
+	{0x4010BF, 9, "\x66\xC7\x05\x88\xE4\x48\x00\x0B\x00", "\x66\xC7\x05\x88\xE4\x48\x00\x0A\x00"},
+	{0x401106, 9, "\x83\xC0\x05\x66\xA3\x88\xE4\x48\x00", "\x83\xC0\x0A\x66\xA3\x88\xE4\x48\x00"},
 };
 
 static const struct patch avernum3_patches[] = {
 	/* The sound buffer flags, as in Avernum 1. */
-	{0x401FA3, {0xC7, 0x45, 0xC4, 0xE2, 0x00, 0x00, 0x00}, 4, 0x80},
+	{0x401FA3, 7, "\xC7\x45\xC4\xE2\x00\x00\x00", "\xC7\x45\xC4\xE2\x80\x00\x00"},
 	/*
 	 * mov byte ptr [0x4B4278], 0. The byte's only readers are the timers that
 	 * start the next music track, creatures' random speech and AutoCombat.
 	 */
-	{0x408DF7, {0xC6, 0x05, 0x78, 0x42, 0x4B, 0x00, 0x00}, 6, 0x01},
+	{0x408DF7, 7, "\xC6\x05\x78\x42\x4B\x00\x00", "\xC6\x05\x78\x42\x4B\x00\x01"},
+	/* The offsets, as in Avernum 1. */
+	{0x42C3DF, 9, "\x66\xC7\x05\xBC\x42\x4B\x00\x0B\x00", "\x66\xC7\x05\xBC\x42\x4B\x00\x0A\x00"},
+	{0x42C426, 9, "\x83\xC0\x05\x66\xA3\xBC\x42\x4B\x00", "\x83\xC0\x0A\x66\xA3\xBC\x42\x4B\x00"},
 };
 
 static const struct patch blades_patches[] = {
 	/* The sound buffer flags, as in Avernum 1. */
-	{0x40B253, {0xC7, 0x45, 0xC4, 0xE2, 0x00, 0x00, 0x00}, 4, 0x80},
+	{0x40B253, 7, "\xC7\x45\xC4\xE2\x00\x00\x00", "\xC7\x45\xC4\xE2\x80\x00\x00"},
 	/*
 	 * mov byte ptr [0xBACA38], 0. The byte's only readers are the timers that
 	 * run 0x40AA40, 0x440890 and AutoCombat (0x410030).
 	 */
-	{0x40C347, {0xC6, 0x05, 0x38, 0xCA, 0xBA, 0x00, 0x00}, 6, 0x01},
+	{0x40C347, 7, "\xC6\x05\x38\xCA\xBA\x00\x00", "\xC6\x05\x38\xCA\xBA\x00\x01"},
+	/*
+	 * Blades of Avernum's offsets are (0, 0) when its main window covers the
+	 * desktop, and (11, 11) when it doesn't. In the second case it adds -12 to
+	 * them while it draws its title screen or takes a click on it, so that the
+	 * title screen fills the window but for a pixel. The patches make the game
+	 * take the second case's branches in both cases, with 10 and -10.
+	 *
+	 * cmp byte ptr [0xBACA64], 0 ("Blades of Avernum takes up full screen");
+	 * jne to the offsets for covering the desktop. The jump goes to the next
+	 * instruction.
+	 */
+	{0x42BB16, 9, "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x17", "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x00"},
+	/* mov word ptr [0xBACA7C], 11: both offsets. */
+	{0x42BB1F, 9, "\x66\xC7\x05\x7C\xCA\xBA\x00\x0B\x00", "\x66\xC7\x05\x7C\xCA\xBA\x00\x0A\x00"},
+	/* cmp byte ptr [0xBACA64], 0; jne past push -12; call 0x4735A0, which sets the addition. */
+	{0x42C460, 11, "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x08\x6A\xF4", "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x00\x6A\xF6"},
+	{0x42CEA0, 11, "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x08\x6A\xF4", "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x00\x6A\xF6"},
+	{0x46D193, 11, "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x08\x6A\xF4", "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x00\x6A\xF6"},
+	{0x46E317, 11, "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x08\x6A\xF4", "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x00\x6A\xF6"},
+	/* cmp byte ptr [0xBACA64], 0; jne past push 0; call 0x4735A0, which sets the addition back to 0. */
+	{0x42CE26, 9, "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x08", "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x00"},
+	{0x42D05F, 9, "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x08", "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x00"},
+	{0x46D1C2, 9, "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x08", "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x00"},
 };
 
 static const struct game avernum1 = {
@@ -1668,7 +1706,7 @@ static const struct game blades = {
 	FALSE,
 };
 
-static void patch_background_play(void)
+static void patch_code(void)
 {
 	BYTE *base = (BYTE *)GetModuleHandleA(NULL);
 	IMAGE_NT_HEADERS *headers = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
@@ -1678,18 +1716,14 @@ static void patch_background_play(void)
 		const struct patch *patch = &game->patches[i];
 		BYTE *code = (BYTE *)(DWORD_PTR)patch->address;
 		DWORD protection;
-		int k;
 
-		if (code < base || code + PATCH_LENGTH > base + headers->OptionalHeader.SizeOfImage)
+		if (code < base || code + patch->length > base + headers->OptionalHeader.SizeOfImage ||
+			memcmp(code, patch->expected, patch->length) != 0)
 			continue;
-		for (k = 0; k < PATCH_LENGTH && code[k] == patch->expected[k]; k++)
-			;
-		if (k < PATCH_LENGTH)
-			continue;
-		VirtualProtect(code, PATCH_LENGTH, PAGE_EXECUTE_READWRITE, &protection);
-		code[patch->offset] = patch->value;
-		VirtualProtect(code, PATCH_LENGTH, protection, &protection);
-		FlushInstructionCache(GetCurrentProcess(), code, PATCH_LENGTH);
+		VirtualProtect(code, patch->length, PAGE_EXECUTE_READWRITE, &protection);
+		memcpy(code, patch->replacement, patch->length);
+		VirtualProtect(code, patch->length, protection, &protection);
+		FlushInstructionCache(GetCurrentProcess(), code, patch->length);
 	}
 }
 
@@ -1727,7 +1761,7 @@ static void start(HINSTANCE instance, const struct game *started)
 	hook("GDI32.dll", "StretchBlt", hooked_StretchBlt);
 	hook("GDI32.dll", "Rectangle", hooked_Rectangle);
 	hook("GDI32.dll", "LineTo", hooked_LineTo);
-	patch_background_play();
+	patch_code();
 	automap.available = game->automap && check_automap_routines();
 }
 

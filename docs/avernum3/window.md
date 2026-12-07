@@ -103,6 +103,9 @@ The preferences dialog calls it at `0x41EBE6`.
 `0x4A6420` adds the offsets to a rectangle.
 `0x4A6530` subtracts the offsets from a mouse position.
 
+`ddraw.dll` changes the 11 at `0x42C3DF` and the 5 at `0x42C426` to 10, which makes the offsets (10, 10) whichever the setting is.
+In Avernum 1 and 2, whose layout code is the same, that centres the 780×579 interface in the 800×600 picture.
+
 ## 7. Drawing
 
 The game draws with GDI only.

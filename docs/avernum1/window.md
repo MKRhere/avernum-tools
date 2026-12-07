@@ -92,6 +92,11 @@ It sets cursor 120, the sword, through `0x40B0C0`, called at `0x40B0AB`.
 `WinMain` calls `0x4259C0` at `0x409DAB`, and the preferences dialog calls it at `0x41B08C`.
 `0x425C70` moves the main window over the desktop, and `MoveWindow` at `0x425A70` moves it to the 800×600 rectangle.
 
+The interface is 780×579, so neither pair of offsets centres it in the 800×600 picture.
+`ddraw.dll` changes the 11 at `0x425A7F` and the 5 at `0x425AC3` to 10, which makes the offsets (10, 10) whichever the setting is.
+That leaves 10 pixels on the left, the right and the top, and 11 at the bottom.
+The title screen is drawn 10 pixels above and to the left of the offsets, so it then fills the picture.
+
 ## 7. Drawing
 
 The game calls `GetDC` on the main window once, at `0x425DE9`, and stores the device context at `0xDC1C70`.

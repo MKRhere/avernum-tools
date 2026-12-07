@@ -91,9 +91,18 @@ It sets cursor 120 through `0x40CC80`, called at `0x40CC6B`.
 `WinMain` calls `0x42BA60` at `0x40B9A9`, and the preferences dialog (`0x41D670`) calls it at `0x41DAF5`.
 `0x42BD10` moves the main window over the desktop, and `MoveWindow` at `0x42BB10` moves it to the 800×600 rectangle.
 
+`0x473460` and `0x473520` add the offsets and the word at `0xC97B00` to a rectangle and to a point, and `0x4734D0` and `0x473570` subtract them.
+`0xC97B00` is 0 except around the drawing of the title screen and the clicks on it, while the setting is off.
+`0x4735A0` sets it to −12 at `0x42C46B`, `0x42CEAB`, `0x46D19E` and `0x46E322`, and back to 0 at `0x42CE31`, `0x42D06A`, `0x46D1CD` and `0x46E347`.
+All of them but the last are skipped while the setting is on.
+
+The interface is 780×579, and the title screen 800×600.
+With the setting on, the interface starts at the top left corner of the 800×600 picture and leaves a black band 20 pixels wide on the right and 21 at the bottom, and the title screen fills the picture.
+With the setting off, the interface starts 11 pixels from the left and top edges, and the title screen is drawn at (−1, −1).
 The Avernum games add 10 and 5 to the offsets when the setting is on, and Blades of Avernum doesn't.
-With the setting on, its interface starts at the top left corner of the 800×600 area and leaves a black band about 20 pixels wide on the right and at the bottom.
-With the setting off, the interface starts 11 pixels from the left and top edges, and the black band goes round all four sides.
+
+`ddraw.dll` makes the game take the branches for the setting being off in all these places, with 10 for the offsets and −10 for `0xC97B00`.
+Whichever the setting is, the interface then leaves 10 pixels on the left, the right and the top and 11 at the bottom, and the title screen fills the picture.
 
 ## 7. Drawing
 

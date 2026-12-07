@@ -41,12 +41,12 @@ In any other program the DLL passes DirectDraw on to Windows' own and changes no
 ### Avernum 1, 2 and 3 and Blades of Avernum
 
 The game's "takes up full screen" setting chooses which window the game starts in, and applies again when it changes.
-With that setting on, Blades of Avernum draws its picture in the top left corner, with a black band on the right and at the bottom.
+Either way, the game's screen is centred in the window.
 The mouse wheel scrolls the list under the pointer: the message log, the inventory, a shop, or a list on the character info screen.
 In Avernum 3, Tab shows the game's AutoMap enlarged over the game, drawn by the game itself; Tab, Escape or a click hides it, and other keys still reach the game.
 
 The DLL also keeps the game going while its window isn't focused: sounds keep playing, and AutoCombat carries on, as do Avernum 3's music and creatures' speech.
-It changes one byte of the game's code for each, and only where that code is what the DLL expects.
+For this and for centring the screen, it changes a few bytes of the game's code, and only where that code is what the DLL expects.
 
 ### Avernum 5
 
