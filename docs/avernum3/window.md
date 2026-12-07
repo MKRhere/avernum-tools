@@ -25,6 +25,7 @@ The window behaviour and the tool results come from running a copy of the game o
 |---|---|
 | SHA-256 | `DB72579442B2E439CA4ABD028404DF6EE356C6E9BD08F54F5191547AA7564B3F` |
 | Size | 8,370,176 bytes |
+| Version | 1.0.0, from the version resource |
 | Format | PE32, x86, GUI subsystem, image base `0x400000` |
 | Built | 2002-09-19, linker 2.50 (Metrowerks CodeWarrior) |
 | Relocations | present |

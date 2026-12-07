@@ -22,6 +22,7 @@ The window behaviour comes from running a copy of the game on a 2880×1800 displ
 |---|---|
 | SHA-256 | `568460F4C10EC8B82D1A9C2BDCD0E14C58E95DF84C199696F3596DD1A4B6F557` |
 | Size | 9,969,152 bytes |
+| Version | 1.0.3, from the version resource |
 | Format | PE32, x86, GUI subsystem, image base `0x400000` |
 | Built | 2007-02-15, linker 2.50 (Metrowerks CodeWarrior) |
 | Relocations | present |

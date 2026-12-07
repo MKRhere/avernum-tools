@@ -263,6 +263,7 @@ fn contains(text: []const u8, part: []const u8) bool {
 fn findBackend() union(enum) { found: *const Backend, missing: []const u8 } {
 	return switch (common.games.identify()) {
 		.avernum_1 => .{ .missing = "the agent doesn't play Avernum 1" },
+		.avernum_2 => .{ .missing = "the agent doesn't play Avernum 2" },
 		.avernum_3 => .{ .found = &avernum3_backend },
 		.avernum_5 => .{ .found = &avernum5.backend },
 		.unknown => .{ .missing = "this is not an Avernum game that the agent knows" },

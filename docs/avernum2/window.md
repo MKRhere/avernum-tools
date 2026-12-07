@@ -1,0 +1,99 @@
+# Avernum 2's window
+
+This document describes the display code of `Avernum 2.exe` from the GOG install, which `ddraw.dll`'s window code for the games that draw with GDI (`src/windowing/gdi.c`) works with.
+Avernum 2 runs on Avernum 3's engine, and its display code works as `docs/avernum3/window.md` describes; this document gives Avernum 2's addresses and what differs.
+The addresses come from static analysis.
+The window behaviour comes from running a copy of the game on a 2880×1800 display at 175% scaling.
+
+## Contents
+
+1. Executable
+2. DirectDraw
+3. Windows
+4. Dialogs
+5. Cursors
+6. Layout
+7. Drawing
+8. Background play
+
+## 1. Executable
+
+| Property | Value |
+|---|---|
+| SHA-256 | `39F5E501C400C7C8BEFB22F3298101E8E00737D82FA3605B0A7F7C26A0CD6C56` |
+| Size | 3,083,264 bytes |
+| Version | 1.0.1, from the version resource |
+| Format | PE32, x86, GUI subsystem, image base `0x400000` |
+| Built | 2007-02-15, linker 2.50 (Metrowerks CodeWarrior) |
+| Import table | `0x6E62E8`–`0x6E6528` |
+
+`src/common/games.zig` recognises the executable by its link time stamp, `0x45D45382`, and its image size, `0x374000`.
+It imports the same window and drawing functions as Avernum 3.
+
+## 2. DirectDraw
+
+As in Avernum 3, DirectDraw only switches the display mode.
+All references to the `IDirectDraw` pointer (`0x7435B0`) are in `WinMain` (`0x40B770`).
+
+| Address | Call |
+|---|---|
+| `0x40B91E` | `DirectDrawCreate(NULL, &dd, NULL)`, through the thunk at `0x48508E` |
+| `0x40BA09` | `dd->SetCooperativeLevel(hwnd, DDSCL_NORMAL)` |
+| `0x40BA30` | `dd->SetDisplayMode(800, 600, bpp)` |
+| `0x40C1EC` | `dd->RestoreDisplayMode()` |
+
+`bpp` is the current desktop colour depth, returned by `0x40D350`.
+When `DirectDrawCreate` fails, the game sets the byte at `0x765C48` to 0, doesn't ask about the resolution and doesn't switch the display mode.
+
+## 3. Windows
+
+| Window | Class | Style | Created at |
+|---|---|---|---|
+| Main | `Avernum 2` | `WS_POPUP \| WS_VISIBLE \| WS_BORDER` | `0x40B98B` |
+| 5 scrollbars | `scrollbar` | child of the main window | `0x40BBBF`–`0x40BD0C` |
+| Game dialogs | `Avernum 2 Dialogs` | `WS_POPUP \| WS_BORDER`, parent `NULL` | `0x4208BA`, `0x42116E` |
+| Dialog text input | `edit` | child of a dialog | `0x421889` |
+
+The windows have `WS_BORDER`, as in Avernum 3.
+The window procedure for both classes is `0x40C2C0`.
+The main window handle is stored at `0x74390C`.
+Dialog window handles are stored in the array at `0x7435B8`, and the text input at `0x7435F4`.
+`0x444730` opens a real `DialogBoxParamA` dialog, at `0x444751`.
+
+## 4. Dialogs
+
+`0x420F20` creates a dialog.
+It instantiates the template with `CreateDialogParamA` at `0x421016` and the dialog procedure `0x4210A0`.
+The dialog procedure creates the dialog's window at `0x42116E` and sizes it with `MoveWindow` at `0x421964`.
+`0x420730` also creates a dialog's window, at `0x4208BA`, and sizes it at `0x420EC9`.
+
+## 5. Cursors
+
+`0x40CF20` loads the cursor resources with `LoadCursorA`, and 120, the sword, into `0x743538`.
+It sets cursor 120 through `0x40D090`, called at `0x40D07B`.
+
+## 6. Layout
+
+`0x401000` positions the main window and the scrollbars.
+
+| `0x48E470` | Main window | `0x48E484` (x offset) | `0x48E488` (y offset) |
+|---|---|---|---|
+| 1 | covers the desktop | (desktop width − 800) / 2 + 10 | (desktop height − 600) / 2 + 5 |
+| 0 | 800×600, centred, 20 px above centre | 11 | 11 |
+
+`0x48E470` is the setting "Avernum takes up full screen".
+`WinMain` calls `0x401000` at `0x40BD7B`, and the preferences dialog calls it at `0x41F714`.
+`0x4012B0` moves the main window over the desktop, and `MoveWindow` at `0x4010B0` moves it to the 800×600 rectangle.
+
+## 7. Drawing
+
+`0x4013D0`, called once from `WinMain` at `0x40C257`, calls `GetDC` on the main window at `0x401429` and stores the device context at `0x743908`.
+`0x423800` draws to the window it is passed, and uses that device context when the window is the main window.
+
+## 8. Background play
+
+The game's active byte is at `0x766495`.
+The `WM_ACTIVATE` case of the window procedure sets it at `0x40C739` and clears it at `0x40C774` when the main window is deactivated.
+Its only readers are two timer cases of the window procedure: `0x40C8CB`, before `0x406480` is called, and `0x40C918`, before AutoCombat (`0x410070`).
+`0x40B650` creates a sound buffer from a wave resource; it sets the buffer flags to `0xE2` at `0x40B693`, without `DSBCAPS_GLOBALFOCUS`.
+`ddraw.dll` changes one byte in each of those two instructions, as it does in Avernum 3.

@@ -2,7 +2,7 @@
 
 Tools for Spiderweb Software's Avernum games: a resizable window, and an MCP server that lets a Claude session play the game.
 
-The window works with Avernum 1, Avernum 3 and Avernum 5, the Windows releases from 2007, 2002 and 2008 as GOG sells them.
+The window works with Avernum 1, 2, 3 and 5, in the Windows versions that GOG sells.
 The MCP server plays Avernum 3 and Avernum 5, with tools of its own for each.
 The tools rely on addresses in those executables, and check that they are running in one of those exact builds before they change anything.
 
@@ -33,12 +33,12 @@ Keep `avernum-mcp.exe` and `avernum-agent.dll` together in a folder you can writ
 
 ## 2. The window
 
-Copy `ddraw.dll` into the game folder, next to `Avernum.exe`, `Avernum 3.exe` or `Avernum 5.exe`.
+Copy `ddraw.dll` into the game folder, next to `Avernum.exe`, `Avernum 2.exe`, `Avernum 3.exe` or `Avernum 5.exe`.
 The game then runs in a window that keeps the picture at 4:3, scaled to the window's size, or in a borderless window that covers the monitor.
 F11 switches between the two while playing.
 In any other program the DLL passes DirectDraw on to Windows' own and changes nothing.
 
-### Avernum 1 and Avernum 3
+### Avernum 1, 2 and 3
 
 The game's "Avernum takes up full screen" setting chooses which window the game starts in, and applies again when it changes.
 The mouse wheel scrolls the list under the pointer: the message log, the inventory, a shop, or a list on the character info screen.

@@ -7,6 +7,7 @@ const image = @import("image.zig");
 pub const Game = enum {
 	unknown,
 	avernum_1,
+	avernum_2,
 	avernum_3,
 	avernum_5,
 };
@@ -19,11 +20,13 @@ const Executable = struct {
 
 /// The Windows releases that GOG sells.
 const executables = [_]Executable{
-	// Avernum (2007).
+	// Avernum v1.0.3, built in 2007.
 	.{ .game = .avernum_1, .time_stamp = 0x45D451C2, .image_size = 0x9F5000 },
-	// Avernum 3 (2002).
+	// Avernum 2 v1.0.1, built in 2007.
+	.{ .game = .avernum_2, .time_stamp = 0x45D45382, .image_size = 0x374000 },
+	// Avernum 3 v1.0.0, built in 2002.
 	.{ .game = .avernum_3, .time_stamp = 0x3D894425, .image_size = 0x89C000 },
-	// Avernum 5 v1.0.1 (2008).
+	// Avernum 5 v1.0.1, built in 2008.
 	.{ .game = .avernum_5, .time_stamp = 0x47EBC19C, .image_size = 0x19BA000 },
 };
 

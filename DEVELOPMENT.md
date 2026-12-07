@@ -26,6 +26,7 @@ Each game has its own part in each of the three:
 | Game | Window | Agent backend | Tools |
 |---|---|---|---|
 | Avernum 1 | `src/windowing/gdi.c` | – | – |
+| Avernum 2 | `src/windowing/gdi.c` | – | – |
 | Avernum 3 | `src/windowing/gdi.c` | `src/agent/avernum3` | `src/mcp/avernum3.zig` |
 | Avernum 5 | `src/windowing/avernum5.zig` | `src/agent/avernum5` | `src/mcp/avernum5.zig` |
 
@@ -41,6 +42,7 @@ The game's code that each part works with is described in `docs`, one folder per
 | Document | What it describes |
 |---|---|
 | `docs/avernum1/window.md` | Avernum 1's display code, which `ddraw.dll` works with, and how it differs from Avernum 3's |
+| `docs/avernum2/window.md` | Avernum 2's display code, which `ddraw.dll` works with |
 | `docs/avernum3/window.md` | Avernum 3's display code, which `ddraw.dll` works with |
 | `docs/avernum3/agent.md` | How the agent's Avernum 3 backend works, and the game state and routines it uses |
 | `docs/avernum5/window.md` | Avernum 5's display, input and sound code, and what `ddraw.dll` changes |

@@ -1,6 +1,6 @@
 /*
- * ddraw.dll's window for the games that draw with GDI: Avernum 1 (Windows,
- * 2007) and Avernum 3 (Windows, 2002), which run on the same engine.
+ * ddraw.dll's window for the games that draw with GDI: Avernum 1, 2 and 3, in
+ * the Windows versions that GOG sells, which run on the same engine.
  *
  * The game imports DirectDrawCreate from ddraw.dll and uses DirectDraw only to
  * switch the display to 800x600; main.zig makes that call fail, so the game
@@ -1611,6 +1611,13 @@ static const struct patch avernum1_patches[] = {
 	{0x40A7A9, {0xC6, 0x05, 0xE1, 0x98, 0xDE, 0x00, 0x00}, 6, 0x01},
 };
 
+static const struct patch avernum2_patches[] = {
+	/* The sound buffer flags, as in Avernum 1. */
+	{0x40B693, {0xC7, 0x45, 0xC4, 0xE2, 0x00, 0x00, 0x00}, 4, 0x80},
+	/* mov byte ptr [0x766495], 0. The byte's only readers are the timers that run AutoCombat (0x410070) and 0x406480. */
+	{0x40C774, {0xC6, 0x05, 0x95, 0x64, 0x76, 0x00, 0x00}, 6, 0x01},
+};
+
 static const struct patch avernum3_patches[] = {
 	/* The sound buffer flags, as in Avernum 1. */
 	{0x401FA3, {0xC7, 0x45, 0xC4, 0xE2, 0x00, 0x00, 0x00}, 4, 0x80},
@@ -1624,6 +1631,12 @@ static const struct patch avernum3_patches[] = {
 static const struct game avernum1 = {
 	"Avernum", "Avernum Dialogs",
 	avernum1_patches, sizeof(avernum1_patches) / sizeof(avernum1_patches[0]),
+	FALSE,
+};
+
+static const struct game avernum2 = {
+	"Avernum 2", "Avernum 2 Dialogs",
+	avernum2_patches, sizeof(avernum2_patches) / sizeof(avernum2_patches[0]),
 	FALSE,
 };
 
@@ -1699,6 +1712,11 @@ static void start(HINSTANCE instance, const struct game *started)
 void avernum1_window_start(HINSTANCE instance)
 {
 	start(instance, &avernum1);
+}
+
+void avernum2_window_start(HINSTANCE instance)
+{
+	start(instance, &avernum2);
 }
 
 void avernum3_window_start(HINSTANCE instance)
