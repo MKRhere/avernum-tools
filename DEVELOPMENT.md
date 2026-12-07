@@ -25,10 +25,12 @@ Each game has its own part in each of the three:
 
 | Game | Window | Agent backend | Tools |
 |---|---|---|---|
-| Avernum 3 | `src/windowing/avernum3.c` | `src/agent/avernum3` | `src/mcp/avernum3.zig` |
+| Avernum 1 | `src/windowing/gdi.c` | – | – |
+| Avernum 3 | `src/windowing/gdi.c` | `src/agent/avernum3` | `src/mcp/avernum3.zig` |
 | Avernum 5 | `src/windowing/avernum5.zig` | `src/agent/avernum5` | `src/mcp/avernum5.zig` |
 
-Everything is Zig except Avernum 3's backend and its window code, which are C.
+`src/windowing/gdi.c` is the window code of the games that draw with GDI, with a `struct game` for each that holds what differs between them.
+Everything is Zig except Avernum 3's backend and `gdi.c`, which are C.
 They reach the Zig code through `src/agent/core.h` and `src/common/json.h`, whose types must stay laid out as the Zig code declares them.
 New code is written in Zig.
 
@@ -38,6 +40,7 @@ The game's code that each part works with is described in `docs`, one folder per
 
 | Document | What it describes |
 |---|---|
+| `docs/avernum1/window.md` | Avernum 1's display code, which `ddraw.dll` works with, and how it differs from Avernum 3's |
 | `docs/avernum3/window.md` | Avernum 3's display code, which `ddraw.dll` works with |
 | `docs/avernum3/agent.md` | How the agent's Avernum 3 backend works, and the game state and routines it uses |
 | `docs/avernum5/window.md` | Avernum 5's display, input and sound code, and what `ddraw.dll` changes |
@@ -103,5 +106,6 @@ The documents in section 2 describe how each backend gets its turns, gives the g
 ## 6. Adding a game
 
 A game needs an entry in `src/common/games.zig`, its window code in `src/windowing`, a backend in `src/agent`, and a tool table in `src/mcp`, which `src/mcp/main.zig` lists by the number that `--game` takes.
+A game that draws with GDI needs a `struct game` and a start function in `src/windowing/gdi.c`.
 Each game has its own tool table, even where two games share an engine.
 Avernum 4 and 6 run on Avernum 5's engine, and Avernum 1 and 2 on Avernum 3's, so their parts can start from those games' parts.

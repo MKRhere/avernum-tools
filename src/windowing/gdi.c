@@ -1,8 +1,9 @@
 /*
- * ddraw.dll's window for Avernum 3 (Windows, 2002).
+ * ddraw.dll's window for the games that draw with GDI: Avernum 1 (Windows,
+ * 2007) and Avernum 3 (Windows, 2002), which run on the same engine.
  *
  * The game imports DirectDrawCreate from ddraw.dll and uses DirectDraw only to
- * switch the display to 800x600; main.c makes that call fail, so the game
+ * switch the display to 800x600; main.zig makes that call fail, so the game
  * keeps the display as it is.
  *
  * The game draws with GDI to the device contexts of its main window and of its
@@ -19,7 +20,7 @@
 #include <windows.h>
 #include <string.h>
 
-#include "avernum3.h"
+#include "gdi.h"
 
 #define GAME_WIDTH 800
 #define GAME_HEIGHT 600
@@ -33,6 +34,34 @@
 /* The largest scale_denominator, which the height of the view being a multiple of 3 gives. */
 #define MAX_STEP (GAME_HEIGHT / 3)
 
+/* The width of a dialog's frame in pixels at 96 DPI, which the dialog's window style chooses. */
+#define BORDER_WIDTH 1
+#define DIALOG_FRAME_WIDTH 3
+
+#define PATCH_LENGTH 7
+
+/* A change to one byte of the game's code, made only where the code holds the expected instruction. */
+struct patch {
+	DWORD address;
+	BYTE expected[PATCH_LENGTH];
+	/* The byte of the instruction to change, and its new value. */
+	int offset;
+	BYTE value;
+};
+
+/* What differs between the games. */
+struct game {
+	const char *main_class;
+	const char *dialog_class;
+	/* The patches for background play. */
+	const struct patch *patches;
+	size_t patch_count;
+	/* Whether Tab shows the big AutoMap, whose routines and variables are Avernum 3's. */
+	BOOL automap;
+};
+
+static const struct game *game;
+
 /* A window of the game and the bitmap that the game draws it to. */
 struct surface {
 	HWND window;
@@ -44,6 +73,8 @@ struct surface {
 	RECT area;
 	/* The window rectangle of a dialog on the game's desktop. */
 	RECT rect;
+	/* The width of a dialog's frame on the game's desktop: BORDER_WIDTH or DIALOG_FRAME_WIDTH. */
+	int frame;
 	/* The number of GetDC calls on a dialog that the game hasn't released yet. */
 	int dc_depth;
 };
@@ -176,6 +207,45 @@ static void to_game(const struct surface *surface, POINT *point)
 }
 
 /*
+ * Draws the frame of a dialog around the client rectangle passed, as Windows'
+ * classic look draws the frame of its window style. WS_BORDER is a line in
+ * the window frame colour. WS_DLGFRAME is three raised lines: the light ones
+ * on the top and left sides and the dark ones on the bottom and right.
+ */
+static void draw_dialog_frame(HDC dc, const struct surface *dialog, const RECT *client)
+{
+	static const int colours[DIALOG_FRAME_WIDTH][2] = {
+		{COLOR_3DLIGHT, COLOR_3DDKSHADOW},
+		{COLOR_3DHILIGHT, COLOR_3DSHADOW},
+		{COLOR_3DFACE, COLOR_3DFACE},
+	};
+	int width = dialog->area.left, line;
+
+	if (dialog->frame != DIALOG_FRAME_WIDTH) {
+		FillRect(dc, client, GetSysColorBrush(COLOR_WINDOWFRAME));
+		return;
+	}
+	for (line = 0; line < DIALOG_FRAME_WIDTH; line++) {
+		int outer = width * line / DIALOG_FRAME_WIDTH, inner = width * (line + 1) / DIALOG_FRAME_WIDTH;
+		int thickness = inner - outer;
+		RECT ring = *client, side;
+		HBRUSH light = GetSysColorBrush(colours[line][0]), dark = GetSysColorBrush(colours[line][1]);
+
+		if (thickness <= 0)
+			continue;
+		InflateRect(&ring, -outer, -outer);
+		SetRect(&side, ring.left, ring.top, ring.right, ring.top + thickness);
+		FillRect(dc, &side, light);
+		SetRect(&side, ring.left, ring.top, ring.left + thickness, ring.bottom);
+		FillRect(dc, &side, light);
+		SetRect(&side, ring.left, ring.bottom - thickness, ring.right, ring.bottom);
+		FillRect(dc, &side, dark);
+		SetRect(&side, ring.right - thickness, ring.top, ring.right, ring.bottom);
+		FillRect(dc, &side, dark);
+	}
+}
+
+/*
  * Shows a rectangle of a window's bitmap, passed in game coordinates.
  * NULL shows all of it and fills the rest of the window.
  */
@@ -215,9 +285,11 @@ static void present(struct surface *surface, const RECT *changed)
 
 		GetClientRect(surface->window, &client);
 		ExcludeClipRect(dc, area->left, area->top, area->right, area->bottom);
-		/* Black bars around the view, and the colour of a WS_BORDER border around a dialog. */
-		FillRect(dc, &client, surface == &main_surface ?
-			GetStockObject(BLACK_BRUSH) : GetSysColorBrush(COLOR_WINDOWFRAME));
+		/* Black bars around the view, and a dialog's frame. */
+		if (surface == &main_surface)
+			FillRect(dc, &client, GetStockObject(BLACK_BRUSH));
+		else
+			draw_dialog_frame(dc, surface, &client);
 		SelectClipRgn(dc, NULL);
 	}
 	/* The spare pixels of the bitmap are not part of the window. */
@@ -351,13 +423,12 @@ static void forget_children(struct surface *parent)
 
 /*
  * Sizes and moves the real window of a dialog to match its rectangle on the
- * game's desktop. The game's dialogs have a border one pixel wide, which the
- * real window shows as an edge around the bitmap.
+ * game's desktop. The real window draws the dialog's frame around the bitmap.
  */
 static void place_dialog(struct surface *dialog)
 {
 	const RECT *view = &main_surface.area;
-	int border = max(scaled(1), 1);
+	int border = max(scaled(dialog->frame), 1);
 	int width = scaled(dialog->size.cx), height = scaled(dialog->size.cy);
 	POINT position;
 
@@ -382,7 +453,7 @@ static void place_dialogs(void)
 /* Applies a window rectangle that the game chose for a dialog. */
 static void set_dialog_rect(struct surface *dialog, int x, int y, int width, int height)
 {
-	int client_width = max(width - 2, 1), client_height = max(height - 2, 1);
+	int client_width = max(width - 2 * dialog->frame, 1), client_height = max(height - 2 * dialog->frame, 1);
 
 	SetRect(&dialog->rect, x, y, x + width, y + height);
 	if (!dialog->bitmap || dialog->size.cx != client_width || dialog->size.cy != client_height)
@@ -431,7 +502,7 @@ static void show_game_cursor(void)
 	show_cursor(game_cursor);
 }
 
-/* The game's pointer, the sword: cursor resource 120, the one it sets first (0x409580). */
+/* The game's pointer, the sword: cursor resource 120, the one it sets first (Avernum 1 0x40B0AB, Avernum 3 0x409580). */
 #define POINTER_CURSOR 120
 
 static HCURSOR pointer_cursor(void)
@@ -593,8 +664,8 @@ static BOOL scroll_wheel(struct surface *surface, WPARAM wparam, LPARAM lparam)
 }
 
 /*
- * The big AutoMap. Tab shows the game's AutoMap enlarged over the game, and
- * Tab, Escape or a click hides it. The game draws its AutoMap with
+ * The big AutoMap, in Avernum 3. Tab shows the game's AutoMap enlarged over the
+ * game, and Tab, Escape or a click hides it. The game draws its AutoMap with
  * draw_automap into the inventory panel's surface and copies that to its window,
  * but only while the panel shows the AutoMap. For one full redraw the DLL
  * points the panel surface and the game's window DC at bitmaps of its own and
@@ -1143,7 +1214,7 @@ static HWND create_main_window(DWORD ex_style, LPCSTR class_name, LPCSTR title, 
 	 * has read its settings and chosen between the two window modes.
 	 * WS_CLIPCHILDREN keeps present off the scrollbars.
 	 */
-	style = (style & ~(WS_BORDER | WS_VISIBLE)) | WS_CLIPCHILDREN;
+	style = (style & ~(WS_CAPTION | WS_VISIBLE)) | WS_CLIPCHILDREN;
 	main_surface.window = CreateWindowExA(ex_style, class_name, title, style, rect->left, rect->top,
 		rect->right - rect->left, rect->bottom - rect->top, parent, menu, instance, param);
 	return main_surface.window;
@@ -1163,12 +1234,13 @@ static HWND create_dialog(DWORD ex_style, LPCSTR class_name, LPCSTR title, DWORD
 	 * The game creates its dialogs without an owner. With the main window as
 	 * their owner they stay above it and don't get a taskbar button of their
 	 * own, so a dialog can't end up hidden behind the disabled main window.
+	 * The DLL draws the frame that the style asks for.
 	 */
-	style = (style & ~WS_BORDER) | WS_CLIPCHILDREN;
-	window = CreateWindowExA(ex_style, class_name, title, style, 0, 0, 0, 0,
+	window = CreateWindowExA(ex_style, class_name, title, (style & ~WS_CAPTION) | WS_CLIPCHILDREN, 0, 0, 0, 0,
 		main_surface.window, menu, instance, param);
 	if (dialog && window) {
 		dialog->window = window;
+		dialog->frame = (style & WS_DLGFRAME) ? DIALOG_FRAME_WIDTH : BORDER_WIDTH;
 		set_dialog_rect(dialog, x, y, width, height);
 	}
 	return window;
@@ -1195,9 +1267,9 @@ static HWND create_window(DWORD ex_style, LPCSTR class_name, LPCSTR title, DWORD
 {
 	struct surface *parent_surface;
 
-	if (!main_surface.window && is_class(class_name, "Avernum 3"))
+	if (!main_surface.window && is_class(class_name, game->main_class))
 		return create_main_window(ex_style, class_name, title, style, parent, menu, instance, param);
-	if (main_surface.window && is_class(class_name, "Avernum 3 Dialogs"))
+	if (main_surface.window && is_class(class_name, game->dialog_class))
 		return create_dialog(ex_style, class_name, title, style, x, y, width, height, menu, instance, param);
 	parent_surface = surface_of_window(parent);
 	if (parent_surface && (style & WS_CHILD)) {
@@ -1524,24 +1596,41 @@ static void hook(const char *library, const char *function, void *replacement)
 
 /*
  * Background play. When its window loses focus, the game clears its active
- * byte at 0x4B4278, whose only readers are the timers that start the next music
- * track, creatures' random speech and AutoCombat; and DirectSound mutes its
- * sound buffers, which it creates without DSBCAPS_GLOBALFOCUS. Each patch
- * changes one byte, and only where the code holds the expected instruction.
+ * byte, which some of its timers need, and DirectSound mutes its sound
+ * buffers, which the game creates without DSBCAPS_GLOBALFOCUS. Each game has
+ * one patch for each.
  */
-#define PATCH_LENGTH 7
-
-static const struct {
-	DWORD address;
-	BYTE expected[PATCH_LENGTH];
-	/* The byte of the instruction to change, and its new value. */
-	int offset;
-	BYTE value;
-} patches[] = {
+static const struct patch avernum1_patches[] = {
 	/* mov dword ptr [ebp - 0x3C], 0xE2: the sound buffer flags; 0x80E2 adds DSBCAPS_GLOBALFOCUS. */
+	{0x4096C3, {0xC7, 0x45, 0xC4, 0xE2, 0x00, 0x00, 0x00}, 4, 0x80},
+	/*
+	 * mov byte ptr [0xDE98E1], 0 when the main window is deactivated; writing
+	 * 1 keeps the game active. The byte's only readers are the timers that run
+	 * AutoCombat (0x40DDF0) and 0x42ABF0.
+	 */
+	{0x40A7A9, {0xC6, 0x05, 0xE1, 0x98, 0xDE, 0x00, 0x00}, 6, 0x01},
+};
+
+static const struct patch avernum3_patches[] = {
+	/* The sound buffer flags, as in Avernum 1. */
 	{0x401FA3, {0xC7, 0x45, 0xC4, 0xE2, 0x00, 0x00, 0x00}, 4, 0x80},
-	/* mov byte ptr [0x4B4278], 0 when the main window is deactivated; writing 1 keeps the game active. */
+	/*
+	 * mov byte ptr [0x4B4278], 0. The byte's only readers are the timers that
+	 * start the next music track, creatures' random speech and AutoCombat.
+	 */
 	{0x408DF7, {0xC6, 0x05, 0x78, 0x42, 0x4B, 0x00, 0x00}, 6, 0x01},
+};
+
+static const struct game avernum1 = {
+	"Avernum", "Avernum Dialogs",
+	avernum1_patches, sizeof(avernum1_patches) / sizeof(avernum1_patches[0]),
+	FALSE,
+};
+
+static const struct game avernum3 = {
+	"Avernum 3", "Avernum 3 Dialogs",
+	avernum3_patches, sizeof(avernum3_patches) / sizeof(avernum3_patches[0]),
+	TRUE,
 };
 
 static void patch_background_play(void)
@@ -1550,26 +1639,28 @@ static void patch_background_play(void)
 	IMAGE_NT_HEADERS *headers = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
 	size_t i;
 
-	for (i = 0; i < sizeof(patches) / sizeof(patches[0]); i++) {
-		BYTE *code = (BYTE *)(DWORD_PTR)patches[i].address;
+	for (i = 0; i < game->patch_count; i++) {
+		const struct patch *patch = &game->patches[i];
+		BYTE *code = (BYTE *)(DWORD_PTR)patch->address;
 		DWORD protection;
 		int k;
 
 		if (code < base || code + PATCH_LENGTH > base + headers->OptionalHeader.SizeOfImage)
 			continue;
-		for (k = 0; k < PATCH_LENGTH && code[k] == patches[i].expected[k]; k++)
+		for (k = 0; k < PATCH_LENGTH && code[k] == patch->expected[k]; k++)
 			;
 		if (k < PATCH_LENGTH)
 			continue;
 		VirtualProtect(code, PATCH_LENGTH, PAGE_EXECUTE_READWRITE, &protection);
-		code[patches[i].offset] = patches[i].value;
+		code[patch->offset] = patch->value;
 		VirtualProtect(code, PATCH_LENGTH, protection, &protection);
 		FlushInstructionCache(GetCurrentProcess(), code, PATCH_LENGTH);
 	}
 }
 
-void avernum3_window_start(HINSTANCE instance)
+static void start(HINSTANCE instance, const struct game *started)
 {
+	game = started;
 	module_instance = instance;
 	/* Without this, Windows gives the game a smaller desktop and stretches its windows with smoothing. */
 	SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -1602,5 +1693,15 @@ void avernum3_window_start(HINSTANCE instance)
 	hook("GDI32.dll", "Rectangle", hooked_Rectangle);
 	hook("GDI32.dll", "LineTo", hooked_LineTo);
 	patch_background_play();
-	automap.available = check_automap_routines();
+	automap.available = game->automap && check_automap_routines();
+}
+
+void avernum1_window_start(HINSTANCE instance)
+{
+	start(instance, &avernum1);
+}
+
+void avernum3_window_start(HINSTANCE instance)
+{
+	start(instance, &avernum3);
 }

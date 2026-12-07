@@ -13,7 +13,8 @@ const avernum5 = @import("avernum5.zig");
 /// Inside the game there is nowhere to show a panic's message, and the default handler's stack traces add over 300 KB.
 pub const panic = std.debug.no_panic;
 
-/// Avernum 3's window code, in avernum3.c.
+/// The window code of the games that draw with GDI, in gdi.c.
+extern fn avernum1_window_start(instance: windows.HINSTANCE) void;
 extern fn avernum3_window_start(instance: windows.HINSTANCE) void;
 
 const DirectDrawCreateFunction = *const fn (?*anyopaque, *?*anyopaque, ?*anyopaque) callconv(.winapi) windows.HRESULT;
@@ -36,10 +37,10 @@ fn systemDirectDrawCreate() ?DirectDrawCreateFunction {
 
 export fn DirectDrawCreate(guid: ?*anyopaque, ddraw: *?*anyopaque, outer: ?*anyopaque) callconv(.winapi) windows.HRESULT {
 	ddraw.* = null;
-	// Avernum 3 treats a failed DirectDrawCreate as "DirectDraw is not
-	// installed": it doesn't ask about the resolution and doesn't switch the
+	// Avernum 1 and 3 treat a failed DirectDrawCreate as "DirectDraw is not
+	// installed": they don't ask about the resolution and don't switch the
 	// display mode.
-	if (game == .avernum_3)
+	if (game == .avernum_1 or game == .avernum_3)
 		return windows.E_FAIL;
 	if (system_direct_draw_create == null)
 		system_direct_draw_create = systemDirectDrawCreate();
@@ -57,6 +58,7 @@ pub export fn DllMain(instance: windows.HINSTANCE, reason: windows.DWORD, reserv
 	if (reason == windows.DLL_PROCESS_ATTACH) {
 		game = common.games.identify();
 		switch (game) {
+			.avernum_1 => avernum1_window_start(instance),
 			.avernum_3 => avernum3_window_start(instance),
 			.avernum_5 => avernum5.start(),
 			.unknown => {},

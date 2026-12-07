@@ -1,6 +1,6 @@
 # Avernum 3's window
 
-This document describes the display code of `Avernum 3.exe` from the GOG install, which `ddraw.dll`'s part for Avernum 3 (`src/windowing/avernum3.c`) works with.
+This document describes the display code of `Avernum 3.exe` from the GOG install, which `ddraw.dll`'s window code for the games that draw with GDI (`src/windowing/gdi.c`) works with.
 The addresses come from static analysis.
 The window behaviour and the tool results come from running a copy of the game on a 2880×1800 display at 175% scaling.
 

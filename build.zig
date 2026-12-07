@@ -30,7 +30,7 @@ pub fn build(b: *std.Build) void {
 		.win32_module_definition = b.path("src/windowing/ddraw.def"),
 	});
 	windowing.root_module.addImport("common", common);
-	windowing.root_module.addCSourceFiles(.{ .files = &.{"src/windowing/avernum3.c"}, .flags = c_flags });
+	windowing.root_module.addCSourceFiles(.{ .files = &.{"src/windowing/gdi.c"}, .flags = c_flags });
 	windowing.root_module.linkSystemLibrary("user32", .{});
 	windowing.root_module.linkSystemLibrary("gdi32", .{});
 	install(b, windowing);
