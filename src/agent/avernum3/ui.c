@@ -623,11 +623,48 @@ static int spell_targets(int pc, int priest, int spell, int level)
 	return count < 1 ? 1 : count > 8 ? 8 : count;
 }
 
+/* Whether a present party member carries an item with the ability, as the game looks for one (0x4435A0). */
+static int party_has_item_ability(int ability)
+{
+	int pc, slot;
+
+	for (pc = 0; pc < FIRST_TOWN_CREATURE; pc++) {
+		if (!creature_present(pc))
+			continue;
+		for (slot = 0; slot < CREATURE_ITEM_COUNT; slot++) {
+			int16_t type = GAME_I16((uintptr_t)item_slot(pc, slot));
+
+			if (type > 0 && GAME_I16((uintptr_t)item_type(type) + ITEM_TYPE_ABILITY) == ability)
+				return 1;
+		}
+	}
+	return 0;
+}
+
+/*
+ * Whether Return Life has someone to raise: it takes a party member who is
+ * dead, dust or stone (0x4938BB), and raises the dead from level 2 on and
+ * dust from level 3 on (0x41406F).
+ */
+static int return_life_target(int level)
+{
+	int pc;
+
+	for (pc = 0; pc < PARTY_SIZE; pc++) {
+		int status = GAME_I16((uintptr_t)creature(pc) + CREATURE_STATUS);
+
+		if (status == STATUS_STONE || (status == STATUS_DEAD && level >= 2) || (status == STATUS_DUST && level >= 3))
+			return 1;
+	}
+	return 0;
+}
+
 /*
  * The checks the game makes once a spell is chosen, after can_cast: mage
  * spells 11 and 12 need a soul crystal (0x4927B0); no spell works in an
  * antimagic field, and encumbering armour stops mage spells from 6 on
- * (0x482330).
+ * (0x482330). Return Life needs Balm of Life with someone in the party, and
+ * someone to raise (0x4140E2).
  */
 static int spell_blocked(int pc, int priest, int spell)
 {
@@ -635,6 +672,9 @@ static int spell_blocked(int pc, int priest, int spell)
 	int slot;
 
 	if (!priest && (spell == 11 || spell == 12) && !GAME_BYTE(SOUL_CRYSTAL))
+		return 1;
+	if (priest && spell == RETURN_LIFE && (!party_has_item_ability(ITEM_ABILITY_BALM_OF_LIFE) ||
+		!return_life_target(record[CREATURE_PRIEST_SPELLS + spell])))
 		return 1;
 	if (!is_outdoors() && (GAME_BYTE(TOWN_FIELDS + record[CREATURE_POSITION] * TOWN_SIZE +
 		record[CREATURE_POSITION + 1]) & FIELD_ANTIMAGIC))
@@ -680,9 +720,9 @@ void write_spell_list(struct json_writer *out, int pc, int priest, int uncastabl
 				"dead_party_member" : "party_member");
 		}
 		/* The number depends on the level the caster knows the spell at. */
-		if (level) {
+		if (level && aim != AIM_NONE) {
 			json_key(out, "targets");
-			json_write_int(out, aim == AIM_CREATURES ? spell_targets(pc, priest, spell, level) : aim != AIM_NONE);
+			json_write_int(out, aim == AIM_CREATURES ? spell_targets(pc, priest, spell, level) : 1);
 		}
 		json_key(out, "min_skill");
 		json_write_int(out, GAME_BYTE((priest ? PRIEST_SPELL_SKILLS : MAGE_SPELL_SKILLS) + spell));

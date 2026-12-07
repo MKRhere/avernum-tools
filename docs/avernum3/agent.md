@@ -252,6 +252,10 @@ Choosing a spell from the list (`0x4927B0`) also needs a soul crystal, the byte 
 `0x482330(pc, priest, spell, item)` then starts the spell.
 It refuses in an antimagic field (bit 0x08 of the spell fields at `0xC430F0`), and refuses a mage spell after 5, "stronger than Slow", while the member wears an item whose type has an i16 above 0 at +8, unless the member's byte at +0x2A7 is above 0 or the game picks the member's targets itself (`0x414A80`: charmed, or confused on even turns).
 
+Return Life, priest spell 16, takes a party member who is dead, dust or stone (`0x4938BB`).
+It raises the dead from level 2 on and dust from level 3 on, and in every case needs Balm of Life, whose item type has ability 33 in the i16 at +0x16 (`0x41406F`).
+`0x4435A0(ability, keep)` looks through the items of every party member present for that ability, and without keep uses up one of the first it finds, so the balm can be in anyone's pack.
+
 What a spell is aimed at is the byte at `0x4C8648` + 25 × priest + spell: 0 nothing, so the spell goes off at once; 1 a party member and 2 a dead one, through the screen that asks for a party member (17); 3 creatures, through the spell target screen (4).
 Haste, mage spell 4, needs no target when the caster knows it at level 3.
 For creatures, `0x414530` sets how many targets the spell takes, the i16 at `0xC6C3DC`, which each target chosen lowers; at 0 the spell goes off.

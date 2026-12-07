@@ -157,12 +157,13 @@ const tools = [_]Tool{
 		.description = "Lists a party member's mage or priest spells, as the character info screen describes them: the " ++
 			"level the member knows each at (0 if not known, otherwise 1 to 3); can_cast, whether the member can cast " ++
 			"it now, with enough spell points and skill, in this place, outside an antimagic field, without " ++
-			"encumbering armour for a mage spell stronger than Slow, and with a soul crystal where the spell needs one; " ++
+			"encumbering armour for a mage spell stronger than Slow, with a soul crystal where the spell needs one, " ++
+			"and for Return Life with Balm of Life on someone in the party and a party member it can raise; " ++
 			"cost, the spell points it takes; aim, what it is aimed at (creatures, party_member or " ++
 			"dead_party_member; left out for a spell with no target); targets, how many it is aimed at, which for " ++
 			"some spells on creatures grows with the member's spell power and the level they know the spell at " ++
-			"(left out for a spell the member doesn't know); the Mage Spells or Priest Spells skill needed to cast " ++
-			"it; when it can be cast; and its description.",
+			"(left out for a spell with no aim or one the member doesn't know); the Mage Spells or Priest Spells " ++
+			"skill needed to cast it; when it can be cast; and its description.",
 		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "," ++
 			"\"kind\":{\"type\":\"string\",\"enum\":[\"mage\",\"priest\"]}," ++
 			"\"include_uncastable\":{\"type\":\"boolean\",\"description\":\"Also list the spells the member can't cast " ++

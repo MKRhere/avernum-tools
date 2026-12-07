@@ -111,6 +111,9 @@
 
 /* i16: 0 absent, 1 alive, 2 dead, 3 dust, 4 stone. */
 #define CREATURE_STATUS 0x000
+#define STATUS_DEAD 2
+#define STATUS_DUST 3
+#define STATUS_STONE 4
 #define CREATURE_NAME 0x002
 #define CREATURE_NAME_SIZE 20
 /* i16[50]: skills with traits and items applied. */
@@ -162,6 +165,8 @@
 #define AIM_CREATURES 3
 /* u8: the party has a soul crystal, which mage spells 11 and 12 need (0x4927B0). */
 #define SOUL_CRYSTAL 0xC64864u
+/* The priest spell that needs Balm of Life. */
+#define RETURN_LIFE 16
 /* u8 in a creature: above 0, encumbering armour doesn't stop its mage spells, and its spell power is higher (0x414480). */
 #define CREATURE_ARMOR_CASTER 0x2A7
 /* String resources: spell names and descriptions, mage from 1801 and 1841, priest from 2101 and 2141. */
@@ -427,6 +432,10 @@ enum terrain_special {
 #define ITEM_TYPE_VARIETY 0x00
 /* i16: above 0, the item is encumbering armour (0x482330). */
 #define ITEM_TYPE_ENCUMBRANCE 0x08
+/* i16: what the item does, as the game looks for it among the party's items (0x4435A0). */
+#define ITEM_TYPE_ABILITY 0x16
+/* Balm of Life's ability, which Return Life uses up one of (0x4140E2). */
+#define ITEM_ABILITY_BALM_OF_LIFE 33
 #define ITEM_TYPE_WEIGHT 0x1A
 #define ITEM_TYPE_ALWAYS_IDENTIFIED 0x1E
 #define ITEM_TYPE_NAME 0x26
