@@ -28,10 +28,12 @@ Each game has its own part in each of the three:
 | Avernum 1 | `src/windowing/gdi.c` | – | – |
 | Avernum 2 | `src/windowing/gdi.c` | – | – |
 | Avernum 3 | `src/windowing/gdi.c` | `src/agent/avernum3` | `src/mcp/avernum3.zig` |
-| Avernum 5 | `src/windowing/avernum5.zig` | `src/agent/avernum5` | `src/mcp/avernum5.zig` |
+| Avernum 4 | `src/windowing/directdraw.zig` | – | – |
+| Avernum 5 | `src/windowing/directdraw.zig` | `src/agent/avernum5` | `src/mcp/avernum5.zig` |
 | Blades of Avernum | `src/windowing/gdi.c` | – | – |
 
 `src/windowing/gdi.c` is the window code of the games that draw with GDI, with a `struct game` for each that holds what differs between them.
+`src/windowing/directdraw.zig` is the window code of the games that draw with DirectDraw, with a `Game` for each.
 Everything is Zig except Avernum 3's backend and `gdi.c`, which are C.
 They reach the Zig code through `src/agent/core.h` and `src/common/json.h`, whose types must stay laid out as the Zig code declares them.
 New code is written in Zig.
@@ -46,6 +48,7 @@ The game's code that each part works with is described in `docs`, one folder per
 | `docs/avernum2/window.md` | Avernum 2's display code, which `ddraw.dll` works with |
 | `docs/avernum3/window.md` | Avernum 3's display code, which `ddraw.dll` works with |
 | `docs/avernum3/agent.md` | How the agent's Avernum 3 backend works, and the game state and routines it uses |
+| `docs/avernum4/window.md` | Avernum 4's display and input code, how it differs from Avernum 5's, and why the GOG release crashes |
 | `docs/avernum5/window.md` | Avernum 5's display, input and sound code, and what `ddraw.dll` changes |
 | `docs/avernum5/agent.md` | How the agent's Avernum 5 backend works, and the game state and routines it uses |
 | `docs/blades/window.md` | Blades of Avernum's display code, which `ddraw.dll` works with |

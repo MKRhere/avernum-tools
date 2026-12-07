@@ -1,6 +1,6 @@
 # Avernum 5's window
 
-This document describes the display, input and sound code of `Avernum 5.exe` from the GOG install, which `ddraw.dll`'s part for Avernum 5 (`src/windowing/avernum5.zig`) works with, and what that part changes.
+This document describes the display, input and sound code of `Avernum 5.exe` from the GOG install, which `ddraw.dll`'s window code for the games that draw with DirectDraw (`src/windowing/directdraw.zig`) works with, and what that code changes.
 The addresses come from static analysis and were checked against the running game.
 
 ## Contents

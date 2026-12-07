@@ -1,4 +1,6 @@
-//! ddraw.dll's window for Avernum 5 v1.0.1 (2008).
+//! ddraw.dll's window for the games that draw with DirectDraw: Avernum 4 and
+//! Avernum 5, in the Windows versions that GOG sells, which run on the same
+//! engine.
 //!
 //! The game takes the whole screen with DirectDraw: it asks for exclusive
 //! fullscreen, switches the display to 16-bit colour, draws each frame into a
@@ -11,7 +13,8 @@
 //! The game reads the keyboard and mouse with DirectInput 7, in the background
 //! too, and moves its own cursor by the mouse's movement. Here it reads nothing
 //! while its window isn't in front, its cursor follows the Windows cursor over
-//! the game, and the window's edges scroll the view as the screen's edges do.
+//! the game, and in Avernum 5 the window's edges scroll the view as the
+//! screen's edges do.
 //!
 //! DirectDraw, DirectInput and DirectSound methods are hooked by patching the
 //! vtables that all objects of an interface share, so that DirectDraw's checks
@@ -28,9 +31,30 @@ const direct_sound = directx.direct_sound;
 const game_width = 1024;
 const game_height = 768;
 
-/// The game's cursor, which it moves by the mouse's movement (0x454393).
-const cursor_x: *volatile i32 = @ptrFromInt(0x4A2768);
-const cursor_y: *volatile i32 = @ptrFromInt(0x4A276C);
+/// What differs between the games.
+pub const Game = struct {
+	/// The game's cursor, two i32s, which it moves by the mouse's movement.
+	cursor_x: usize,
+	cursor_y: usize,
+	/// The band along the screen's edges in which the game scrolls its view
+	/// while its cursor is there, in game pixels, or 0 for a game that doesn't.
+	scroll_band: i32,
+};
+
+/// Avernum 4 v1.0.1 moves its cursor at 0x407E96 and doesn't scroll at the screen's edges.
+pub const avernum4: Game = .{ .cursor_x = 0x956260, .cursor_y = 0x956264, .scroll_band = 0 };
+/// Avernum 5 v1.0.1 moves its cursor at 0x454393 and scrolls within 30 pixels of the screen's edges (0x42F570).
+pub const avernum5: Game = .{ .cursor_x = 0x4A2768, .cursor_y = 0x4A276C, .scroll_band = 30 };
+
+var game: *const Game = &avernum5;
+
+fn cursorX() *volatile i32 {
+	return @ptrFromInt(game.cursor_x);
+}
+
+fn cursorY() *volatile i32 {
+	return @ptrFromInt(game.cursor_y);
+}
 
 /// The DirectInput scan code of F11, which switches the window mode instead of reaching the game.
 const scan_code_f11 = 0x57;
@@ -163,11 +187,13 @@ pub fn directDrawCreated(ddraw: *anyopaque) void {
 	_ = replaceMethod(ddraw, directx.direct_draw.restore_display_mode, @intFromPtr(&restoreDisplayMode));
 }
 
-// DirectInput 7.
+// DirectInput 7: Avernum 4 creates it with DirectInputCreateA, Avernum 5 with DirectInputCreateEx.
 
+const DirectInputCreate = *const fn (windows.HINSTANCE, windows.DWORD, *?*anyopaque, ?*anyopaque) callconv(.winapi) windows.HRESULT;
 const DirectInputCreateEx = *const fn (windows.HINSTANCE, windows.DWORD, *const windows.GUID, *?*anyopaque, ?*anyopaque) callconv(.winapi) windows.HRESULT;
 const CreateDevice = *const fn (*anyopaque, *const windows.GUID, *?*anyopaque, ?*anyopaque) callconv(.winapi) windows.HRESULT;
 
+var real_direct_input_create: DirectInputCreate = undefined;
 var real_direct_input_create_ex: DirectInputCreateEx = undefined;
 var real_create_device: CreateDevice = undefined;
 var real_get_device_state: direct_input.GetDeviceState = undefined;
@@ -187,18 +213,15 @@ fn cursorOverWindow(target: windows.HWND) bool {
 	return windows.GetAncestor(under, windows.GA_ROOT) == target;
 }
 
-/// The band along the screen's edges in which the game scrolls its view while
-/// its cursor is there (0x42F570), in game pixels.
-const scroll_band = 30;
-
 fn setCursor(x: i32, y: i32) void {
-	cursor_x.* = x;
-	cursor_y.* = y;
+	cursorX().* = x;
+	cursorY().* = y;
 }
 
 /// Puts the game's cursor nearest to a point, but out of the scroll band, so the view stays where it is.
 fn keepOutOfBand(x: i32, y: i32) void {
-	setCursor(std.math.clamp(x, scroll_band, game_width - scroll_band), std.math.clamp(y, scroll_band, game_height - scroll_band));
+	const band = game.scroll_band;
+	setCursor(std.math.clamp(x, band, game_width - band), std.math.clamp(y, band, game_height - band));
 }
 
 /// Moves the game's cursor to follow the Windows cursor, and returns whether
@@ -219,7 +242,7 @@ fn followCursor() bool {
 	var client: windows.RECT = .{};
 
 	if (!inFront() or width <= 0 or height <= 0 or windows.GetCursorPos(&point) == 0) {
-		keepOutOfBand(cursor_x.*, cursor_y.*);
+		keepOutOfBand(cursorX().*, cursorY().*);
 		return false;
 	}
 	const over_window = cursorOverWindow(target);
@@ -285,14 +308,27 @@ fn createDevice(input: *anyopaque, guid: *const windows.GUID, device: *?*anyopaq
 	return result;
 }
 
+fn directInputCreated(input: *anyopaque) void {
+	if (replaceMethod(input, direct_input.create_device, @intFromPtr(&createDevice))) |previous|
+		real_create_device = @ptrFromInt(previous);
+}
+
+fn directInputCreateA(instance: windows.HINSTANCE, version: windows.DWORD, input: *?*anyopaque, outer: ?*anyopaque) callconv(.winapi) windows.HRESULT {
+	const result = real_direct_input_create(instance, version, input, outer);
+
+	if (succeeded(result)) {
+		if (input.*) |created|
+			directInputCreated(created);
+	}
+	return result;
+}
+
 fn directInputCreateEx(instance: windows.HINSTANCE, version: windows.DWORD, iid: *const windows.GUID, input: *?*anyopaque, outer: ?*anyopaque) callconv(.winapi) windows.HRESULT {
 	const result = real_direct_input_create_ex(instance, version, iid, input, outer);
 
 	if (succeeded(result)) {
-		if (input.*) |created| {
-			if (replaceMethod(created, direct_input.create_device, @intFromPtr(&createDevice))) |previous|
-				real_create_device = @ptrFromInt(previous);
-		}
+		if (input.*) |created|
+			directInputCreated(created);
 	}
 	return result;
 }
@@ -457,7 +493,8 @@ fn windowProc(target: windows.HWND, message: windows.UINT, wparam: usize, lparam
 	return windows.CallWindowProcW(game_proc, target, message, wparam, lparam);
 }
 
-fn isGameClass(class_name: ?[*:0]const u16) bool {
+/// Whether a class name, in u8 or u16 characters, is the game's: both games call their class WINXCLASS.
+fn isGameClass(comptime Char: type, class_name: ?[*:0]const Char) bool {
 	const name = class_name orelse return false;
 	// A class can also be given as an atom, a number below 0x10000.
 	if (@intFromPtr(name) < 0x10000)
@@ -473,17 +510,39 @@ fn isGameClass(class_name: ?[*:0]const u16) bool {
 	return true;
 }
 
-fn createWindowExW(extended_style: windows.DWORD, class_name: ?[*:0]const u16, title: ?[*:0]const u16, style: windows.DWORD, x: c_int, y: c_int,
-	width: c_int, height: c_int, parent: ?windows.HWND, menu: ?*anyopaque, instance: ?windows.HINSTANCE, parameter: ?*anyopaque) callconv(.winapi) ?windows.HWND
-{
-	if (window != null or !isGameClass(class_name))
-		return windows.CreateWindowExW(extended_style, class_name, title, style, x, y, width, height, parent, menu, instance, parameter);
-	const created = windows.CreateWindowExW(extended_style, class_name, title, (style & windows.WS_VISIBLE) | windows.WS_OVERLAPPEDWINDOW,
-		0, 0, game_width, game_height, parent, menu, instance, parameter) orelse return null;
+/// Takes the game's window, created with a normal frame, and places it.
+///
+/// The window procedure is replaced with SetWindowLongW also in Avernum 4,
+/// whose window is an ANSI one: CallWindowProcW passes the game's procedure
+/// its messages in ANSI.
+fn takeWindow(created: windows.HWND) void {
 	window = created;
 	game_proc = @ptrFromInt(@as(u32, @bitCast(windows.SetWindowLongW(created, windows.GWL_WNDPROC, @bitCast(@as(u32, @intCast(@intFromPtr(&windowProc))))))));
 	const rect = defaultWindowedRect(created);
 	_ = windows.SetWindowPos(created, null, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, windows.SWP_NOZORDER);
+}
+
+/// Avernum 4 creates its window with CreateWindowExA.
+fn createWindowExA(extended_style: windows.DWORD, class_name: ?[*:0]const u8, title: ?[*:0]const u8, style: windows.DWORD, x: c_int, y: c_int,
+	width: c_int, height: c_int, parent: ?windows.HWND, menu: ?*anyopaque, instance: ?windows.HINSTANCE, parameter: ?*anyopaque) callconv(.winapi) ?windows.HWND
+{
+	if (window != null or !isGameClass(u8, class_name))
+		return windows.CreateWindowExA(extended_style, class_name, title, style, x, y, width, height, parent, menu, instance, parameter);
+	const created = windows.CreateWindowExA(extended_style, class_name, title, (style & windows.WS_VISIBLE) | windows.WS_OVERLAPPEDWINDOW,
+		0, 0, game_width, game_height, parent, menu, instance, parameter) orelse return null;
+	takeWindow(created);
+	return created;
+}
+
+/// Avernum 5 creates its window with CreateWindowExW.
+fn createWindowExW(extended_style: windows.DWORD, class_name: ?[*:0]const u16, title: ?[*:0]const u16, style: windows.DWORD, x: c_int, y: c_int,
+	width: c_int, height: c_int, parent: ?windows.HWND, menu: ?*anyopaque, instance: ?windows.HINSTANCE, parameter: ?*anyopaque) callconv(.winapi) ?windows.HWND
+{
+	if (window != null or !isGameClass(u16, class_name))
+		return windows.CreateWindowExW(extended_style, class_name, title, style, x, y, width, height, parent, menu, instance, parameter);
+	const created = windows.CreateWindowExW(extended_style, class_name, title, (style & windows.WS_VISIBLE) | windows.WS_OVERLAPPEDWINDOW,
+		0, 0, game_width, game_height, parent, menu, instance, parameter) orelse return null;
+	takeWindow(created);
 	return created;
 }
 
@@ -513,15 +572,21 @@ fn replace(library: []const u8, function: common.image.Import, replacement: usiz
 }
 
 /// Hooks the game's imports; called once when the DLL is loaded into the game.
-pub fn start() void {
+/// A function that the game doesn't import stays as it is.
+pub fn start(started: *const Game) void {
+	game = started;
 	_ = windows.SetProcessDpiAwarenessContext(windows.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+	_ = replace("USER32.dll", .{ .name = "CreateWindowExA" }, @intFromPtr(&createWindowExA));
 	_ = replace("USER32.dll", .{ .name = "CreateWindowExW" }, @intFromPtr(&createWindowExW));
 	_ = replace("USER32.dll", .{ .name = "GetWindowRect" }, @intFromPtr(&getWindowRect));
 	_ = replace("USER32.dll", .{ .name = "MoveWindow" }, @intFromPtr(&moveWindow));
 	_ = replace("USER32.dll", .{ .name = "ShowCursor" }, @intFromPtr(&showCursor));
-	const direct_input_create = replace("DINPUT.dll", .{ .name = "DirectInputCreateEx" }, @intFromPtr(&directInputCreateEx));
+	const direct_input_create = replace("DINPUT.dll", .{ .name = "DirectInputCreateA" }, @intFromPtr(&directInputCreateA));
 	if (direct_input_create != 0)
-		real_direct_input_create_ex = @ptrFromInt(direct_input_create);
+		real_direct_input_create = @ptrFromInt(direct_input_create);
+	const direct_input_create_ex = replace("DINPUT.dll", .{ .name = "DirectInputCreateEx" }, @intFromPtr(&directInputCreateEx));
+	if (direct_input_create_ex != 0)
+		real_direct_input_create_ex = @ptrFromInt(direct_input_create_ex);
 	// The game imports DirectSoundCreate by its ordinal.
 	const direct_sound_create = replace("DSOUND.dll", .{ .ordinal = 1 }, @intFromPtr(&directSoundCreate));
 	if (direct_sound_create != 0)

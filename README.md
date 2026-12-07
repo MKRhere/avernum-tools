@@ -2,7 +2,7 @@
 
 Tools for Spiderweb Software's Avernum games: a resizable window, and an MCP server that lets a Claude session play the game.
 
-The window works with Avernum 1, 2, 3 and 5 and Blades of Avernum, in the Windows versions that GOG sells.
+The window works with Avernum 1 to 5 and Blades of Avernum, in the Windows versions that GOG sells.
 The MCP server plays Avernum 3 and Avernum 5, with tools of its own for each.
 The tools rely on addresses in those executables, and check that they are running in one of those exact builds before they change anything.
 
@@ -33,7 +33,7 @@ Keep `avernum-mcp.exe` and `avernum-agent.dll` together in a folder you can writ
 
 ## 2. The window
 
-Copy `ddraw.dll` into the game folder, next to `Avernum.exe`, `Avernum 2.exe`, `Avernum 3.exe`, `Avernum 5.exe` or `Blades of Avernum.exe`.
+Copy `ddraw.dll` into the game folder, next to `Avernum.exe`, `Avernum 2.exe`, `Avernum 3.exe`, `Avernum 4.exe`, `Avernum 5.exe` or `Blades of Avernum.exe`.
 The game then runs in a window that keeps the picture at 4:3, scaled to the window's size, or in a borderless window that covers the monitor.
 F11 switches between the two while playing.
 In any other program the DLL passes DirectDraw on to Windows' own and changes nothing.
@@ -49,11 +49,12 @@ In Avernum 1 and 2, the game's own AutoMap in the inventory panel also keeps sho
 The DLL also keeps the game going while its window isn't focused: sounds keep playing, and AutoCombat carries on, as do Avernum 3's music and creatures' speech.
 For this and for centring the screen, it changes a few bytes of the game's code, and only where that code is what the DLL expects.
 
-### Avernum 5
+### Avernum 4 and 5
 
 The game starts in the resizable window, at the largest whole-number scale that fits the screen, and never changes the display's resolution or colours.
+Avernum 4 no longer crashes at startup, as the GOG release does on current Windows without the DLL.
 Its own cursor follows the mouse over the game while the window is in front, and the Windows cursor shows everywhere else, also over the game while another window is in front.
-Pointing at the edge of the game's picture scrolls the view, as the edge of the screen does in fullscreen, and so does the black area beside a picture narrower than the window.
+In Avernum 5, pointing at the edge of the game's picture scrolls the view, as the edge of the screen does in fullscreen, and so does the black area beside a picture narrower than the window.
 The view stops scrolling as soon as the mouse leaves the window's inside, onto the title bar, the frame or anything else, and while another window is in front.
 The game keeps running while its window isn't focused, with its sounds and music, and it doesn't take keys or clicks meant for other windows.
 

@@ -240,6 +240,7 @@ pub extern "kernel32" fn WriteProcessMemory(process: HANDLE, address: *anyopaque
 
 pub extern "user32" fn AdjustWindowRectExForDpi(rect: *RECT, style: DWORD, menu: BOOL, extended_style: DWORD, dpi: UINT) callconv(.winapi) BOOL;
 pub extern "user32" fn CallWindowProcW(procedure: WNDPROC, window: HWND, message: UINT, wparam: usize, lparam: isize) callconv(.winapi) isize;
+pub extern "user32" fn CreateWindowExA(extended_style: DWORD, class_name: ?[*:0]const u8, title: ?[*:0]const u8, style: DWORD, x: c_int, y: c_int, width: c_int, height: c_int, parent: ?HWND, menu: ?*anyopaque, instance: ?HINSTANCE, parameter: ?*anyopaque) callconv(.winapi) ?HWND;
 pub extern "user32" fn CreateWindowExW(extended_style: DWORD, class_name: ?[*:0]const u16, title: ?[*:0]const u16, style: DWORD, x: c_int, y: c_int, width: c_int, height: c_int, parent: ?HWND, menu: ?*anyopaque, instance: ?HINSTANCE, parameter: ?*anyopaque) callconv(.winapi) ?HWND;
 pub extern "user32" fn GetCursorPos(point: *POINT) callconv(.winapi) BOOL;
 pub extern "user32" fn GetDesktopWindow() callconv(.winapi) HWND;
