@@ -8,7 +8,7 @@ The window behaviour comes from running a copy of the game on a 2880×1800 displ
 
 1. Executables
 2. The startup dialog
-3. The game area
+3. The screen
 4. The window
 5. OpenGL
 6. Input
@@ -58,13 +58,25 @@ The game then creates its window through its PTK window object, whose method `0x
 Without Play Game in Window, the window has the chosen size and the display switches to it.
 With it, the window has the chosen size, but at most the desktop's size less 100 by 120 pixels and at least 1000 by 730.
 
-`opengl32.dll` changes the game's code so that the game skips the dialog (`0x4704AE`), and so that its screen has the desktop's size and the fullscreen window, whatever the settings say (`0x470542`).
+`opengl32.dll` changes the game's code so that the game skips the dialog (`0x4704AE`), and so that it starts with a screen of the desktop's size and the fullscreen window, whatever the settings say (`0x470542`).
 The settings themselves don't change.
 
-## 3. The game area
+## 3. The screen
+
+After it creates its window, `0x470470` sets up what depends on the screen's size:
+
+| Address | What it holds |
+|---|---|
+| `[0x76A6A0]` + `0x114`, + `0x116` | the PTK window object's width and height, from which each scene sets its projection, its viewport and its scissor |
+| `[0x76B160]`, `[0x76B164]` | the screen's width and height |
+| `0x76A51C` | the screen, a `RECT` |
+| `0x76A50C` | the screen less 5 pixels on each side |
+| `[0x76A4E8]` | a table with an entry for every 2 × 2 pixels of the screen, which the game indexes by the screen's current width |
+
+The game lays out everything against the screen's rectangle, which it reads about 70 times, and it scrolls its view while the cursor is within 30 pixels of the screen's edge (`0x431CA3`).
 
 The game draws everything that happens in its game area, a rectangle of its screen with a frame inside its edges.
-`0x428B20` sets the game area from the Game Area Size setting, `[0x76A55A]`, at startup (`0x4706B3`) and when the setting changes (`0x41132B`):
+`0x428B20` sets the game area from the Game Area Size setting, `[0x76A55A]`, at the end of the startup (`0x4706B3`) and when the setting changes (`0x41132B`):
 
 | Game Area Size | Value | Game area |
 |---|---|---|
@@ -74,11 +86,26 @@ The game draws everything that happens in its game area, a rectangle of its scre
 
 The game area is at `0x76A4FC`, a `RECT`, and the same less 5 pixels on each side at `0x76A4EC`.
 While the game area is smaller than the screen, `[0x6A80A2]` is set, and the game tells the player once how to enlarge it (`0x4150DD`).
-The game reads the game area wherever it lays out its screen, so a new game area takes effect in the next frame.
 
-`opengl32.dll` replaces `0x428B20` with a jump to its own routine, which makes the game area as large as the window's client area, in the middle of the screen, and clears `[0x6A80A2]`.
-It sets the game area again whenever the window changes size.
-The game also puts what it shows outside the game area, such as its title screen, in the middle of the screen, so it shows in the window too.
+The preferences show Game Area Size as one line, whose label `0x412A5A` picks by the setting's value, and a click steps the value through 0, 1 and 2 (`0x411BB6`).
+The game saves it with the other settings.
+
+`opengl32.dll` turns the setting into the size of the game's interface:
+
+| Value | Label |
+|---|---|
+| 0, Normal | Interface Size: 2x |
+| 1, Small | Interface Size: 3x |
+| 2, Whole Window | Interface Size: 1x |
+
+It points the label's pushes at `0x412A86`, `0x412A7F` and `0x412A70` at its own labels, and replaces `0x428B20` with a jump to its own routine.
+That routine gives the game a screen as large as the window's client area divided by the interface size: it writes the values in the table above, except the table at `[0x76A4E8]`, which stays as large as the desktop's screen needs, and makes the game area cover the screen, with `[0x6A80A2]` cleared.
+In a window too small for the interface size, the interface is smaller, so that the screen is at least 1024 × 768, the smallest the dialog offers.
+When the window changes size, the screen follows at the end of the next frame, so that the game draws each frame at one size.
+
+The title screen places its picture, a fixed 1280 × 960 (`0x695F08`), and its menu when it opens (`0x471B60`), and keeps them until it opens again.
+The picture's top-left corner is at `[0x76254C]` and `[0x762548]`, half the difference between the screen and the picture, and the menu's offset `[0x7624BC]` depends on the screen's height.
+`opengl32.dll` places them the same way whenever it changes the screen, so the title screen follows too.
 
 ## 4. The window
 
@@ -88,7 +115,7 @@ Otherwise the window is `WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_VISIBLE`,
 The method `0x482270` switches between the two later with `SetWindowLongW` and `MoveWindow`.
 When the window is deactivated in fullscreen, `WM_ACTIVATEAPP` restores the display and minimises the window (`0x482C1C`).
 
-`opengl32.dll` takes the game's visible window of that class, and its size less the frame that `AdjustWindowRectEx` gives for the requested style is the size of the game's screen.
+`opengl32.dll` takes the game's visible window of that class, and its size less the frame that `AdjustWindowRectEx` gives for the requested style is the size of the game's first screen, the largest it gets.
 The window gets a normal frame instead, and starts covering the work area.
 It can be resized to any size from a client area of 1024 × 768, the smallest screen the dialog offers, and F11 switches between the window and borderless fullscreen on the window's monitor (`src/windowing/window.zig`).
 In borderless fullscreen the window reaches one row below the monitor: a graphics driver can take an OpenGL window that covers the monitor exactly for exclusive fullscreen, and then blacks the screen out for a moment whenever the window comes in front or goes behind another.
@@ -106,15 +133,16 @@ In Avernum 6 it replaces four of them, and the game's import of `SwapBuffers`:
 
 | Function | What it does |
 |---|---|
-| `wglMakeCurrent` | With the game's window, sets up two framebuffer objects of the screen's size and binds the first, which the game then draws into. The second holds the last frame. |
-| `SwapBuffers` | Copies the first framebuffer into the second, clears the window black, copies the game area of the second into the window, unscaled, and swaps the window's buffers. |
+| `wglMakeCurrent` | With the game's window, sets up two framebuffer objects of the first screen's size and binds the first, which the game then draws into, in its bottom-left corner when the screen is smaller. The second holds the last frame. |
+| `SwapBuffers` | Copies the first framebuffer into the second, clears the window black, copies the screen from the second into the window, scaled by the interface size, and swaps the window's buffers. |
 | `glReadBuffer` | `GL_FRONT` reads from the second framebuffer, and any other buffer from the first. |
 | `glGetIntegerv` | `GL_READ_BUFFER` returns `GL_FRONT` or `GL_BACK`, for the framebuffer the game reads. |
 | `wglDeleteContext` | Forgets the framebuffers, which go with the context. |
 
+The copy keeps the pixels sharp at a whole-number interface size and smooths them at a smaller one.
 When the window repaints, as while the user resizes it, the window shows the last frame again.
 The framebuffers need OpenGL 3.0, or the extensions `GL_EXT_framebuffer_object` and `GL_EXT_framebuffer_blit`.
-Without them, as with Windows' software OpenGL, the game draws its screen straight into the window.
+Without them, as with Windows' software OpenGL, the game draws its screen unscaled into the window's bottom-left corner.
 
 ## 6. Input
 
@@ -122,7 +150,8 @@ The window procedure turns the window's messages into the game's events, with th
 The game reads the mouse's position the same way in other places, and the left button with `GetAsyncKeyState(VK_LBUTTON)` (`0x45FD87`).
 It hides the Windows cursor with `ShowCursor` and draws its own.
 
-`ScreenToClient` of the game's window returns positions in the game's screen, where the window shows the game area.
+`ScreenToClient` of the game's window returns positions in the game's screen, divided by the interface size.
+Outside the client area, the title bar included, and while another window is in front, it returns the last position over the client area, moved out of the 30 pixels along the screen's edge, so the view stops scrolling as soon as the mouse leaves the window.
 `GetAsyncKeyState` reads nothing while another window is in front, so the game doesn't take keys or clicks meant for other windows.
 `ShowCursor` does nothing, and the window procedure hides the Windows cursor over the client area while the window is in front, as for Avernum 4 and 5.
 

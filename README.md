@@ -63,9 +63,11 @@ The game keeps running while its window isn't focused, with its sounds and music
 
 ### Avernum 6
 
-The game runs at the desktop's resolution, without asking for one at startup and without changing the display's.
-It starts in a window that covers the screen, and its game area, where everything happens, fills the window at whatever size the window has, down to 1024 × 768.
-The picture isn't scaled, and the game's Game Area Size setting no longer applies.
+The game no longer asks for a resolution at startup, and never changes the display's.
+It starts in a window that covers the screen, and lays itself out to fill the window at whatever size the window has, as it would at that resolution.
+The game's preferences offer Interface Size in place of Game Area Size: 2x, the default, 3x or 1x.
+In a window too small for the chosen size, the interface gets smaller, so that the game's screen is at least 1024 × 768.
+Pointing at the window's edge scrolls the view, and the view stops scrolling as soon as the mouse leaves the window, and while another window is in front.
 The game keeps running while its window isn't focused, with its sounds, and it doesn't take keys or clicks meant for other windows.
 The DLL doesn't change `Avernum 6 DX.exe`, the DirectX version.
 

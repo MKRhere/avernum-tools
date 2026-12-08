@@ -1,7 +1,7 @@
 //! The window of the games that take the whole screen: a normal, resizable
 //! window, with borderless fullscreen on F11. A game whose picture has a fixed
 //! size is shown scaled, in the picture's aspect; a game that can fit what it
-//! shows to any size is shown unscaled, and fits it to the window.
+//! shows to any size fits it to the window.
 //!
 //! Each game's window code creates the window, takes it here, and draws the
 //! picture into the view when the window repaints and after each frame.
@@ -19,26 +19,26 @@ pub const Size = struct {
 };
 
 pub const Sizing = enum {
-	/// The picture keeps its size, and the window shows it scaled, in its aspect.
-	scaled,
-	/// The window shows the picture unscaled, and the game fits what it shows to the window.
-	unscaled,
+	/// The picture has a fixed size, and the window shows it scaled, in its aspect.
+	fixed,
+	/// The game fits what it shows to the window, and its window code draws it into the whole client area.
+	follows_window,
 };
 
 /// The game's window, once the game has created it.
 pub var handle: ?windows.HWND = null;
 /// The size of the game's picture.
 pub var size: Size = .{ .width = 1024, .height = 768 };
-pub var sizing: Sizing = .scaled;
-/// The smallest client area of an unscaled window.
+pub var sizing: Sizing = .fixed;
+/// The smallest client area of a window that the game follows.
 pub var minimum: Size = .{ .width = 0, .height = 0 };
 /// Whether borderless fullscreen reaches one row below the monitor. A graphics
 /// driver can take an OpenGL window that covers the monitor exactly for
 /// exclusive fullscreen, and then blacks the screen out for a moment whenever
 /// the window comes in front or goes behind another.
 pub var overhang = false;
-/// The part of the client area that shows the picture: scaled, in the
-/// picture's aspect, or unscaled, the part of the picture that fits.
+/// The part of the client area that shows the picture: in the picture's
+/// aspect, or the whole client area for a game that follows the window.
 pub var view: windows.RECT = .{};
 /// Draws the picture into the view; the game's window code sets it.
 pub var present: *const fn () void = nothing;
@@ -80,8 +80,8 @@ fn fit(width: i32, height: i32) Size {
 /// Centres the view in a client area of this size.
 fn setView(width: i32, height: i32) void {
 	const fitted: Size = switch (sizing) {
-		.scaled => fit(width, height),
-		.unscaled => .{ .width = @min(width, size.width), .height = @min(height, size.height) },
+		.fixed => fit(width, height),
+		.follows_window => .{ .width = width, .height = height },
 	};
 
 	view.left = @divTrunc(width - fitted.width, 2);
@@ -111,12 +111,12 @@ fn monitorOf(target: windows.HWND) windows.MONITORINFO {
 	return information;
 }
 
-/// A scaled window centred in the work area, with the largest whole-number
-/// scale of the picture that fits, or the picture made smaller if it doesn't
-/// fit at all. An unscaled window covers the work area.
+/// A window centred in the work area, with the largest whole-number scale of
+/// the picture that fits, or the picture made smaller if it doesn't fit at
+/// all. A window that the game follows covers the work area.
 fn defaultWindowedRect(target: windows.HWND) windows.RECT {
 	const work = monitorOf(target).work;
-	if (sizing == .unscaled)
+	if (sizing == .follows_window)
 		return work;
 	const frame = frameSize(target, windows.WS_OVERLAPPEDWINDOW);
 	const work_width = work.right - work.left;
@@ -193,11 +193,11 @@ fn windowProc(target: windows.HWND, message: windows.UINT, wparam: usize, lparam
 				setFullscreen(!fullscreen);
 			return 0;
 		},
-		windows.WM_SIZING => if (!fullscreen and sizing == .scaled) {
+		windows.WM_SIZING => if (!fullscreen and sizing == .fixed) {
 			keepAspect(target, wparam, @ptrFromInt(@as(usize, @bitCast(lparam))));
 			return 1;
 		},
-		windows.WM_GETMINMAXINFO => if (!fullscreen and sizing == .unscaled) {
+		windows.WM_GETMINMAXINFO => if (!fullscreen and sizing == .follows_window) {
 			const limits: *windows.MINMAXINFO = @ptrFromInt(@as(usize, @bitCast(lparam)));
 			const frame = frameSize(target, @bitCast(windows.GetWindowLongW(target, windows.GWL_STYLE)));
 			limits.min_track_size = .{ .x = minimum.width + frame.x, .y = minimum.height + frame.y };

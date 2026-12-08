@@ -5,11 +5,13 @@
 //! at that size, after switching the display to it or in a window with a
 //! frame. On a large screen it draws its game area, where everything happens,
 //! at most 1600 by 1200 pixels in the middle, as its Game Area Size setting
-//! says. Here the game skips the dialog and its screen has the size of the
-//! desktop, which it draws into a framebuffer object without switching the
-//! display. Its game area is the window's client area, and follows the window
-//! as it changes size; each time the game swaps its buffers, the game area is
-//! copied unscaled into the window of window.zig. The game also reads pixels
+//! says. Here the game skips the dialog and starts with a screen of the
+//! desktop's size, which it draws into framebuffer objects of that size
+//! without switching the display. Its screen then follows the window: it is
+//! the window's client area divided by the interface size, which the
+//! preferences offer in place of Game Area Size, and its game area covers it.
+//! Each time the game swaps its buffers, the screen is copied into the window
+//! of window.zig, scaled by the interface size. The game also reads pixels
 //! back from the front buffer, so a second framebuffer object keeps the last
 //! frame.
 //!
@@ -31,15 +33,60 @@ pub var started = false;
 
 // Avernum 6 v1.0.1.
 
+/// The game's PTK window object, which holds the screen's width and height at
+/// +0x114 and +0x116, for the projection, the viewport and the scissor.
+const window_object: *const usize = @ptrFromInt(0x76A6A0);
+/// The screen's width and height.
+const screen_width: *i16 = @ptrFromInt(0x76B160);
+const screen_height: *i16 = @ptrFromInt(0x76B164);
+/// The screen, a RECT, and the same less 5 pixels on each side.
+const screen_rect: *[4]i32 = @ptrFromInt(0x76A51C);
+const screen_inside: *[4]i32 = @ptrFromInt(0x76A50C);
 /// The game area, a RECT, and the same less 5 pixels on each side.
 const game_area: *[4]i32 = @ptrFromInt(0x76A4FC);
 const game_area_inside: *[4]i32 = @ptrFromInt(0x76A4EC);
 /// Set while the game area is smaller than the screen, which makes the game tell the player how to enlarge it.
 const game_area_smaller: *u8 = @ptrFromInt(0x6A80A2);
+/// The Game Area Size setting, which here chooses the interface size.
+const game_area_size: *const i16 = @ptrFromInt(0x76A55A);
 /// The routine that sets the game area from the Game Area Size setting, at startup and when the setting changes.
 const set_game_area_routine = 0x428B20;
-/// The smallest screen that the startup dialog offers.
+/// The smallest screen, the smallest that the startup dialog offers.
 const smallest_screen: window.Size = .{ .width = 1024, .height = 768 };
+/// The game scrolls its view while the cursor is within this many pixels of the screen's edge (0x431CA3).
+const scroll_band = 30;
+
+/// The title screen places its picture and its menu for the screen's size
+/// when it opens (0x471B60), and keeps them until it opens again: the picture,
+/// a fixed RECT, where its top-left corner goes, the menu's offset, and the
+/// menu items' rectangles before and after the offset.
+const title_picture: *const [4]i32 = @ptrFromInt(0x695F08);
+const title_left: *i16 = @ptrFromInt(0x76254C);
+const title_top: *i16 = @ptrFromInt(0x762548);
+const title_menu_left: *const i16 = @ptrFromInt(0x7624C0);
+const title_menu_top: *i16 = @ptrFromInt(0x7624BC);
+const title_menu_items: *const [8][4]i32 = @ptrFromInt(0x7624C8);
+const title_menu_placed: *[8][4]i32 = @ptrFromInt(0x762C00);
+
+/// An interface size that the preferences offer in place of a Game Area Size.
+const InterfaceSize = struct {
+	scale: f32,
+	label: [:0]const u8,
+	/// The push of the Game Area Size's label, and the label's address.
+	label_push: usize,
+	game_label: u32,
+};
+
+/// The interface sizes, by the setting's value, which is 0 until the player changes it.
+/// The preferences step through the values in order.
+const interface_sizes = [_]InterfaceSize{
+	// Normal
+	.{ .scale = 2, .label = "Interface Size: 2x", .label_push = 0x412A86, .game_label = 0x5AD940 },
+	// Small
+	.{ .scale = 3, .label = "Interface Size: 3x", .label_push = 0x412A7F, .game_label = 0x5AD958 },
+	// Whole Window
+	.{ .scale = 1, .label = "Interface Size: 1x", .label_push = 0x412A70, .game_label = 0x5AD970 },
+};
 
 const CodePatch = struct {
 	address: usize,
@@ -67,6 +114,7 @@ const GL_SCISSOR_TEST = 0x0C11;
 const GL_COLOR_CLEAR_VALUE = 0x0C22;
 const GL_COLOR_BUFFER_BIT = 0x4000;
 const GL_NEAREST = 0x2600;
+const GL_LINEAR = 0x2601;
 const GL_RGBA8 = 0x8058;
 const GL_DEPTH_COMPONENT24 = 0x81A6;
 const GL_READ_FRAMEBUFFER = 0x8CA8;
@@ -103,33 +151,109 @@ var front: u32 = 0;
 var reading_front = false;
 var real_swap_buffers: SwapBuffers = undefined;
 
-// The game area.
+// The game's screen.
 
-/// The game area for the window's view: as large as the view, in the middle of the screen,
-/// where the game also puts what it shows outside the game area, such as its title screen.
-fn area() windows.RECT {
-	const view = window.view;
-	const width = view.right - view.left;
-	const height = view.bottom - view.top;
-	const left = @divTrunc(window.size.width - width, 2);
-	const top = @divTrunc(window.size.height - height, 2);
+/// The game's screen size now, at most the framebuffers' size, window.size.
+var screen: window.Size = .{ .width = 0, .height = 0 };
+/// Whether the window has changed size since the screen was last set.
+var screen_outdated = false;
 
-	return .{ .left = left, .top = top, .right = left + width, .bottom = top + height };
+fn chosenScale() f32 {
+	const setting = game_area_size.*;
+	if (setting < 0 or setting >= interface_sizes.len)
+		return interface_sizes[0].scale;
+	return interface_sizes[@intCast(setting)].scale;
 }
 
-/// Replaces the game's routine at set_game_area_routine.
-fn setGameArea() callconv(.c) void {
-	const rect = area();
+/// The screen for the window's client area at the interface size. In a
+/// window too small for the interface size, the interface gets smaller, so
+/// that the screen is at least the smallest.
+fn screenForWindow() window.Size {
+	const width: f32 = @floatFromInt(window.view.right - window.view.left);
+	const height: f32 = @floatFromInt(window.view.bottom - window.view.top);
+	const smallest_width: f32 = @floatFromInt(smallest_screen.width);
+	const smallest_height: f32 = @floatFromInt(smallest_screen.height);
 
-	if (rect.right <= rect.left or rect.bottom <= rect.top)
+	if (width <= 0 or height <= 0)
+		return screen;
+	const scale = @max(1, @min(chosenScale(), @min(width / smallest_width, height / smallest_height)));
+	return .{
+		.width = @min(window.size.width, @as(i32, @intFromFloat(width / scale))),
+		.height = @min(window.size.height, @as(i32, @intFromFloat(height / scale))),
+	};
+}
+
+/// Gives the game a screen of this size, with the game area covering it.
+/// The game draws it into the framebuffers' bottom-left corner.
+fn setScreen(size: window.Size) void {
+	const object = window_object.*;
+
+	if (object == 0 or size.width <= 0 or size.height <= 0)
 		return;
-	game_area.* = .{ rect.left, rect.top, rect.right, rect.bottom };
-	game_area_inside.* = .{ rect.left + 5, rect.top + 5, rect.right - 5, rect.bottom - 5 };
+	const object_size: *[2]i16 = @ptrFromInt(object + 0x114);
+	object_size.* = .{ @intCast(size.width), @intCast(size.height) };
+	screen_width.* = @intCast(size.width);
+	screen_height.* = @intCast(size.height);
+	screen_rect.* = .{ 0, 0, size.width, size.height };
+	screen_inside.* = .{ 5, 5, size.width - 5, size.height - 5 };
+	game_area.* = screen_rect.*;
+	game_area_inside.* = screen_inside.*;
 	game_area_smaller.* = 0;
+	screen = size;
+	placeTitle();
 }
 
+/// Places the title screen's picture and menu as the title screen does when it opens.
+/// Only the title screen uses them, so they can change while it is closed.
+fn placeTitle() void {
+	const picture = title_picture.*;
+
+	title_left.* = @intCast(@divTrunc(screen.width - (picture[2] - picture[0]), 2));
+	title_top.* = @intCast(@divTrunc(screen.height - (picture[3] - picture[1]), 2));
+	title_menu_top.* = if (screen.height < 800) 0xF0 else if (screen.height < 900) 0xFB else 0x122;
+	for (title_menu_items, title_menu_placed) |item, *placed| {
+		placed.* = .{ item[0] + title_menu_left.*, item[1] + title_menu_top.*, item[2] + title_menu_left.*, item[3] + title_menu_top.* };
+	}
+}
+
+/// Replaces the game's routine at set_game_area_routine, which the game calls
+/// at the end of its startup and when the preferences change.
+fn setGameArea() callconv(.c) void {
+	setScreen(screenForWindow());
+	screen_outdated = false;
+}
+
+/// The screen changes size at the end of the next frame, which the game draws at the size it started.
 fn resized() void {
-	setGameArea();
+	screen_outdated = true;
+}
+
+/// Where the window shows the screen: as large as fits, in the screen's aspect, in the middle.
+/// It fits exactly at the interface size, until the screen catches up with a new window size.
+fn shownView() windows.RECT {
+	const view = window.view;
+	const width: f32 = @floatFromInt(view.right - view.left);
+	const height: f32 = @floatFromInt(view.bottom - view.top);
+
+	if (screen.width <= 0 or screen.height <= 0)
+		return view;
+	const scale = @min(width / @as(f32, @floatFromInt(screen.width)), height / @as(f32, @floatFromInt(screen.height)));
+	const shown_width: i32 = @intFromFloat(@round(@as(f32, @floatFromInt(screen.width)) * scale));
+	const shown_height: i32 = @intFromFloat(@round(@as(f32, @floatFromInt(screen.height)) * scale));
+	const left = view.left + @divTrunc(view.right - view.left - shown_width, 2);
+	const top = view.top + @divTrunc(view.bottom - view.top - shown_height, 2);
+
+	return .{ .left = left, .top = top, .right = left + shown_width, .bottom = top + shown_height };
+}
+
+/// Whether the window shows the screen at a whole multiple of its size, which stays sharp.
+fn shownSharp(shown: windows.RECT) bool {
+	const shown_width = shown.right - shown.left;
+	const shown_height = shown.bottom - shown.top;
+
+	if (screen.width <= 0 or screen.height <= 0 or @rem(shown_width, screen.width) != 0)
+		return false;
+	return shown_height == screen.height * @divExact(shown_width, screen.width);
 }
 
 /// Writes code over the game's, if the game's is what the patch expects.
@@ -155,6 +279,22 @@ fn replaceSetGameArea() void {
 	std.mem.writeInt(i32, jump[1..5], offset, .little);
 	// mov cx, word ptr [0x76A55A], which reads Game Area Size.
 	_ = patchCode(set_game_area_routine, "\x66\x8B\x0D\x5A\xA5\x76\x00", &jump);
+}
+
+fn push(value: u32) [5]u8 {
+	var instruction: [5]u8 = .{ 0x68, 0, 0, 0, 0 };
+	std.mem.writeInt(u32, instruction[1..5], value, .little);
+	return instruction;
+}
+
+/// Gives the preferences' Game Area Size line the interface sizes' labels.
+/// The game formats each label with sprintf, so a label holds no %.
+fn replaceGameAreaSizeLabels() void {
+	inline for (interface_sizes) |size| {
+		const expected = push(size.game_label);
+		const replacement = push(@intCast(@intFromPtr(size.label.ptr)));
+		_ = patchCode(size.label_push, &expected, &replacement);
+	}
 }
 
 // The framebuffers.
@@ -234,13 +374,12 @@ fn drawingOffscreen() bool {
 	return back != 0 and current != null and current == context;
 }
 
-/// Copies the game area of the last frame into the window's view and swaps the window's buffers.
+/// Copies the screen of the last frame into the window, scaled, and swaps the window's buffers.
 /// With copy, the frame that the game has just drawn becomes the last frame first.
 fn present(dc: windows.HDC, copy: bool) windows.BOOL {
 	const target = window.handle orelse return real_swap_buffers(dc);
 	const size = window.size;
-	const view = window.view;
-	const source = area();
+	const view = shownView();
 	const isEnabled = opengl32.system("glIsEnabled", *const fn (u32) callconv(.winapi) u8);
 	const enable = opengl32.system("glEnable", *const fn (u32) callconv(.winapi) void);
 	const disable = opengl32.system("glDisable", *const fn (u32) callconv(.winapi) void);
@@ -267,8 +406,10 @@ fn present(dc: windows.HDC, copy: bool) windows.BOOL {
 	clear(GL_COLOR_BUFFER_BIT);
 	clearColor(clear_colour[0], clear_colour[1], clear_colour[2], clear_colour[3]);
 	// Rows count from the bottom, in the framebuffer and in the window.
-	gl.glBlitFramebuffer(source.left, size.height - source.bottom, source.right, size.height - source.top,
-		view.left, client.bottom - view.bottom, view.right, client.bottom - view.top, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	// Whole multiples of the screen's size stay sharp; other sizes are smoothed.
+	gl.glBlitFramebuffer(0, 0, screen.width, screen.height,
+		view.left, client.bottom - view.bottom, view.right, client.bottom - view.top,
+		GL_COLOR_BUFFER_BIT, if (shownSharp(view)) GL_NEAREST else GL_LINEAR);
 	if (scissor)
 		enable(GL_SCISSOR_TEST);
 	const result = real_swap_buffers(dc);
@@ -291,7 +432,13 @@ fn repaint() void {
 fn swapBuffers(dc: windows.HDC) callconv(.winapi) windows.BOOL {
 	if (!drawingOffscreen())
 		return real_swap_buffers(dc);
-	return present(dc, true);
+	const result = present(dc, true);
+	// Between frames, the game takes a new screen size whole.
+	if (screen_outdated) {
+		setScreen(screenForWindow());
+		screen_outdated = false;
+	}
+	return result;
 }
 
 // The OpenGL functions that opengl32.zig sends here.
@@ -333,7 +480,8 @@ pub fn getIntegerv(name: u32, values: [*]i32) callconv(.winapi) void {
 
 const game_class = "PTK windowTitle";
 
-/// The game creates its window at the size of its screen, without a frame.
+/// The game creates its window at the size of its screen, without a frame,
+/// which is the desktop's size: the largest screen the window can need.
 /// It creates no other visible window of its class.
 fn createWindowExW(extended_style: windows.DWORD, class_name: ?[*:0]const u16, title: ?[*:0]const u16, style: windows.DWORD, x: c_int, y: c_int,
 	width: c_int, height: c_int, parent: ?windows.HWND, menu: ?*anyopaque, instance: ?windows.HINSTANCE, parameter: ?*anyopaque) callconv(.winapi) ?windows.HWND
@@ -342,10 +490,11 @@ fn createWindowExW(extended_style: windows.DWORD, class_name: ?[*:0]const u16, t
 		return windows.CreateWindowExW(extended_style, class_name, title, style, x, y, width, height, parent, menu, instance, parameter);
 	var frame: windows.RECT = .{};
 	_ = windows.AdjustWindowRectEx(&frame, style, 0, extended_style);
-	const screen: window.Size = .{ .width = width - (frame.right - frame.left), .height = height - (frame.bottom - frame.top) };
+	const largest: window.Size = .{ .width = width - (frame.right - frame.left), .height = height - (frame.bottom - frame.top) };
+	screen = largest;
 	const created = windows.CreateWindowExW(extended_style, class_name, title, window.style(style),
-		0, 0, screen.width, screen.height, parent, menu, instance, parameter) orelse return null;
-	window.take(created, screen);
+		0, 0, largest.width, largest.height, parent, menu, instance, parameter) orelse return null;
+	window.take(created, largest);
 	return created;
 }
 
@@ -363,15 +512,38 @@ fn changeDisplaySettingsW(mode: ?*anyopaque, flags: windows.DWORD) callconv(.win
 	return windows.DISP_CHANGE_SUCCESSFUL;
 }
 
-/// Converts a point in the window's client area to the game's screen, where the view shows the game area.
+/// Where the cursor was in the game's screen when it was last over the window's client area.
+var last_cursor: windows.POINT = .{};
+
+/// Converts the cursor's position to the game's screen, which the window
+/// shows scaled. The game calls ScreenToClient only for the cursor.
+///
+/// Beside the picture, as while the screen catches up with a new window
+/// size, the cursor is on the picture's nearest edge, so pushing at the
+/// window's edge scrolls the view as the screen's edge does. Outside the
+/// client area, the title bar included, and while another window is in front,
+/// the cursor stays where it last was, out of the scroll band, so the view
+/// stops scrolling as soon as the mouse leaves the window.
 fn screenToClient(target: windows.HWND, point: *windows.POINT) callconv(.winapi) windows.BOOL {
 	const result = windows.ScreenToClient(target, point);
-	const shown = area();
+	const shown = shownView();
+	const shown_width = shown.right - shown.left;
+	const shown_height = shown.bottom - shown.top;
+	var client: windows.RECT = .{};
 
-	if (result == 0 or target != window.handle or back == 0)
+	if (result == 0 or target != window.handle or back == 0 or shown_width <= 0 or shown_height <= 0)
 		return result;
-	point.x += shown.left - window.view.left;
-	point.y += shown.top - window.view.top;
+	_ = windows.GetClientRect(target, &client);
+	const in_client = point.x >= 0 and point.x < client.right and point.y >= 0 and point.y < client.bottom;
+	if (window.inFront() and window.cursorOverWindow(target) and in_client) {
+		const x = @divFloor((point.x - shown.left) * screen.width, shown_width);
+		const y = @divFloor((point.y - shown.top) * screen.height, shown_height);
+		last_cursor = .{ .x = std.math.clamp(x, 0, screen.width - 1), .y = std.math.clamp(y, 0, screen.height - 1) };
+		point.* = last_cursor;
+	} else {
+		point.x = std.math.clamp(last_cursor.x, scroll_band, @max(scroll_band, screen.width - 1 - scroll_band));
+		point.y = std.math.clamp(last_cursor.y, scroll_band, @max(scroll_band, screen.height - 1 - scroll_band));
+	}
 	return result;
 }
 
@@ -393,7 +565,7 @@ fn replace(library: []const u8, function: []const u8, replacement: usize) usize 
 /// Hooks the game's imports and patches its code; called once when the DLL is loaded into the game.
 pub fn start() void {
 	started = true;
-	window.sizing = .unscaled;
+	window.sizing = .follows_window;
 	window.minimum = smallest_screen;
 	window.overhang = true;
 	window.present = repaint;
@@ -402,6 +574,7 @@ pub fn start() void {
 	for (code_patches) |code_patch|
 		_ = patchCode(code_patch.address, code_patch.expected, code_patch.replacement);
 	replaceSetGameArea();
+	replaceGameAreaSizeLabels();
 	_ = replace("USER32.dll", "CreateWindowExW", @intFromPtr(&createWindowExW));
 	_ = replace("USER32.dll", "SetWindowLongW", @intFromPtr(&setWindowLongW));
 	_ = replace("USER32.dll", "MoveWindow", @intFromPtr(&window.moveWindow));
