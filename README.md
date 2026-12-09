@@ -70,6 +70,7 @@ The game's preferences offer Interface Size in place of Game Area Size: 2x, the 
 In a window too small for the chosen size, the interface gets smaller, so that the game's screen is at least 1024 × 768.
 Pointing at the window's edge scrolls the view, and the view stops scrolling as soon as the mouse leaves the window, and while another window is in front.
 The game keeps running while its window isn't focused, with its sounds, and it doesn't take keys or clicks meant for other windows.
+In the inventory window, Ctrl-click moves an item from the pack onto the ground or into the open container, as a click on an item on the ground already moves it into the pack; Shift-click still splits a stack.
 The DLL doesn't change `Avernum 6 DX.exe`, the DirectX version.
 
 ## 3. The MCP server

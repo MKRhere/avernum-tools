@@ -1,21 +1,24 @@
-//! Ctrl-click in the inventory window of Avernum 4 and 5 moves an item
+//! Ctrl-click in the inventory window of Avernum 4, 5 and 6 moves an item
 //! between the On Ground area and the pack of the member whose inventory is
-//! open, where the game shows the item's description, which right-click shows
-//! too.
+//! open. In Avernum 4 and 5 the game's own Ctrl-click shows the item's
+//! description, which right-click shows too. In Avernum 6 it splits a stack,
+//! which Shift-click does too.
 //!
-//! On the ground, the item's letter key already takes it straight into the
-//! pack: it calls the window's click handler with the area's box as a button,
-//! 100 and up, where a click picks the item up onto the cursor. Ctrl-click
-//! takes the same path, by a change to the handler's code, so the game's own
-//! rules hold: coins go to the party, combat costs action points, an item that
-//! isn't the party's can be seen taken, and a full pack leaves the item on the
-//! cursor.
+//! On the ground in Avernum 4 and 5, the item's letter key already takes it
+//! straight into the pack: it calls the window's click handler with the area's
+//! box as a button, 100 and up, where a click picks the item up onto the
+//! cursor. Ctrl-click takes the same path, by a change to the handler's code,
+//! so the game's own rules hold: coins go to the party, combat costs action
+//! points, an item that isn't the party's can be seen taken, and a full pack
+//! leaves the item on the cursor. In Avernum 6 a click already takes the item
+//! into the pack.
 //!
 //! In the pack, Ctrl-click picks the item up onto the cursor as a click does,
 //! and then calls the handler with the On Ground area's first box as the
 //! button, which puts the item on the cursor down on the ground or in the open
 //! container. If the game can't put it down, the item goes back where it was.
-//! While the On Ground area isn't there, Ctrl-click shows the description.
+//! While the On Ground area isn't there, Ctrl-click does what the game's own
+//! does.
 
 const std = @import("std");
 const common = @import("common");
@@ -31,13 +34,7 @@ pub const Patch = struct {
 	replacement: []const u8,
 };
 
-/// Where the pack's click branch keeps the item's slot.
-pub const SlotRegister = enum {
-	/// EBP, the item's offset from the member's first item.
-	ebp_offset,
-	/// EDI, the item's index among the member's items.
-	edi_index,
-};
+pub const Register = enum { ebp, edi };
 
 pub const Handler = union(enum) {
 	/// handler(button, mode, x, y)
@@ -49,14 +46,18 @@ pub const Handler = union(enum) {
 /// What differs between the games.
 pub const Game = struct {
 	/// Ctrl-click on the ground: in place of the description, the box's letter key's button, and on to the plain click.
-	ground: Patch,
-	/// Ctrl-click in the pack: the call of the Ctrl routine, the test, and the jump to the plain click.
+	/// Null where a click already takes the item into the pack.
+	ground: ?Patch,
+	/// Ctrl-click in the pack: the call of the Ctrl routine, the test, and the jump.
 	pack_branch: usize,
 	pack_branch_expected: []const u8,
-	slot_register: SlotRegister,
-	/// Where the pack's click goes on: to Shift and the plain click, to the description, and to its end.
+	/// The register that holds the item's slot in the pack's branch, and what
+	/// to multiply it by for the item's offset from the member's first item.
+	slot_register: Register,
+	slot_scale: usize,
+	/// Where the pack's click goes on: to Shift and the plain click, to the game's own Ctrl-click, and to its end.
 	plain: usize,
-	description: usize,
+	ctrl: usize,
 	done: usize,
 	/// The game's routine that tells whether Ctrl is down.
 	ctrl_down: usize,
@@ -85,9 +86,10 @@ pub const avernum4: Game = .{
 	},
 	.pack_branch = 0x41F7C7,
 	.pack_branch_expected = "\xE8\x64\xA8\xFE\xFF\x84\xC0\x74\x40",
-	.slot_register = .edi_index,
+	.slot_register = .edi,
+	.slot_scale = item_size,
 	.plain = 0x41F810,
-	.description = 0x41F7D0,
+	.ctrl = 0x41F7D0,
 	.done = 0x41F903,
 	.ctrl_down = 0x40A030,
 	.handler = .{ .position_first = 0x41E280 },
@@ -110,9 +112,10 @@ pub const avernum5: Game = .{
 	},
 	.pack_branch = 0x4100B9,
 	.pack_branch_expected = "\xE8\x72\x6E\x04\x00\x84\xC0\x0F\x84\xAB\x00\x00\x00",
-	.slot_register = .ebp_offset,
+	.slot_register = .ebp,
+	.slot_scale = 1,
 	.plain = 0x410171,
-	.description = 0x4100C6,
+	.ctrl = 0x4100C6,
 	.done = 0x41026C,
 	.ctrl_down = 0x456F30,
 	.handler = .{ .button_first = 0x40EDB0 },
@@ -121,6 +124,29 @@ pub const avernum5: Game = .{
 	.member_items = 0xE56F90,
 	.member_size = 0x152C,
 	.cursor = 0x71EFE8,
+	.empty_item = 0,
+};
+
+/// Avernum 6 v1.0.1: the click handler 0x40C610 and the pack's Ctrl branch at
+/// 0x40DF12, where Ctrl-click and Shift-click go on to split a stack at
+/// 0x40DF28. The On Ground area isn't there while the pack's items can be
+/// marked for sale.
+pub const avernum6: Game = .{
+	.ground = null,
+	.pack_branch = 0x40DF12,
+	.pack_branch_expected = "\xE8\xF9\xB1\x01\x00\x84\xC0\x75\x0D",
+	.slot_register = .edi,
+	.slot_scale = 1,
+	.plain = 0x40DF1B,
+	.ctrl = 0x40DF28,
+	.done = 0x40E011,
+	.ctrl_down = 0x429110,
+	.handler = .{ .button_first = 0x40C610 },
+	.ground_area_hidden = 0x76AB48,
+	.member = 0x6B3D28,
+	.member_items = 0x9A9240,
+	.member_size = 0x1620,
+	.cursor = 0xF36FB0,
 	.empty_item = 0,
 };
 
@@ -183,14 +209,10 @@ fn packClick(slot: u32) callconv(.c) usize {
 	if (ctrl_down() == 0)
 		return game.plain;
 	if (hidden.* != 0 or member.* < 0 or exists(cursor))
-		return game.description;
-	const offset = switch (game.slot_register) {
-		.ebp_offset => slot,
-		.edi_index => slot * item_size,
-	};
-	const item = itemAt(game.member_items + @as(usize, @intCast(member.*)) * game.member_size + offset);
+		return game.ctrl;
+	const item = itemAt(game.member_items + @as(usize, @intCast(member.*)) * game.member_size + slot * game.slot_scale);
 	if (!exists(item))
-		return game.description;
+		return game.ctrl;
 	cursor.* = item.*;
 	empty(item);
 	clickGroundArea();
@@ -228,13 +250,14 @@ fn packClickFromEdi() callconv(.naked) void {
 /// Changes the inventory window's code; called once when the DLL is loaded into the game.
 pub fn start(started: *const Game) void {
 	game = started;
-	_ = common.image.patchCode(game.ground.address, game.ground.expected, game.ground.replacement);
+	if (game.ground) |ground|
+		_ = common.image.patchCode(ground.address, ground.expected, ground.replacement);
 
 	// call the routine above; jmp eax; and NOPs over the rest of the branch.
 	var branch: [16]u8 = @splat(0x90);
 	const routine = switch (game.slot_register) {
-		.ebp_offset => @intFromPtr(&packClickFromEbp),
-		.edi_index => @intFromPtr(&packClickFromEdi),
+		.ebp => @intFromPtr(&packClickFromEbp),
+		.edi => @intFromPtr(&packClickFromEdi),
 	};
 	const length = game.pack_branch_expected.len;
 	branch[0] = 0xE8;

@@ -35,7 +35,8 @@ Each game has its own part in the window, the agent and the server:
 | Blades of Avernum | `src/windowing/gdi.c` | – | – |
 
 `src/windowing/gdi.c` is the window code of the games that draw with GDI, with a `struct game` for each that holds what differs between them.
-`src/windowing/directdraw.zig` is the window code of the games that draw with DirectDraw, with a `Game` for each, and `src/windowing/inventory.zig` changes Ctrl-click in their inventory window.
+`src/windowing/directdraw.zig` is the window code of the games that draw with DirectDraw, with a `Game` for each.
+`src/windowing/inventory.zig` changes Ctrl-click in the inventory window of Avernum 4, 5 and 6.
 Both it and `src/windowing/opengl.zig` show the game in the resizable window of `src/windowing/window.zig`, scaled or unscaled.
 `src/windowing/opengl32.zig` is the root of `opengl32.dll`, which passes the functions that `src/windowing/opengl32_exports.zig` lists on to the system's `opengl32.dll`.
 Everything is Zig except Avernum 3's backend and `gdi.c`, which are C.

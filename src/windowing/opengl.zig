@@ -25,6 +25,7 @@
 const std = @import("std");
 const common = @import("common");
 const windows = common.windows;
+const inventory = @import("inventory.zig");
 const opengl32 = @import("opengl32.zig");
 const window = @import("window.zig");
 
@@ -562,6 +563,7 @@ pub fn start() void {
 		_ = patchCode(code_patch.address, code_patch.expected, code_patch.replacement);
 	replaceSetGameArea();
 	replaceGameAreaSizeLabels();
+	inventory.start(&inventory.avernum6);
 	_ = replace("USER32.dll", "CreateWindowExW", @intFromPtr(&createWindowExW));
 	_ = replace("USER32.dll", "SetWindowLongW", @intFromPtr(&setWindowLongW));
 	_ = replace("USER32.dll", "MoveWindow", @intFromPtr(&window.moveWindow));

@@ -13,6 +13,7 @@ The window behaviour comes from running a copy of the game on a 2880×1800 displ
 5. OpenGL
 6. Input
 7. Running in the background
+8. Inventory
 
 ## 1. Executables
 
@@ -164,3 +165,29 @@ While the game's window is the foreground window, the window procedure leaves `W
 The window procedure validates the window after it shows the last frame for `WM_PAINT`.
 
 The game creates its sound buffers with `DSBCAPS_GLOBALFOCUS` (`0x492081`), so its sounds keep playing while another window is in front.
+
+## 8. Inventory
+
+`0x40C610(button, mode, x, y)` handles a click in the inventory window, or a key that stands for one, as `0x40EDB0` does in Avernum 5 (section 7 of `docs/avernum5/window.md`).
+A left click passes button −1 and mode 0 (`0x45561A`), a right click mode 1 (`0x455A53`), and the keys a to l pass the box as the button, 100 and up, at no point (`0x45F53B`).
+The window's areas are loops over boxes, each tested against the point or the button:
+
+| Area | Loop | Boxes |
+|---|---|---|
+| On Ground, while `[0x76AB48]` is 0 | `0x40C910`, boxes 0 to 11 | `0x6B3C68` |
+| Equipped items | `0x40D5E0`, slots 0 to 12 | `0x6B3918` |
+| Quick use | `0x40D830`, slots 13 to 16 | `0x6B3918` |
+| Pack | `0x40DC70`, slots 17 to 52 | `0x6B3918` |
+
+`[0x76AB48]` is set while a merchant has the window open to sell, and then a click on an item in the pack marks it for sale.
+The member whose inventory is open is `[0x6B3D28]`, and a member's items start at `0x9A9240 + member × 0x1620`, `0x44` bytes each.
+The item on the cursor is at `0xF36FB0`, and an empty item's first word is −1.
+`0x429110` tells whether Ctrl is down, and `0x4290A0` whether Shift is.
+
+A click on an item on the ground puts it straight in the pack with `0x44D580` (`0x40CE36`), or on the cursor if `0x44D580` fails.
+A click on the On Ground area while an item is on the cursor puts it down where the member stands with `0x43CAF0` (`0x40CA1C`), or in the open container at the container's place while `[0x6B2410]` isn't 0 (`0x40CB09`).
+A click on an item in the pack picks it up onto the cursor (`0x40DFAD`), and Ctrl-click or Shift-click on a stack asks how many to pick up (`0x40DF12`).
+
+`opengl32.dll` changes Ctrl-click in the pack (`src/windowing/inventory.zig`).
+The branch at `0x40DF12` calls `opengl32.dll` and goes on where it says: without Ctrl to the Shift test, `0x40DF1B`, while the On Ground area isn't there to the stack's test, `0x40DF28`, and otherwise to the branch's end, `0x40E011`, which brings the member up to date.
+Before that, `opengl32.dll` picks the item up onto the cursor as the plain click does and calls the handler with button 100, which puts it down on the ground or in the open container; if the item is still on the cursor, it goes back to its slot.
