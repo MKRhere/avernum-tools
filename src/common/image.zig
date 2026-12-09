@@ -1,5 +1,6 @@
-//! The headers of the executable that the process runs, and its import table.
-//! Everything here is built for 32-bit x86, so the executable is a PE32 image.
+//! The headers of the executable that the process runs, its import table, and
+//! changes to its code. Everything here is built for 32-bit x86, so the
+//! executable is a PE32 image.
 
 const std = @import("std");
 const windows = @import("windows.zig");
@@ -115,6 +116,22 @@ pub fn importSlot(library: []const u8, function: Import) ?*usize {
 		}
 	}
 	return null;
+}
+
+/// Writes code over the executable's, if its code at the address is what the
+/// caller expects, and returns whether it did.
+pub fn patchCode(address: usize, expected: []const u8, replacement: []const u8) bool {
+	const code: [*]u8 = @ptrFromInt(address);
+	var protection: windows.DWORD = undefined;
+
+	if (!std.mem.eql(u8, code[0..expected.len], expected))
+		return false;
+	if (windows.VirtualProtect(code, replacement.len, windows.PAGE_EXECUTE_READWRITE, &protection) == 0)
+		return false;
+	@memcpy(code[0..replacement.len], replacement);
+	_ = windows.VirtualProtect(code, replacement.len, protection, &protection);
+	_ = windows.FlushInstructionCache(windows.GetCurrentProcess(), code, replacement.len);
+	return true;
 }
 
 /// Replaces an import of the executable and returns what was there, or 0 if the executable doesn't import it.

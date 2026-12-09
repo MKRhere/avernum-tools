@@ -60,6 +60,7 @@ Its own cursor follows the mouse over the game while the window is in front, and
 In Avernum 5, pointing at the edge of the game's picture scrolls the view, as the edge of the screen does in fullscreen, and so does the black area beside a picture narrower than the window.
 The view stops scrolling as soon as the mouse leaves the window's inside, onto the title bar, the frame or anything else, and while another window is in front.
 The game keeps running while its window isn't focused, with its sounds and music, and it doesn't take keys or clicks meant for other windows.
+In the inventory window, Ctrl-click moves an item from the ground straight into the pack, as the item's letter key does, and from the pack onto the ground or into the open container; right-click still shows an item's description.
 
 ### Avernum 6
 

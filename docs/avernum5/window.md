@@ -11,6 +11,7 @@ The addresses come from static analysis and were checked against the running gam
 4. Input
 5. Running in the background
 6. Fullscreen
+7. Inventory
 
 ## 1. Executable
 
@@ -85,3 +86,29 @@ The game creates its sound buffers without `DSBCAPS_GLOBALFOCUS`, so DirectSound
 F11 switches between the window and borderless fullscreen on the window's monitor, as in Avernum 3.
 The window procedure takes F11 from `WM_KEYDOWN`, and the keyboard reads clear its scan code, so the game never sees it.
 Leaving fullscreen puts the window back where it was.
+
+## 7. Inventory
+
+`0x40EDB0(button, mode, x, y)` handles a click in the inventory window, or a key that stands for one.
+The window's areas are loops over boxes, each tested against the point or the button:
+
+| Area | Loop | Ctrl-click |
+|---|---|---|
+| On Ground, while `[0x559158]` is 0 | boxes 0 to 11, the counter at `[esp + 0x14]`, the items at `0x4B70C8` | `0x40F26A` |
+| Equipped items | slots 0 to 12 | `0x40F9F1` |
+| Quick use | slots 13 to 16 | `0x40FD19` |
+| Pack | slots 17 to 49, EBP the slot's offset | `0x4100B9` |
+
+The member whose inventory is open is `[0x4B3A40]`, and a member's items start at `0xE56F90 + member × 0x152C`, `0x44` bytes each.
+The item on the cursor is at `0x71EFE8`, and an empty item's first word is −1.
+`0x456F30` tells whether Ctrl is down, and `0x456ED0` whether Shift is.
+
+A click on an item on the ground picks it up onto the cursor (`0x40F477`).
+The keys a to l call the handler with the box as the button, 100 and up (`0x456000`), and for such a button the handler puts the item straight in the pack with `0x446AF0` (`0x40F432`), or on the cursor if the pack has no room.
+A click on the On Ground area while an item is on the cursor puts it down on the ground with `0x437730` (`0x40F09A`), or in the open container while `[0x4AFAF4]` is set.
+A click on an item in the pack picks it up onto the cursor (`0x410203`), Shift-click on a stack opens `0x412640` in mode 3, the window that asks how many to pick up (`0x4101F9`), and Ctrl-click shows the item's description, as right-click does.
+
+`ddraw.dll` changes Ctrl-click (`src/windowing/inventory.zig`).
+On the ground, the Ctrl branch sets the button to the box's 100 and up and goes on to the click's own path (`0x40F273`), so Ctrl-click does what the box's letter key does.
+In the pack, the branch calls `ddraw.dll` and goes on where it says (`0x4100B9`): without Ctrl to the plain click, while the On Ground area isn't there to the description, and otherwise to the branch's end, `0x41026C`, which brings the member up to date.
+Before that, `ddraw.dll` picks the item up onto the cursor as the plain click does and calls the handler with button 100, which puts it down on the ground or in the open container; if the item is still on the cursor, it goes back to its slot.

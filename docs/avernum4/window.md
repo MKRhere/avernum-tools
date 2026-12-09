@@ -13,6 +13,7 @@ The window behaviour comes from running a copy of the game on a 2880×1800 displ
 4. The window
 5. Input
 6. Running in the background
+7. Inventory
 
 ## 1. Executable
 
@@ -96,3 +97,22 @@ Unlike Avernum 5, Avernum 4 doesn't scroll its view at the screen's edges.
 When the game's window is deactivated, `WM_ACTIVATEAPP` sets `[0x15F2A59]` and saves the buffer into a surface in system memory, `[0x15B3414]`, and the game stops.
 When it is activated again, the game restores its surfaces with `0x4071B0` and redraws.
 `ddraw.dll` doesn't pass `WM_ACTIVATEAPP` for deactivation on to the game, so it keeps running behind other windows.
+
+## 7. Inventory
+
+The inventory window works as section 7 of `docs/avernum5/window.md` describes for Avernum 5, and `ddraw.dll` changes Ctrl-click in the same way, with these addresses:
+
+| Address | What it is |
+|---|---|
+| `0x41E280(x, y, button, mode)` | the handler of a click in the window, or of a key that stands for one |
+| `[0x15F25AE]` | not 0 while the window shows no On Ground area |
+| `[ebp − 0x630]` | the counter of the handler's loops over boxes and slots |
+| `0x41E740`, `0x41E749` | the Ctrl branch of the On Ground area, and where `ddraw.dll` changes it |
+| `0x41F7C7` | the Ctrl branch of the pack, slots 17 to 49, with the slot's index in EDI |
+| `0x41F810`, `0x41F7D0`, `0x41F903` | where the pack's branch goes on: Shift and the plain click, the description, and its end |
+| `0x40A030` | whether Ctrl is down |
+| `[0x15F2618]`, `0xEC5D64`, `0x1420` | the member whose inventory is open, the first member's first item, and the size of a member's record |
+| `0x15F21AC` | the item on the cursor |
+| `0x43F2F0` | empties the item in ECX |
+
+The keys a to l call the handler with the box as the button, 100 and up (`0x409440`), and for such a button the handler puts the item straight in the pack (`0x41E92F`).

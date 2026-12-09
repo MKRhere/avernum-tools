@@ -28,6 +28,7 @@ const directx = common.directx;
 const surface = directx.surface;
 const direct_input = directx.direct_input;
 const direct_sound = directx.direct_sound;
+const inventory = @import("inventory.zig");
 const window = @import("window.zig");
 
 const game_width = 1024;
@@ -41,12 +42,14 @@ pub const Game = struct {
 	/// The band along the screen's edges in which the game scrolls its view
 	/// while its cursor is there, in game pixels, or 0 for a game that doesn't.
 	scroll_band: i32,
+	/// The inventory window's code that Ctrl-click changes.
+	inventory: *const inventory.Game,
 };
 
 /// Avernum 4 v1.0.1 moves its cursor at 0x407E96 and doesn't scroll at the screen's edges.
-pub const avernum4: Game = .{ .cursor_x = 0x956260, .cursor_y = 0x956264, .scroll_band = 0 };
+pub const avernum4: Game = .{ .cursor_x = 0x956260, .cursor_y = 0x956264, .scroll_band = 0, .inventory = &inventory.avernum4 };
 /// Avernum 5 v1.0.1 moves its cursor at 0x454393 and scrolls within 30 pixels of the screen's edges (0x42F570).
-pub const avernum5: Game = .{ .cursor_x = 0x4A2768, .cursor_y = 0x4A276C, .scroll_band = 30 };
+pub const avernum5: Game = .{ .cursor_x = 0x4A2768, .cursor_y = 0x4A276C, .scroll_band = 30, .inventory = &inventory.avernum5 };
 
 var game: *const Game = &avernum5;
 
@@ -414,4 +417,5 @@ pub fn start(started: *const Game) void {
 	const direct_sound_create = replace("DSOUND.dll", .{ .ordinal = 1 }, @intFromPtr(&directSoundCreate));
 	if (direct_sound_create != 0)
 		real_direct_sound_create = @ptrFromInt(direct_sound_create);
+	inventory.start(game.inventory);
 }

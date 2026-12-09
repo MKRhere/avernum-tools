@@ -256,20 +256,7 @@ fn shownSharp(shown: windows.RECT) bool {
 	return shown_height == screen.height * @divExact(shown_width, screen.width);
 }
 
-/// Writes code over the game's, if the game's is what the patch expects.
-fn patchCode(address: usize, expected: []const u8, replacement: []const u8) bool {
-	const code: [*]u8 = @ptrFromInt(address);
-	var protection: windows.DWORD = undefined;
-
-	if (!std.mem.eql(u8, code[0..expected.len], expected))
-		return false;
-	if (windows.VirtualProtect(code, replacement.len, windows.PAGE_EXECUTE_READWRITE, &protection) == 0)
-		return false;
-	@memcpy(code[0..replacement.len], replacement);
-	_ = windows.VirtualProtect(code, replacement.len, protection, &protection);
-	_ = windows.FlushInstructionCache(windows.GetCurrentProcess(), code, replacement.len);
-	return true;
-}
+const patchCode = common.image.patchCode;
 
 /// Makes the game's routine jump to setGameArea.
 fn replaceSetGameArea() void {
