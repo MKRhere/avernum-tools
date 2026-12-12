@@ -4,9 +4,10 @@
 //! handles one per pass, and when there is none and the game is active it runs
 //! one frame (0x454110), which reads the input and does everything else. The
 //! backend redirects the loop's call of the frame function to a function of its
-//! own, which gives the core a turn and then runs the frame. The core so gets a
-//! turn before every frame, when the game's state is consistent; the game has
-//! no other loop, so it is never somewhere the core can't reach.
+//! own, which records what changed for the events request (events.zig), gives
+//! the core a turn and then runs the frame. The core so gets a turn before
+//! every frame, when the game's state is consistent; the game has no other
+//! loop, so it is never somewhere the core can't reach.
 //!
 //! The loop holds PeekMessageW in a register, so replacing that import, as the
 //! Avernum 3 backend replaces GetMessageA, would have no effect.
@@ -19,6 +20,7 @@ const common = @import("common");
 const core = @import("root");
 const act = @import("act.zig");
 const actions = @import("actions.zig");
+const events = @import("events.zig");
 const input = @import("input.zig");
 const inventory = @import("inventory.zig");
 const items = @import("items.zig");
@@ -69,6 +71,7 @@ fn frame() callconv(.c) void {
 		return;
 	}
 	input.hook();
+	events.record();
 	core.agent_turn();
 	run_frame();
 }

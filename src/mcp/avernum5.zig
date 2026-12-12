@@ -1,6 +1,7 @@
 //! Avernum 5 v1.0.1 (Spiderweb Software, 2008), as GOG sells it for Windows.
 
 const game = @import("game.zig");
+const watch = @import("watch.zig");
 const Tool = game.Tool;
 
 pub const description = game.Game{
@@ -8,7 +9,8 @@ pub const description = game.Game{
 	.server_name = "avernum5",
 	.instructions = "Plays Avernum 5 (Spiderweb Software, 2008) through an agent inside the running game. " ++
 		"Call state to see the party and what the game is asking, move to walk, and press for the game's keys. " ++
-		"Every action returns once the game takes input again, with the new message log lines.",
+		"Every action returns once the game takes input again, with the new message log lines. " ++
+		"To follow a person playing instead, call watch, and call it again after each result.",
 	// Avernum 4 and 6 have windows of the same class.
 	.window_class = "WINXCLASS",
 	.window_title = "Avernum 5",
@@ -372,6 +374,16 @@ const tools = [_]Tool{
 		.description = "Starts Avernum 5 if it isn't running.",
 		.schema = "{\"type\":\"object\",\"properties\":{\"executable\":{\"type\":\"string\"," ++
 			"\"description\":\"Path of Avernum 5.exe. Default: C:\\\\GOG Games\\\\Avernum 5\\\\Avernum 5.exe.\"}}}",
+	},
+	.{
+		.name = "watch",
+		.kind = .watch,
+		.description = watch.description(watch.log_event ++ ", " ++ watch.common_events ++ ", dialog (a script's " ++
+			"message or a conversation, which share a screen, with its text and options, as state gives them), " ++
+			"party (a party member dying or coming back to life), " ++ watch.last_events, "mode, the screen over " ++
+			"the world if any, area, position, each member's health and energy, and in combat the acting member " ++
+			"and the enemies' names."),
+		.schema = watch.schema,
 	},
 	.{
 		.name = "reload_agent",

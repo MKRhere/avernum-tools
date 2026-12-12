@@ -1,0 +1,260 @@
+//! What happens in Avernum 5 while a person plays, for the events request that
+//! the MCP server's watch tool reads (core.zig).
+//!
+//! record runs before each frame, from the backend's hook, when the game's
+//! state is consistent. It compares the state with what it saw before the last
+//! frame and records what changed: new message log lines, which tell each
+//! attack, spell and find, the mode, the area, the script's message or
+//! conversation on the screen that the two share, a party member dying, and the
+//! quests. While nothing changes, as while the game sits idle, nothing is
+//! recorded.
+
+const std = @import("std");
+const common = @import("common");
+const json = common.json;
+const windows = common.windows;
+const core = @import("root");
+const game = @import("game.zig");
+const quests = @import("quests.zig");
+const state = @import("state.zig");
+
+/// How often the snapshot is written again while nothing else is recorded, in milliseconds.
+const snapshot_interval = 1000;
+
+var started = false;
+var last_log: usize = 0;
+var last_mode: i16 = game.mode_title;
+var last_area: game.Text = undefined;
+var last_area_length: usize = 0;
+var last_exists: [game.party_slots]bool = @splat(false);
+var last_alive: [game.party_slots]bool = @splat(false);
+var last_quests: [quests.quest_count]u8 = @splat(0);
+/// The message or conversation on screen as JSON, compared whole, since its text changes in place.
+var last_dialog: json.Buffer = .{};
+var current: json.Buffer = .{};
+var last_snapshot: u32 = 0;
+
+fn modeName(mode: i16) ?[]const u8 {
+	return switch (mode) {
+		game.mode_title => "title",
+		game.mode_world => "world",
+		game.mode_combat => "combat",
+		else => null,
+	};
+}
+
+fn writeMode(out: *json.Writer, mode: i16) void {
+	out.key("mode");
+	if (modeName(mode)) |name|
+		out.string(name)
+	else
+		out.int(mode);
+}
+
+/// The names of the hostile creatures that the party can see, which say how a fight goes.
+fn writeEnemyNames(out: *json.Writer) void {
+	var buffer: game.Text = undefined;
+	const centre = game.creature(game.mover() orelse return);
+
+	out.key("enemies");
+	out.arrayBegin();
+	for (game.party_slots..game.creature_count) |index| {
+		const creature = game.creature(index);
+		const away = @max(@abs(creature.x() - centre.x()), @abs(creature.y() - centre.y()));
+
+		if (creature.exists() and creature.onLevel() and creature.health() >= 0 and creature.attitude() == .hostile and
+			away <= state.creature_range and creature.visible())
+			out.string(creature.name(&buffer));
+	}
+	out.arrayEnd();
+}
+
+/// The log index that the game writes next, or the last one seen if the game's is out of range.
+fn logNext() usize {
+	const next = game.log_next.*;
+	return if (next >= 0 and next < game.log_lines) @intCast(next) else last_log;
+}
+
+fn recordLog() bool {
+	const next = logNext();
+	var line: game.Text = undefined;
+	var writer: ?*json.Writer = null;
+	var index = last_log;
+
+	while (index != next) : (index = (index + 1) % game.log_lines) {
+		const text = game.logLine(index, &line);
+		if (text.len == 0)
+			continue;
+		if (writer == null) {
+			writer = core.event_begin("log");
+			writer.?.key("lines");
+			writer.?.arrayBegin();
+		}
+		writer.?.string(text);
+	}
+	last_log = next;
+	const out = writer orelse return false;
+	out.arrayEnd();
+	core.event_end();
+	return true;
+}
+
+fn recordModeAndArea(mode: i16) bool {
+	var recorded = false;
+	var area: game.Text = undefined;
+	var text: []const u8 = "";
+
+	if (mode != game.mode_title) {
+		if (game.mover()) |index|
+			text = game.area(game.creature(index).x(), game.creature(index).y(), &area);
+	}
+	if (started and mode != last_mode) {
+		const out = core.event_begin("mode");
+		writeMode(out, mode);
+		if (mode == game.mode_combat)
+			writeEnemyNames(out);
+		core.event_end();
+		recorded = true;
+	}
+	if (started and text.len > 0 and !std.mem.eql(u8, text, last_area[0..last_area_length])) {
+		const out = core.event_begin("area");
+		out.key("area");
+		out.string(text);
+		core.event_end();
+		recorded = true;
+	}
+	@memcpy(last_area[0..text.len], text);
+	last_area_length = text.len;
+	return recorded;
+}
+
+/// A party member dying or coming back to life. Members who join or leave, as when a game loads, aren't news.
+fn recordParty(news: bool) bool {
+	var recorded = false;
+	var buffer: game.Text = undefined;
+
+	for (0..game.party_slots) |index| {
+		const exists = game.creature(index).exists();
+		const alive = game.inParty(index);
+
+		if (news and exists and last_exists[index] and alive != last_alive[index]) {
+			const out = core.event_begin("party");
+			out.key("name");
+			out.string(game.creature(index).name(&buffer));
+			out.key("status");
+			out.string(if (alive) "alive" else "dead");
+			core.event_end();
+			recorded = true;
+		}
+		last_exists[index] = exists;
+		last_alive[index] = alive;
+	}
+	return recorded;
+}
+
+fn recordQuests(news: bool) bool {
+	var changed = false;
+
+	for (0..quests.quest_count) |quest| {
+		const quest_state = quests.states[quest];
+		if (quest_state != last_quests[quest])
+			changed = true;
+		last_quests[quest] = quest_state;
+	}
+	if (!news or !changed)
+		return false;
+	quests.writeNames(core.event_begin("quests"));
+	core.event_end();
+	return true;
+}
+
+/// The script's message or conversation on screen, when it appears or its text changes.
+fn recordDialog() bool {
+	var out = json.Writer.init(&current);
+
+	current.clear();
+	if (game.screen.* == game.screen_dialog) {
+		out.objectBegin();
+		state.writeDialog(&out);
+		out.objectEnd();
+	}
+	const changed = !std.mem.eql(u8, current.items(), last_dialog.items());
+	last_dialog.clear();
+	last_dialog.append(current.items());
+	if (!changed or !started or current.length == 0)
+		return false;
+	state.writeDialog(core.event_begin("dialog"));
+	core.event_end();
+	return true;
+}
+
+/// The party's state that the events request returns with the events.
+fn writeSnapshot(mode: i16) void {
+	const out = core.snapshot_begin();
+	var buffer: game.Text = undefined;
+	var line: [256]u8 = undefined;
+
+	writeMode(out, mode);
+	if (game.screen.* != 0) {
+		out.key("screen");
+		out.int(game.screen.*);
+	}
+	if (mode != game.mode_title) {
+		if (last_area_length > 0) {
+			out.key("area");
+			out.string(last_area[0..last_area_length]);
+		}
+		if (game.mover()) |index| {
+			out.key("position");
+			out.arrayBegin();
+			out.int(game.creature(index).x());
+			out.int(game.creature(index).y());
+			out.arrayEnd();
+		}
+		if (mode == game.mode_combat) {
+			out.key("acting");
+			out.int(game.acting.*);
+		}
+		out.key("party");
+		out.arrayBegin();
+		for (0..game.party_slots) |index| {
+			const member = game.creature(index);
+			if (!member.exists())
+				continue;
+			out.string(std.fmt.bufPrint(&line, "{s} {d}/{d} HP {d}/{d} energy{s}", .{
+				member.name(&buffer), member.health(),    member.healthMax(),
+				member.energy(),      member.energyMax(), if (game.inParty(index)) "" else " dead",
+			}) catch "");
+		}
+		out.arrayEnd();
+		if (mode == game.mode_combat)
+			writeEnemyNames(out);
+	}
+	core.snapshot_end();
+	last_snapshot = windows.GetTickCount();
+}
+
+/// Records what changed since the last frame; called from the backend's hook before each frame.
+pub fn record() void {
+	const mode = game.mode.*;
+	// Loading a game from the title screen brings in its party and quests, which aren't news.
+	const news = started and mode != game.mode_title and last_mode != game.mode_title;
+	var recorded = false;
+
+	if (!started)
+		last_log = logNext();
+	if (recordLog())
+		recorded = true;
+	if (recordModeAndArea(mode))
+		recorded = true;
+	if (recordParty(news))
+		recorded = true;
+	if (recordQuests(news))
+		recorded = true;
+	if (recordDialog())
+		recorded = true;
+	last_mode = mode;
+	if (!started or recorded or windows.GetTickCount() -% last_snapshot >= snapshot_interval)
+		writeSnapshot(mode);
+	started = true;
+}

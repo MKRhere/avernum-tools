@@ -108,7 +108,7 @@ The server may load the agent while the game is still starting, before the backe
 
 The events request, for the `watch` tool, doesn't go to the game's thread.
 The backend records events there as the game changes, through `event_begin`, `event_end`, `snapshot_begin` and `snapshot_end` in `src/agent/core.h`, and the core answers the request on the pipe thread from the last 256, so the server can ask often without waiting for the game.
-Avernum 3's backend records them in `src/agent/avernum3/events.c` each time the game waits for input.
+Avernum 3's backend records them in `src/agent/avernum3/events.c` each time the game waits for input, and Avernum 5's in `src/agent/avernum5/events.zig` before each frame.
 In the server, a thread reads stdin, so that while a `watch` call waits, the main thread asks the agent for events every 250 milliseconds between the other requests, and answers the call when `src/mcp/watch.zig` says it is due.
 
 A backend is a `Backend` (`src/agent/core.zig`, and `src/agent/core.h` for C):

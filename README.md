@@ -247,12 +247,13 @@ Walls and other impassable tiles beyond the explored ground don't count, and an 
 
 ### Watching a person play
 
-With `watch`, a model follows a person playing Avernum 3 instead of playing itself, in any MCP client.
+With `watch`, a model follows a person playing Avernum 3 or 5 instead of playing itself, in any MCP client.
 A call waits until something happens and returns what happened since the last result; the model calls it again after each result, and writes any comment in the same message as that call, since ending its turn stops the watching.
 Other tools answer while a `watch` call waits, and the first call returns at once with where the party is.
 
 A result's `events` list, in order, the game's message log lines, which tell each attack, hit, spell and find, combat starting and ending, the party entering an area, the dialogs and conversations the game shows, a party member's status changing, the current quests when they change, and the game closing or starting.
-`now` gives the mode, area and position, each member's health and spell points, and in combat the acting member and the enemies' names.
+Avernum 5 shows a script's message and a conversation on the same screen, and both come as `dialog`.
+`now` gives the mode, area and position, each member's health and spell points (energy in Avernum 5), and in combat the acting member and the enemies' names.
 
 A result goes out half a second after an event worth telling at once, such as combat starting or a conversation's next text, so that what follows straight after comes with it.
 Log lines alone, such as a fight's attacks, go out after two quiet seconds, or after 30 seconds while more keep coming, so a fight comes over several results.
@@ -287,6 +288,7 @@ A client that allows long tool calls can wait longer.
 | `sell` | Sells an item from a party member's pack, or part of a stack, while a merchant has the inventory open to sell, as a click on its Coins icon does; the state gives each pack item's sell price then. |
 | `saves`, `save`, `load` | Lists the slots that hold a game; saves to a slot, the first empty one unless one is given; loads a slot, also from the title screen. |
 | `screenshot` | The game's screen as the game last drew it, 1024 × 768 pixels before scaling. The game doesn't need to be in front. |
+| `watch` | Follows a person playing: waits until something happens in the game and returns what happened since the last result; see Watching a person play. |
 | `launch` | Starts the game if it isn't running. |
 | `reload_agent` | Loads a new build of the agent into the running game. |
 

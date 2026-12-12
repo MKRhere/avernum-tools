@@ -1,6 +1,7 @@
 //! Avernum 3 (Spiderweb Software, 2002), as GOG sells it for Windows.
 
 const game = @import("game.zig");
+const watch = @import("watch.zig");
 const Tool = game.Tool;
 
 pub const description = game.Game{
@@ -471,23 +472,11 @@ const tools = [_]Tool{
 	.{
 		.name = "watch",
 		.kind = .watch,
-		.description = "Follows a person playing the game: waits until something happens and returns what happened " ++
-			"since the last result. events lists, in order: log (the game's message log lines: each attack, hit, " ++
-			"spell, find and message; a fight comes over several results, each with the lines since the one " ++
-			"before), mode (combat starting or ending, with the enemies' names), area (the party entering an " ++
-			"area), dialog and conversation (what the game shows, with its text and options, as state gives " ++
-			"them), party (a party member's status changing, such as dying), quests (the current quests, when " ++
-			"they change) and game (the game closing or starting). now is the party's state as the result goes " ++
-			"out: mode, area, position, each member's health and spell points, and in combat the acting member " ++
-			"and the enemies' names. While the party walks about with nothing else happening, a result with no " ++
-			"events and only now says where the party is, every few minutes at most. Nothing is returned while " ++
-			"the game sits idle: when wait seconds pass with nothing to report, events is empty and now is left " ++
-			"out. The first call returns at once with now. To keep watching, call watch again straight after " ++
-			"each result, with any comment in the same message as that call, since ending the turn stops the " ++
-			"watching. Other tools answer while a watch call waits.",
-		.schema = "{\"type\":\"object\",\"properties\":{\"wait\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":3600," ++
-			"\"description\":\"The most seconds to wait for something to happen. Default 50, or the server's " ++
-			"AVERNUM_WATCH_WAIT environment variable. A client that allows long tool calls can wait longer.\"}}}",
+		.description = watch.description(watch.log_event ++ ", " ++ watch.common_events ++ ", dialog and " ++
+			"conversation (what the game shows, with its text and options, as state gives them), party (a party " ++
+			"member's status changing, such as dying), " ++ watch.last_events, "mode, area, position, each member's " ++
+			"health and spell points, and in combat the acting member and the enemies' names."),
+		.schema = watch.schema,
 	},
 	.{
 		.name = "reload_agent",

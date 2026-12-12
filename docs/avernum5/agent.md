@@ -41,6 +41,12 @@ The keyboard and the mouse are read only in the frame, which only the loop calls
 
 The backend points the loop's call of the frame function (`0x42CB9B`) at a function of its own, which gives the core a turn and then runs the frame.
 The loop holds `PeekMessageW` in a register, so replacing that import would have no effect.
+
+Before the core's turn, `src/agent/avernum5/events.zig` records the events that the `watch` tool reports, by comparing the game's state with what it saw before the last frame.
+New lines in the message log are one event, and so is a change of the mode, the area of the party member who moves, the text and options on screen 18, a party member dying or coming back to life, or the quests' states.
+Screen 18 is compared as the JSON that `state` writes for it, since its text changes in place; loading a game from the title screen brings in its party and quests without events.
+The snapshot that goes with the events, with the mode, the screen, the area, the position and the party's health and energy, and the enemies' names in combat, is written again with each event, and otherwise once a second.
+The frames go on while the game sits idle, but with nothing changing, nothing is recorded.
 For `screenshot` the backend reads the offscreen surface that the game draws each frame into (`[0x559294]`), so the picture doesn't depend on the window.
 
 ## 3. Input
@@ -160,6 +166,8 @@ To sell, a merchant's conversation opens the inventory with a flag that shows a 
 
 `save` and `load` call the game's own routines as its quick save and its load screen do.
 The save routine takes its arguments in registers, so the backend calls it through a small naked function that moves a C function's arguments into them.
+
+The game writes its autosave into slot 19 by itself (`0x455537`): its world update counts up `[0x5592F0]`, and outside combat, once the count passes 500, sets it to 0 and saves.
 
 ## 12. Addresses
 

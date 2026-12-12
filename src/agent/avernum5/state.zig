@@ -10,7 +10,7 @@ const skills = @import("skills.zig");
 
 /// How far from the party the state lists creatures, in tiles in any direction;
 /// about as far as the game's view shows.
-const creature_range = 12;
+pub const creature_range = 12;
 
 fn writeMode(out: *json.Writer) void {
 	const mode = game.mode.*;
@@ -33,7 +33,7 @@ fn writeMode(out: *json.Writer) void {
 }
 
 /// A script's message and its options, which the number keys choose from 1.
-fn writeDialog(out: *json.Writer) void {
+pub fn writeDialog(out: *json.Writer) void {
 	var buffer: game.Text = undefined;
 	out.key("dialog");
 	out.objectBegin();
