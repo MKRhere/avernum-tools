@@ -5,4 +5,5 @@ pub const games = @import("games.zig");
 pub const image = @import("image.zig");
 pub const json = @import("json.zig");
 pub const protocol = @import("protocol.zig");
+pub const text = @import("text.zig");
 pub const windows = @import("windows.zig");

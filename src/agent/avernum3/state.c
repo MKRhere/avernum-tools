@@ -97,13 +97,23 @@ const char *status_name(int status)
 
 void write_game_text(struct json_writer *out, const char *text, size_t size)
 {
-	size_t length = 0;
+	char utf8[GAME_TEXT_SIZE(256)];
+	size_t length = text_from_game(text, size, utf8, sizeof(utf8));
 
-	while (length < size && text[length])
-		length++;
-	while (length > 0 && text[length - 1] == ' ')
-		length--;
-	json_write_string_n(out, text, length);
+	json_write_string_n(out, utf8, length);
+}
+
+void creature_name(int index, char *name, size_t size)
+{
+	text_from_game(creature(index) + CREATURE_NAME, CREATURE_NAME_SIZE, name, size);
+}
+
+void write_save_path(struct json_writer *out)
+{
+	char path[GAME_TEXT_SIZE(SAVE_PATH_SIZE)];
+	size_t length = text_from_ansi((const char *)SAVE_PATH, SAVE_PATH_SIZE, path, sizeof(path));
+
+	json_write_string_n(out, path, length);
 }
 
 static void write_position(struct json_writer *out, int x, int y)
@@ -139,30 +149,24 @@ void item_name(const struct game_item *item, char *name, int size)
 {
 	const uint8_t *record = item_type(item->type);
 	int identified = item_identified(item);
-	const char *text = (const char *)record + (identified ? ITEM_TYPE_NAME : ITEM_TYPE_UNIDENTIFIED_NAME);
-	int limit = identified ? ITEM_TYPE_NAME_SIZE : ITEM_TYPE_UNIDENTIFIED_NAME_SIZE;
-	int length = 0;
 
-	while (length < limit && length < size - 1 && text[length]) {
-		name[length] = text[length];
-		length++;
-	}
-	name[length] = '\0';
+	if (identified)
+		text_from_game(record + ITEM_TYPE_NAME, ITEM_TYPE_NAME_SIZE, name, (size_t)size);
+	else
+		text_from_game(record + ITEM_TYPE_UNIDENTIFIED_NAME, ITEM_TYPE_UNIDENTIFIED_NAME_SIZE, name, (size_t)size);
 }
 
 int check_item_name(struct action *action, const struct game_item *item, int slot)
 {
-	char wanted[64], name[64];
+	char wanted[256], name[256];
 	size_t length;
 
 	if (json_string(action->request, json_get(action->request, 0, "item"), wanted, sizeof(wanted)) < 0) {
 		fail(action, "item is required: the item's name as the state gives it for that slot");
 		return 0;
 	}
+	/* Without the spaces that some names end in, which the state leaves out too (text_from_game). */
 	item_name(item, name, sizeof(name));
-	/* The state leaves out the spaces that some names end in (write_game_text). */
-	for (length = strlen(name); length > 0 && name[length - 1] == ' '; length--)
-		name[length - 1] = '\0';
 	for (length = strlen(wanted); length > 0 && wanted[length - 1] == ' '; length--)
 		wanted[length - 1] = '\0';
 	if (_stricmp(wanted, name) != 0) {
@@ -555,17 +559,10 @@ unsigned log_position(void)
 	return next >= 0 && next < LOG_LINE_COUNT ? (unsigned)next : 0;
 }
 
-const char *log_line(unsigned line, size_t *length)
+size_t log_line(unsigned line, char *text, size_t size)
 {
-	const char *text = (const char *)(uintptr_t)(LOG_LINES + (line % LOG_LINE_COUNT) * LOG_LINE_SIZE);
-	size_t size = 0;
-
-	while (size < LOG_TEXT_SIZE && text[size])
-		size++;
-	while (size > 0 && text[size - 1] == ' ')
-		size--;
-	*length = size;
-	return text;
+	return text_from_game((const char *)(uintptr_t)(LOG_LINES + (line % LOG_LINE_COUNT) * LOG_LINE_SIZE), LOG_TEXT_SIZE,
+		text, size);
 }
 
 int log_line_routine(const char *line)
@@ -581,8 +578,8 @@ static void write_log_lines(struct json_writer *out, unsigned start, unsigned co
 
 	json_array_begin(out);
 	for (i = 0; i < count; i++) {
-		size_t length;
-		const char *line = log_line(start + i, &length);
+		char line[GAME_TEXT_SIZE(LOG_TEXT_SIZE)];
+		size_t length = log_line(start + i, line, sizeof(line));
 
 		if (length)
 			json_write_string_n(out, line, length);
@@ -595,9 +592,10 @@ int log_has_news(unsigned start)
 	unsigned count = (log_position() + LOG_LINE_COUNT - start) % LOG_LINE_COUNT, i;
 
 	for (i = 0; i < count; i++) {
-		size_t length;
+		char line[GAME_TEXT_SIZE(LOG_TEXT_SIZE)];
 
-		if (!log_line_routine(log_line(start + i, &length)))
+		log_line(start + i, line, sizeof(line));
+		if (!log_line_routine(line))
 			return 1;
 	}
 	return 0;
@@ -737,11 +735,12 @@ void write_summary(struct json_writer *out)
 	json_array_begin(out);
 	for (pc = 0; pc < PARTY_SIZE; pc++) {
 		const uint8_t *record = creature(pc);
-		char text[64];
+		char name[GAME_TEXT_SIZE(CREATURE_NAME_SIZE)], text[128];
 
 		if (!field16(record, CREATURE_STATUS))
 			continue;
-		snprintf(text, sizeof(text), "%.20s %d/%d HP %d/%d SP%s%s", (const char *)record + CREATURE_NAME,
+		creature_name(pc, name, sizeof(name));
+		snprintf(text, sizeof(text), "%s %d/%d HP %d/%d SP%s%s", name,
 			field16(record, CREATURE_HP), field16(record, CREATURE_HP_MAX),
 			field16(record, CREATURE_SP), field16(record, CREATURE_SP_MAX),
 			field16(record, CREATURE_STATUS) != 1 ? " " : "",
@@ -863,7 +862,7 @@ void write_state(struct json_writer *out, const struct json *request)
 		json_array_end(out);
 	}
 	json_key(out, "save_file");
-	write_game_text(out, (const char *)SAVE_PATH, SAVE_PATH_SIZE);
+	write_save_path(out);
 
 	json_key(out, "party");
 	json_array_begin(out);

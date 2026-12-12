@@ -1,6 +1,13 @@
 //! Avernum 5's state that the agent reads, and whether the game takes input.
+//!
+//! The game's texts are Windows-1252; each reader here converts one to UTF-8
+//! through common.text into a buffer that the caller passes.
 
 const std = @import("std");
+const common = @import("common");
+
+/// A buffer for one of the game's texts as UTF-8.
+pub const Text = common.text.Buffer;
 
 /// What the game shows: 0 the title screen and its menus, 10 the world, 15 combat.
 pub const mode: *const volatile i16 = @ptrFromInt(0x5592E8);
@@ -96,13 +103,13 @@ pub fn ground(x: i32, y: i32) Ground {
 }
 
 /// The name of the sector that a tile lies in, as a save names its area (0x42A070).
-pub fn area(x: i32, y: i32) []const u8 {
+pub fn area(x: i32, y: i32, buffer: *Text) []const u8 {
 	const column = @divTrunc(x, 64) - loaded_x.*;
 	const row = @divTrunc(y, 64) - loaded_y.*;
 
 	if (column < 0 or column > 2 or row < 0 or row > 2)
 		return "";
-	return cString(sectors + @as(usize, @intCast(column * 3 + row)) * sector_size + 6, 40);
+	return common.text.gameAt(sectors + @as(usize, @intCast(column * 3 + row)) * sector_size + 6, 40, buffer);
 }
 
 pub const coins: *const volatile i32 = @ptrFromInt(0x1618DF8);
@@ -136,8 +143,8 @@ pub const Creature = struct {
 		return self.word(2) >= 0;
 	}
 
-	pub fn name(self: Creature) []const u8 {
-		return cString(self.address + 4, 32);
+	pub fn name(self: Creature, buffer: *Text) []const u8 {
+		return common.text.gameAt(self.address + 4, 32, buffer);
 	}
 
 	/// The tile the creature stands on: x grows to the east and y to the south.
@@ -245,8 +252,8 @@ pub const Item = struct {
 		return self.word(0) >= 0;
 	}
 
-	pub fn name(self: Item) []const u8 {
-		return cString(item_types + self.itemType() * item_type_size, 40);
+	pub fn name(self: Item, buffer: *Text) []const u8 {
+		return common.text.gameAt(item_types + self.itemType() * item_type_size, 40, buffer);
 	}
 
 	/// The equipment slot that an item of this kind goes in, or null for one
@@ -343,8 +350,8 @@ pub const Object = struct {
 		return self.word(2) >= 0;
 	}
 
-	pub fn name(self: Object) []const u8 {
-		return cString(object_types + self.objectType() * object_type_size + 2, 0x1C);
+	pub fn name(self: Object, buffer: *Text) []const u8 {
+		return common.text.gameAt(object_types + self.objectType() * object_type_size + 2, 0x1C, buffer);
 	}
 
 	/// Whether the party can use the object, as a click on it does.
@@ -353,7 +360,8 @@ pub const Object = struct {
 	}
 
 	pub fn kind(self: Object) ObjectKind {
-		const script = cString(object_types + self.objectType() * object_type_size + 0x1E, 0x22);
+		var buffer: Text = undefined;
+		const script = common.text.gameAt(object_types + self.objectType() * object_type_size + 0x1E, 0x22, &buffer);
 		for (object_kinds) |entry| {
 			if (std.mem.eql(u8, script, entry.script))
 				return entry.kind;
@@ -461,18 +469,18 @@ fn textRoutine() callconv(.naked) void {
 
 /// One of the game's texts, the string resource 300 × group + number, as the
 /// game loads it; empty if there is none.
-pub fn text(group: i32, number: i32, buffer: *[256]u8) []const u8 {
+pub fn text(group: i32, number: i32, buffer: *Text) []const u8 {
 	const routine: *const fn (buffer: *[256]u8, group: i32, number: i32) callconv(.c) void = @ptrCast(&textRoutine);
+	var loaded: [256]u8 = @splat(0);
 
-	buffer.* = @splat(0);
-	routine(buffer, group, number);
-	const length = std.mem.findScalar(u8, buffer, 0) orelse buffer.len;
+	routine(&loaded, group, number);
+	const converted = common.text.fromGame(&loaded, buffer);
 	// The routine turns the texts' bars into the carriage returns that the game breaks lines at.
-	for (buffer[0..length]) |*character| {
+	for (buffer[0..converted.len]) |*character| {
 		if (character.* == '\r')
 			character.* = '\n';
 	}
-	return buffer[0..length];
+	return converted;
 }
 
 /// Calls the game's test of whether the player controls a creature (0x43C6F0),
@@ -587,17 +595,12 @@ const dialog_text = 0x4B3028;
 const dialog_options = 0x4B12F0;
 pub const dialog_lines = 8;
 
-pub fn cString(address: usize, size: usize) []const u8 {
-	const bytes: [*]const u8 = @ptrFromInt(address);
-	return bytes[0 .. std.mem.findScalar(u8, bytes[0..size], 0) orelse size];
+pub fn dialogText(index: usize, buffer: *Text) []const u8 {
+	return common.text.gameAt(dialog_text + index * 0x100, 0x100, buffer);
 }
 
-pub fn dialogText(index: usize) []const u8 {
-	return cString(dialog_text + index * 0x100, 0x100);
-}
-
-pub fn dialogOption(index: usize) []const u8 {
-	return cString(dialog_options + index * 0x100, 0x100);
+pub fn dialogOption(index: usize, buffer: *Text) []const u8 {
+	return common.text.gameAt(dialog_options + index * 0x100, 0x100, buffer);
 }
 
 /// The message log: 60 lines of 90 bytes, written in a ring.
@@ -607,7 +610,6 @@ const log_text = 0x4FCC60;
 /// The line the game writes next.
 pub const log_next: *const volatile i16 = @ptrFromInt(0x559604);
 
-pub fn logLine(index: usize) []const u8 {
-	// The game pads some lines with spaces.
-	return std.mem.trimEnd(u8, cString(log_text + index * log_line_size, log_line_size), " ");
+pub fn logLine(index: usize, buffer: *Text) []const u8 {
+	return common.text.gameAt(log_text + index * log_line_size, log_line_size, buffer);
 }

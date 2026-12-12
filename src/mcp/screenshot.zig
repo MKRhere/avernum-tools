@@ -38,7 +38,7 @@ var gdiplus: ?GdiPlus = null;
 fn startGdiPlus(failure: *Failure) ?GdiPlus {
 	if (gdiplus) |loaded|
 		return loaded;
-	const library = windows.LoadLibraryA("gdiplus.dll") orelse {
+	const library = windows.LoadLibraryW(std.unicode.utf8ToUtf16LeStringLiteral("gdiplus.dll")) orelse {
 		failure.set("can't load gdiplus.dll", .{});
 		return null;
 	};
@@ -129,13 +129,14 @@ const Capture = struct {
 
 fn addDialog(window: windows.HWND, parameter: isize) callconv(.winapi) windows.BOOL {
 	const capture: *const Capture = @ptrFromInt(@as(usize, @bitCast(parameter)));
-	var name: [32]u8 = undefined;
+	var wide_name: [64]u16 = undefined;
+	var name: [256]u8 = undefined;
 	var rect: windows.RECT = .{};
 
 	if (windows.IsWindowVisible(window) == 0)
 		return 1;
-	const length = windows.GetClassNameA(window, &name, name.len);
-	if (length <= 0 or !std.mem.eql(u8, name[0..@intCast(length)], capture.dialog_class))
+	const length = windows.GetClassNameW(window, &wide_name, wide_name.len);
+	if (length <= 0 or !std.mem.eql(u8, common.text.fromWide(wide_name[0..@intCast(length)], &name), capture.dialog_class))
 		return 1;
 	_ = windows.GetWindowRect(window, &rect);
 	const width = rect.right - rect.left;

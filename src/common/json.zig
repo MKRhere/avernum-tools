@@ -6,8 +6,12 @@
 //! The C code uses the same functions through json.h, so the types are extern
 //! structs laid out as json.h declares them, tokens are numbered with c_int and
 //! -1 means none, and buffers grow with the C library's realloc.
+//!
+//! Strings are UTF-8 both ways; text in other encodings is converted where it
+//! comes in (text.zig).
 
 const std = @import("std");
+const encoding = @import("text.zig");
 
 const max_depth = 64;
 pub const writer_depth = 32;
@@ -170,29 +174,6 @@ fn readHex4(digits: []const u8) u32 {
 	return value;
 }
 
-/// Writes a code point as UTF-8 and returns the number of bytes.
-fn putUtf8(out: []u8, code: u32) usize {
-	if (code < 0x80) {
-		out[0] = @intCast(code);
-		return 1;
-	}
-	if (code < 0x800) {
-		out[0] = @intCast(0xC0 | code >> 6);
-		out[1] = @intCast(0x80 | (code & 0x3F));
-		return 2;
-	}
-	if (code < 0x10000) {
-		out[0] = @intCast(0xE0 | code >> 12);
-		out[1] = @intCast(0x80 | (code >> 6 & 0x3F));
-		out[2] = @intCast(0x80 | (code & 0x3F));
-		return 3;
-	}
-	out[0] = @intCast(0xF0 | code >> 18);
-	out[1] = @intCast(0x80 | (code >> 12 & 0x3F));
-	out[2] = @intCast(0x80 | (code >> 6 & 0x3F));
-	out[3] = @intCast(0x80 | (code & 0x3F));
-	return 4;
-}
 
 pub const Json = extern struct {
 	text: [*]const u8,
@@ -252,7 +233,8 @@ pub const Json = extern struct {
 	}
 
 	/// Copies a string token, unescaped, as UTF-8, with a terminating zero.
-	/// Returns its length, or -1 if the token isn't a string. A string too long for out is cut short.
+	/// Returns its length, or -1 if the token isn't a string. A string too long
+	/// for out is cut short at a whole character.
 	pub fn string(json: *const Json, index: c_int, out: []u8) c_int {
 		if (json.typeOf(index) != .string or out.len == 0)
 			return -1;
@@ -264,8 +246,11 @@ pub const Json = extern struct {
 			var count: usize = 1;
 
 			if (text[s] != '\\') {
-				bytes[0] = text[s];
-				s += 1;
+				const character = encoding.decode(text[s..]);
+				count = if (character.valid) character.length else encoding.encode(encoding.replacement, &bytes);
+				if (character.valid)
+					@memcpy(bytes[0..count], text[s..][0..count]);
+				s += character.length;
 			} else {
 				const c = if (s + 1 < text.len) text[s + 1] else 0;
 
@@ -289,7 +274,8 @@ pub const Json = extern struct {
 								s += 6;
 							}
 						}
-						count = putUtf8(&bytes, code);
+						// At most 0x10FFFF: four hex digits, or a surrogate pair.
+						count = encoding.encode(@intCast(code), &bytes);
 					},
 					else => bytes[0] = c,
 				}
@@ -336,14 +322,6 @@ pub const Json = extern struct {
 	}
 };
 
-/// Windows-1252 code points for bytes 0x80 to 0x9F.
-const windows_1252 = [32]u16{
-	0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
-	0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
-	0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
-	0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
-};
-
 const base64_digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 pub const Buffer = extern struct {
@@ -383,11 +361,16 @@ pub const Buffer = extern struct {
 		buffer.* = .{};
 	}
 
-	/// Appends a quoted JSON string. Bytes above 0x7F are read as Windows-1252, which the games use.
+	/// Appends a quoted JSON string of UTF-8 text. A byte that doesn't start a
+	/// valid UTF-8 sequence becomes U+FFFD, so the JSON is always valid UTF-8.
 	pub fn jsonString(buffer: *Buffer, text: []const u8) void {
+		var index: usize = 0;
+
 		buffer.append("\"");
-		for (text) |c| {
+		while (index < text.len) {
+			const c = text[index];
 			var bytes: [8]u8 = undefined;
+			var length: usize = 1;
 			const count: usize = switch (c) {
 				'"', '\\' => blk: {
 					bytes[0] = '\\';
@@ -402,10 +385,14 @@ pub const Buffer = extern struct {
 					bytes[0] = c;
 					break :blk 1;
 				},
-				0x80...0x9F => putUtf8(&bytes, windows_1252[c - 0x80]),
-				0xA0...0xFF => putUtf8(&bytes, c),
+				0x80...0xFF => blk: {
+					const character = encoding.decode(text[index..]);
+					length = character.length;
+					break :blk encoding.encode(character.point, bytes[0..4]);
+				},
 			};
 			buffer.append(bytes[0..count]);
+			index += length;
 		}
 		buffer.append("\"");
 	}

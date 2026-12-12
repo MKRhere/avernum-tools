@@ -5,6 +5,7 @@
 //! slot 19 the autosave, which the game writes by itself from time to time.
 
 const std = @import("std");
+const common = @import("common");
 const core = @import("root");
 const actions = @import("actions.zig");
 const game = @import("game.zig");
@@ -52,19 +53,17 @@ fn saveGame(name: [*:0]const u8, slot: u32) void {
 	save(name, slot);
 }
 
-fn text(field: []const u8) []const u8 {
-	return field[0 .. std.mem.findScalar(u8, field, 0) orelse field.len];
-}
-
 fn writeSlot(action: *core.Action, slot: usize) void {
 	const header = headers[slot] orelse return;
+	var name: game.Text = undefined;
+	var area: game.Text = undefined;
 
 	action.out.key("slot");
 	action.out.int(@intCast(slot));
 	action.out.key("name");
-	action.out.string(text(&header.name));
+	action.out.string(common.text.fromGame(&header.name, &name));
 	action.out.key("area");
-	action.out.string(text(&header.area));
+	action.out.string(common.text.fromGame(&header.area, &area));
 }
 
 /// saves: the slots that hold a game.
@@ -154,11 +153,14 @@ pub fn beginSave(action: *core.Action) bool {
 	}
 	action.text = @splat(0);
 	if (name_token >= 0) {
-		const length = request.string(name_token, action.text[0 .. max_name + 1]);
+		var requested: [256]u8 = undefined;
+		const length = request.string(name_token, &requested);
 		if (length <= 0) {
 			core.fail(action, "name must be a string of 1 to 39 characters");
 			return false;
 		}
+		// The game keeps the name in Windows-1252, in 40 bytes with the terminating zero.
+		_ = common.text.toGame(requested[0..@intCast(length)], action.text[0 .. max_name + 1]);
 	} else {
 		@memcpy(action.text[0.."Saved Game".len], "Saved Game");
 	}

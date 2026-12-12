@@ -18,7 +18,7 @@ const descriptions = 17;
 const notes = 18;
 
 fn questsStep(action: *core.Action) callconv(.c) core.StepResult {
-	var buffer: [256]u8 = undefined;
+	var buffer: game.Text = undefined;
 
 	action.out.key("quests");
 	action.out.arrayBegin();

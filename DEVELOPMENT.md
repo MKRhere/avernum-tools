@@ -20,7 +20,7 @@ This document covers building the tools, how their parts fit together, and where
 | `src/windowing` | `opengl32.dll` | Replaces Avernum 6's OpenGL so that it runs in a resizable window. |
 | `src/agent` | `avernum-agent.dll` | Runs inside the game. It answers requests from the MCP server on the game's own thread. |
 | `src/mcp` | `avernum-mcp.exe` | The MCP server. It loads the agent into the running game and passes tool calls to it over a named pipe. |
-| `src/common` | – | Code that the parts share: JSON, the pipe's protocol, identifying the game, and the Win32 and DirectX declarations. |
+| `src/common` | – | Code that the parts share: JSON, text encodings, the pipe's protocol, identifying the game, and the Win32 and DirectX declarations. |
 
 Each game has its own part in the window, the agent and the server:
 
@@ -100,7 +100,7 @@ After changing a tool's arguments or description, run `/compact` in the conversa
 
 The server serves the game that `--game` names (`src/mcp/main.zig`), with the tools that the game's description lists, such as `src/mcp/avernum3.zig`.
 Most tools pass their arguments to the agent as a request with the tool's op (`src/mcp/tools.zig`); a few, such as `launch` and the window screenshot, the server does itself.
-`src/mcp/agent.zig` finds the game, loads the agent into it with `LoadLibraryA`, and holds the named pipe to it.
+`src/mcp/agent.zig` finds the game, loads the agent into it with `LoadLibraryW`, and holds the named pipe to it.
 
 The agent's core (`src/agent/core.zig`) takes requests from the pipe on a thread of its own and hands them to the game's thread, where the backend gives it its turns.
 There each request runs as an action, one step on each turn, until the step says it is done.
@@ -122,9 +122,21 @@ A backend is a `Backend` (`src/agent/core.zig`, and `src/agent/core.h` for C):
 
 The documents in section 2 describe how each backend gets its turns, gives the game its input and tells when the game is ready.
 
+The tools keep their text in UTF-8, and JSON strings are UTF-8 both ways.
+`src/common/text.zig` converts text, in one place, where it comes in or goes out in another encoding:
+
+| Encoding | Where | Functions |
+|---|---|---|
+| Windows-1252 | The games' own text: names, messages, dialogs, the message log. Every read of it goes through `fromGame`, or `text_from_game` in C (`src/common/text.h`). | `fromGame`, `gameAt`, `toGame` |
+| UTF-16 | Windows' wide functions, which the tools call for paths, environment variables, window classes and loading libraries. | `fromWide`, `toWide`, `environment` |
+| The system's code page | A path that a game got from Windows, such as its saved game's. | `fromAnsi`, `toAnsi` |
+
+The games are programs that use the system's code page, so calls on their own windows and message queues, and the hooks of their imports, keep the functions that use it, such as `GetMessageA`.
+
 ## 6. Adding a game
 
 A game needs an entry in `src/common/games.zig`, its window code in `src/windowing`, a backend in `src/agent`, and a tool table in `src/mcp`, which `src/mcp/main.zig` lists by the number that `--game` takes.
+The backend reads the game's text through `src/common/text.zig`.
 A game that draws with GDI needs a `struct game` and a start function in `src/windowing/gdi.c`.
 Each game has its own tool table, even where two games share an engine.
 Avernum 4 runs on Avernum 5's engine, and Avernum 1 and 2 and Blades of Avernum on Avernum 3's, so their parts can start from those games' parts.

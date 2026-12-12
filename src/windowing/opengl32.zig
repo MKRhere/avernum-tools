@@ -60,13 +60,13 @@ pub fn system(comptime name: []const u8, comptime T: type) T {
 fn load() callconv(.c) void {
 	if (loaded)
 		return;
-	const file = "\\opengl32.dll";
-	var path: [windows.MAX_PATH]u8 = undefined;
-	const length = windows.GetSystemDirectoryA(&path, windows.MAX_PATH);
+	const file = std.unicode.utf8ToUtf16LeStringLiteral("\\opengl32.dll");
+	var path: [windows.MAX_PATH:0]u16 = undefined;
+	const length = windows.GetSystemDirectoryW(&path, windows.MAX_PATH);
 
 	if (length != 0 and length + file.len < windows.MAX_PATH) {
-		@memcpy(path[length..][0 .. file.len + 1], file ++ "\x00");
-		if (windows.LoadLibraryA(@ptrCast(&path))) |library| {
+		@memcpy(path[length..][0 .. file.len + 1], file[0 .. file.len + 1]);
+		if (windows.LoadLibraryW(&path)) |library| {
 			inline for (names, 0..) |name, i|
 				functions[i] = @ptrCast(windows.GetProcAddress(library, name ++ "\x00"));
 		}

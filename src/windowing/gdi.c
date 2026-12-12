@@ -773,23 +773,27 @@ struct frame_strip {
 static struct frame_strip frame_horizontal, frame_vertical;
 
 /* file is relative to the game's folder. */
+/* file is an ASCII path in the game's folder, such as "Data\\G842.bmp". */
 static BOOL load_frame_strip(struct frame_strip *strip, const char *file)
 {
-	char path[MAX_PATH];
-	char *slash;
+	wchar_t path[MAX_PATH];
+	wchar_t *slash;
 	HBITMAP bitmap;
 	BITMAP info;
+	size_t i;
 
 	if (strip->tried)
 		return strip->dc != NULL;
 	strip->tried = TRUE;
 	/* The game's folder, from the path of its executable. */
-	if (!GetModuleFileNameA(NULL, path, sizeof(path)) || !(slash = strrchr(path, '\\')) ||
-		(size_t)(slash + 1 - path) + strlen(file) >= sizeof(path))
+	if (!GetModuleFileNameW(NULL, path, MAX_PATH) || !(slash = wcsrchr(path, L'\\')) ||
+		(size_t)(slash + 1 - path) + strlen(file) >= MAX_PATH)
 		return FALSE;
-	strcpy(slash + 1, file);
-	bitmap = LoadImageA(NULL, path, IMAGE_BITMAP, 0, 0, LR_LOADFROMFILE | LR_CREATEDIBSECTION);
-	if (!bitmap || !GetObjectA(bitmap, sizeof(info), &info))
+	for (i = 0; file[i]; i++)
+		slash[1 + i] = (wchar_t)(unsigned char)file[i];
+	slash[1 + i] = L'\0';
+	bitmap = LoadImageW(NULL, path, IMAGE_BITMAP, 0, 0, LR_LOADFROMFILE | LR_CREATEDIBSECTION);
+	if (!bitmap || !GetObjectW(bitmap, sizeof(info), &info))
 		return FALSE;
 	strip->dc = CreateCompatibleDC(NULL);
 	SelectObject(strip->dc, bitmap);
@@ -823,7 +827,7 @@ static void draw_frame_strip(HDC dc, const struct frame_strip *strip, const RECT
 
 static BOOL check_routine(const struct routine *routine)
 {
-	BYTE *base = (BYTE *)GetModuleHandleA(NULL);
+	BYTE *base = (BYTE *)GetModuleHandleW(NULL);
 	IMAGE_NT_HEADERS *headers = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
 	BYTE *code = (BYTE *)(DWORD_PTR)routine->address;
 
@@ -1144,7 +1148,7 @@ static void __cdecl copy_panel(void *source, int left, int top, int right, int b
 /* Points a call instruction (E8 and an offset) at replacement, if it calls target. */
 static void redirect_call(DWORD address, DWORD target, void *replacement)
 {
-	BYTE *base = (BYTE *)GetModuleHandleA(NULL);
+	BYTE *base = (BYTE *)GetModuleHandleW(NULL);
 	IMAGE_NT_HEADERS *headers = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
 	BYTE *code = (BYTE *)(DWORD_PTR)address;
 	DWORD protection;
@@ -1659,7 +1663,7 @@ static int WINAPI hooked_DrawTextA(HDC dc, LPCSTR text, int length, RECT *rect, 
 /* Replaces an import of the game executable. The DLL's own imports stay as they are. */
 static void hook(const char *library, const char *function, void *replacement)
 {
-	BYTE *base = (BYTE *)GetModuleHandleA(NULL);
+	BYTE *base = (BYTE *)GetModuleHandleW(NULL);
 	IMAGE_NT_HEADERS *headers = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
 	IMAGE_IMPORT_DESCRIPTOR *descriptor = (IMAGE_IMPORT_DESCRIPTOR *)(base +
 		headers->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress);
@@ -1856,7 +1860,7 @@ static const struct game blades = {
 
 static void patch_code(void)
 {
-	BYTE *base = (BYTE *)GetModuleHandleA(NULL);
+	BYTE *base = (BYTE *)GetModuleHandleW(NULL);
 	IMAGE_NT_HEADERS *headers = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
 	size_t i;
 

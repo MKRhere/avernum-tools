@@ -74,15 +74,16 @@ static POINT cursor_position;
 #define TALK_TEXT_SIZE 256
 
 static const BYTE talk_draw_wrapper_start[5] = {0x55, 0x89, 0xE5, 0x8B, 0x45};
-static char talk_drawn[2][TALK_TEXT_SIZE];
+/* As UTF-8. */
+static char talk_drawn[2][GAME_TEXT_SIZE(TALK_TEXT_SIZE)];
 static int talk_drawn_any;
 /* 0 not tried yet, 1 patched, 2 the code wasn't as expected. */
 static int talk_patch;
 
 static void __cdecl hooked_talk_draw(char *first, char *second, char *options, int a, int b)
 {
-	lstrcpynA(talk_drawn[0], first, TALK_TEXT_SIZE);
-	lstrcpynA(talk_drawn[1], second, TALK_TEXT_SIZE);
+	text_from_game(first, TALK_TEXT_SIZE, talk_drawn[0], sizeof(talk_drawn[0]));
+	text_from_game(second, TALK_TEXT_SIZE, talk_drawn[1], sizeof(talk_drawn[1]));
 	talk_drawn_any = 1;
 	talk_draw(first, second, options, a, b);
 }
@@ -125,7 +126,7 @@ HWND main_window(void)
 static const char *check(void)
 {
 	static const BYTE main_loop_call[] = {0xFF, 0x15, 0x50, 0xE4, 0xBE, 0x00};
-	BYTE *base = (BYTE *)GetModuleHandleA(NULL);
+	BYTE *base = (BYTE *)GetModuleHandleW(NULL);
 	IMAGE_NT_HEADERS *headers = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
 
 	if ((uintptr_t)base != 0x400000 || headers->OptionalHeader.SizeOfImage != 0x89C000)
@@ -296,8 +297,8 @@ static enum take_result take_input(MSG *message)
 	GetCursorPos(&message->pt);
 
 	if (input->message == WM_KEYDOWN || input->message == WM_KEYUP || input->message == WM_CHAR) {
-		UINT key = input->message == WM_CHAR ? (UINT)(VkKeyScanA((CHAR)input->wparam) & 0xFF) : (UINT)input->wparam;
-		LPARAM lparam = 1 | (LPARAM)MapVirtualKeyA(key, MAPVK_VK_TO_VSC) << 16;
+		UINT key = input->message == WM_CHAR ? (UINT)(VkKeyScanW((WCHAR)(BYTE)input->wparam) & 0xFF) : (UINT)input->wparam;
+		LPARAM lparam = 1 | (LPARAM)MapVirtualKeyW(key, MAPVK_VK_TO_VSC) << 16;
 
 		if (is_extended_key(key))
 			lparam |= 1 << 24;
@@ -331,6 +332,11 @@ static enum take_result take_input(MSG *message)
 	return TOOK_MESSAGE;
 }
 
+/*
+ * The game's message loop uses the functions that take the system's code
+ * page, which decides how Windows passes it characters, so the backend's calls
+ * on the game's message queue use them too.
+ */
 static int queue_has_messages(void)
 {
 	MSG message;
@@ -402,11 +408,12 @@ static BOOL WINAPI hooked_GetCursorPos(POINT *point)
 	return real_get_cursor_pos(point);
 }
 
+/* In the system's code page, as the game's file dialog functions return it. */
 static char file_dialog_answer[MAX_PATH];
 
 void answer_file_dialog(const char *path)
 {
-	lstrcpynA(file_dialog_answer, path, sizeof(file_dialog_answer));
+	text_to_ansi(path, file_dialog_answer, sizeof(file_dialog_answer));
 }
 
 int file_dialog_answer_pending(void)
@@ -422,11 +429,11 @@ static BOOL answer(OPENFILENAMEA *dialog)
 
 	name = name ? name + 1 : file_dialog_answer;
 	extension = strrchr(name, '.');
-	if ((DWORD)lstrlenA(file_dialog_answer) >= dialog->nMaxFile)
+	if (strlen(file_dialog_answer) >= dialog->nMaxFile)
 		return FALSE;
-	lstrcpyA(dialog->lpstrFile, file_dialog_answer);
+	strcpy(dialog->lpstrFile, file_dialog_answer);
 	if (dialog->lpstrFileTitle && dialog->nMaxFileTitle)
-		lstrcpynA(dialog->lpstrFileTitle, name, dialog->nMaxFileTitle);
+		snprintf(dialog->lpstrFileTitle, dialog->nMaxFileTitle, "%s", name);
 	dialog->nFileOffset = (WORD)(name - file_dialog_answer);
 	dialog->nFileExtension = (WORD)(extension ? extension + 1 - file_dialog_answer : 0);
 	file_dialog_answer[0] = '\0';
@@ -476,7 +483,7 @@ static void restore_hooks(void)
 static void start(void)
 {
 	game_thread = GetWindowThreadProcessId(main_window(), NULL);
-	wake_message = RegisterWindowMessageA("avernum-agent-wake");
+	wake_message = RegisterWindowMessageW(L"avernum-agent-wake");
 	install_hooks();
 }
 

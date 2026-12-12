@@ -26,14 +26,14 @@ var system_direct_draw_create: ?DirectDrawCreateFunction = null;
 
 /// The system's DirectDrawCreate, loaded on the first call rather than in DllMain, where loading a library isn't safe.
 fn systemDirectDrawCreate() ?DirectDrawCreateFunction {
-	const file = "\\ddraw.dll";
-	var path: [windows.MAX_PATH]u8 = undefined;
-	const length = windows.GetSystemDirectoryA(&path, windows.MAX_PATH);
+	const file = std.unicode.utf8ToUtf16LeStringLiteral("\\ddraw.dll");
+	var path: [windows.MAX_PATH:0]u16 = undefined;
+	const length = windows.GetSystemDirectoryW(&path, windows.MAX_PATH);
 
 	if (length == 0 or length + file.len >= windows.MAX_PATH)
 		return null;
-	@memcpy(path[length..][0 .. file.len + 1], file ++ "\x00");
-	const library = windows.LoadLibraryA(@ptrCast(&path)) orelse return null;
+	@memcpy(path[length..][0 .. file.len + 1], file[0 .. file.len + 1]);
+	const library = windows.LoadLibraryW(&path) orelse return null;
 	return @ptrCast(windows.GetProcAddress(library, "DirectDrawCreate") orelse return null);
 }
 

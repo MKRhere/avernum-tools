@@ -3,7 +3,8 @@
  * backends. The types here must stay laid out as json.zig declares them.
  *
  * The reader splits a text into tokens without copying it, like jsmn. The
- * writer appends to a growable buffer and places commas itself.
+ * writer appends to a growable buffer and places commas itself. Strings are
+ * UTF-8 both ways.
  */
 #ifndef JSON_H
 #define JSON_H
@@ -63,7 +64,10 @@ void buffer_append(struct buffer *buffer, const char *data, size_t length);
 void buffer_puts(struct buffer *buffer, const char *text);
 void buffer_clear(struct buffer *buffer);
 void buffer_free(struct buffer *buffer);
-/* Appends a quoted JSON string. Bytes above 0x7F are read as Windows-1252, which the games use. */
+/*
+ * Appends a quoted JSON string of UTF-8 text; a byte that doesn't start a valid
+ * UTF-8 sequence becomes U+FFFD. Text from the game is converted first (text.h).
+ */
 void buffer_json_string(struct buffer *buffer, const char *text, size_t length);
 void buffer_base64(struct buffer *buffer, const unsigned char *data, size_t length);
 /* Decodes base64 into out, which needs length * 3 / 4 bytes; returns the number of bytes. */

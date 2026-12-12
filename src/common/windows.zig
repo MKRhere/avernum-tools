@@ -76,6 +76,8 @@ pub const E_FAIL: HRESULT = @bitCast(@as(u32, 0x80004005));
 
 pub const DLL_PROCESS_ATTACH = 1;
 pub const INFINITE: DWORD = 0xFFFFFFFF;
+/// The system's code page, for MultiByteToWideChar and WideCharToMultiByte.
+pub const CP_ACP = 0;
 pub const WAIT_OBJECT_0 = 0;
 pub const ERROR_FILE_NOT_FOUND = 2;
 pub const ERROR_PIPE_BUSY = 231;
@@ -137,7 +139,7 @@ pub const FILETIME = extern struct {
 	high: u32,
 };
 
-pub const WIN32_FIND_DATAA = extern struct {
+pub const WIN32_FIND_DATAW = extern struct {
 	file_attributes: DWORD,
 	creation_time: FILETIME,
 	last_access_time: FILETIME,
@@ -146,15 +148,15 @@ pub const WIN32_FIND_DATAA = extern struct {
 	file_size_low: DWORD,
 	reserved0: DWORD,
 	reserved1: DWORD,
-	file_name: [MAX_PATH]u8,
-	alternate_file_name: [14]u8,
+	file_name: [MAX_PATH]u16,
+	alternate_file_name: [14]u16,
 };
 
-pub const STARTUPINFOA = extern struct {
-	cb: DWORD = @sizeOf(STARTUPINFOA),
-	reserved: ?[*:0]u8 = null,
-	desktop: ?[*:0]u8 = null,
-	title: ?[*:0]u8 = null,
+pub const STARTUPINFOW = extern struct {
+	cb: DWORD = @sizeOf(STARTUPINFOW),
+	reserved: ?[*:0]u16 = null,
+	desktop: ?[*:0]u16 = null,
+	title: ?[*:0]u16 = null,
 	x: DWORD = 0,
 	y: DWORD = 0,
 	x_size: DWORD = 0,
@@ -226,20 +228,22 @@ pub const GUID = extern struct {
 };
 
 pub extern "kernel32" fn CloseHandle(handle: HANDLE) callconv(.winapi) BOOL;
-pub extern "kernel32" fn CopyFileA(existing: [*:0]const u8, new: [*:0]const u8, fail_if_exists: BOOL) callconv(.winapi) BOOL;
-pub extern "kernel32" fn CreateDirectoryA(path: [*:0]const u8, attributes: ?*anyopaque) callconv(.winapi) BOOL;
-pub extern "kernel32" fn CreateFileA(name: [*:0]const u8, access: DWORD, share_mode: DWORD, attributes: ?*anyopaque, disposition: DWORD, flags: DWORD, template: ?HANDLE) callconv(.winapi) HANDLE;
-pub extern "kernel32" fn CreateProcessA(application: ?[*:0]const u8, command_line: ?[*:0]u8, process_attributes: ?*anyopaque, thread_attributes: ?*anyopaque, inherit_handles: BOOL, flags: DWORD, environment: ?*anyopaque, directory: ?[*:0]const u8, startup: *STARTUPINFOA, information: *PROCESS_INFORMATION) callconv(.winapi) BOOL;
+pub extern "kernel32" fn CopyFileW(existing: [*:0]const u16, new: [*:0]const u16, fail_if_exists: BOOL) callconv(.winapi) BOOL;
+pub extern "kernel32" fn CreateDirectoryW(path: [*:0]const u16, attributes: ?*anyopaque) callconv(.winapi) BOOL;
+pub extern "kernel32" fn CreateFileW(name: [*:0]const u16, access: DWORD, share_mode: DWORD, attributes: ?*anyopaque, disposition: DWORD, flags: DWORD, template: ?HANDLE) callconv(.winapi) HANDLE;
+pub extern "kernel32" fn CreateProcessW(application: ?[*:0]const u16, command_line: ?[*:0]u16, process_attributes: ?*anyopaque, thread_attributes: ?*anyopaque, inherit_handles: BOOL, flags: DWORD, environment: ?*anyopaque, directory: ?[*:0]const u16, startup: *STARTUPINFOW, information: *PROCESS_INFORMATION) callconv(.winapi) BOOL;
 pub extern "kernel32" fn CreateRemoteThread(process: HANDLE, attributes: ?*anyopaque, stack_size: usize, start: *const anyopaque, parameter: ?*anyopaque, flags: DWORD, thread_id: ?*DWORD) callconv(.winapi) ?HANDLE;
-pub extern "kernel32" fn DeleteFileA(name: [*:0]const u8) callconv(.winapi) BOOL;
+pub extern "kernel32" fn DeleteFileW(name: [*:0]const u16) callconv(.winapi) BOOL;
 pub extern "kernel32" fn FindClose(search: HANDLE) callconv(.winapi) BOOL;
-pub extern "kernel32" fn FindFirstFileA(pattern: [*:0]const u8, found: *WIN32_FIND_DATAA) callconv(.winapi) HANDLE;
-pub extern "kernel32" fn FindNextFileA(search: HANDLE, found: *WIN32_FIND_DATAA) callconv(.winapi) BOOL;
+pub extern "kernel32" fn FindFirstFileW(pattern: [*:0]const u16, found: *WIN32_FIND_DATAW) callconv(.winapi) HANDLE;
+pub extern "kernel32" fn FindNextFileW(search: HANDLE, found: *WIN32_FIND_DATAW) callconv(.winapi) BOOL;
 pub extern "kernel32" fn GetCommandLineW() callconv(.winapi) [*:0]const u16;
 pub extern "kernel32" fn LocalFree(memory: ?*anyopaque) callconv(.winapi) ?*anyopaque;
-pub extern "kernel32" fn GetEnvironmentVariableA(name: [*:0]const u8, buffer: [*]u8, size: DWORD) callconv(.winapi) DWORD;
+pub extern "kernel32" fn GetEnvironmentVariableW(name: [*:0]const u16, buffer: [*]u16, size: DWORD) callconv(.winapi) DWORD;
 pub extern "kernel32" fn GetExitCodeThread(thread: HANDLE, code: *DWORD) callconv(.winapi) BOOL;
-pub extern "kernel32" fn GetModuleFileNameA(module: ?HMODULE, name: [*]u8, size: DWORD) callconv(.winapi) DWORD;
+pub extern "kernel32" fn GetModuleFileNameW(module: ?HMODULE, name: [*]u16, size: DWORD) callconv(.winapi) DWORD;
+pub extern "kernel32" fn MultiByteToWideChar(code_page: UINT, flags: DWORD, text: [*]const u8, length: c_int, wide: ?[*]u16, wide_length: c_int) callconv(.winapi) c_int;
+pub extern "kernel32" fn WideCharToMultiByte(code_page: UINT, flags: DWORD, wide: [*]const u16, length: c_int, text: ?[*]u8, text_length: c_int, default_character: ?[*:0]const u8, used_default: ?*BOOL) callconv(.winapi) c_int;
 pub extern "kernel32" fn GetStdHandle(which: DWORD) callconv(.winapi) ?HANDLE;
 pub extern "kernel32" fn GlobalLock(memory: HGLOBAL) callconv(.winapi) ?[*]u8;
 pub extern "kernel32" fn GlobalUnlock(memory: HGLOBAL) callconv(.winapi) BOOL;
@@ -247,7 +251,7 @@ pub extern "kernel32" fn OpenProcess(access: DWORD, inherit: BOOL, process_id: D
 pub extern "kernel32" fn Sleep(milliseconds: DWORD) callconv(.winapi) void;
 pub extern "kernel32" fn VirtualAllocEx(process: HANDLE, address: ?*anyopaque, size: usize, allocation: DWORD, protection: DWORD) callconv(.winapi) ?*anyopaque;
 pub extern "kernel32" fn VirtualFreeEx(process: HANDLE, address: *anyopaque, size: usize, free_type: DWORD) callconv(.winapi) BOOL;
-pub extern "kernel32" fn WaitNamedPipeA(name: [*:0]const u8, timeout: DWORD) callconv(.winapi) BOOL;
+pub extern "kernel32" fn WaitNamedPipeW(name: [*:0]const u16, timeout: DWORD) callconv(.winapi) BOOL;
 pub extern "kernel32" fn WriteProcessMemory(process: HANDLE, address: *anyopaque, buffer: *const anyopaque, size: usize, written: ?*usize) callconv(.winapi) BOOL;
 
 pub extern "user32" fn AdjustWindowRectEx(rect: *RECT, style: DWORD, menu: BOOL, extended_style: DWORD) callconv(.winapi) BOOL;
@@ -274,9 +278,9 @@ pub extern "user32" fn SetWindowLongW(window: HWND, index: c_int, value: i32) ca
 pub extern "user32" fn SetWindowPos(window: HWND, after: ?HWND, x: c_int, y: c_int, width: c_int, height: c_int, flags: UINT) callconv(.winapi) BOOL;
 pub extern "user32" fn ClientToScreen(window: HWND, point: *POINT) callconv(.winapi) BOOL;
 pub extern "user32" fn EnumThreadWindows(thread_id: DWORD, callback: WindowEnumProc, parameter: isize) callconv(.winapi) BOOL;
-pub extern "user32" fn FindWindowA(class_name: ?[*:0]const u8, title: ?[*:0]const u8) callconv(.winapi) ?HWND;
+pub extern "user32" fn FindWindowW(class_name: ?[*:0]const u16, title: ?[*:0]const u16) callconv(.winapi) ?HWND;
 pub extern "user32" fn GetAncestor(window: HWND, flags: UINT) callconv(.winapi) ?HWND;
-pub extern "user32" fn GetClassNameA(window: HWND, name: [*]u8, size: c_int) callconv(.winapi) c_int;
+pub extern "user32" fn GetClassNameW(window: HWND, name: [*]u16, size: c_int) callconv(.winapi) c_int;
 pub extern "user32" fn WindowFromPoint(point: POINT) callconv(.winapi) ?HWND;
 pub extern "user32" fn WindowFromDC(dc: HDC) callconv(.winapi) ?HWND;
 pub extern "user32" fn ValidateRect(window: ?HWND, rect: ?*const RECT) callconv(.winapi) BOOL;
@@ -305,8 +309,8 @@ pub extern "shell32" fn CommandLineToArgvW(command_line: [*:0]const u16, count: 
 pub extern "ole32" fn CreateStreamOnHGlobal(memory: ?HGLOBAL, delete_on_release: BOOL, stream: *?*IStream) callconv(.winapi) HRESULT;
 pub extern "ole32" fn GetHGlobalFromStream(stream: *IStream, memory: *HGLOBAL) callconv(.winapi) HRESULT;
 pub extern "kernel32" fn ConnectNamedPipe(pipe: HANDLE, overlapped: ?*anyopaque) callconv(.winapi) BOOL;
-pub extern "kernel32" fn CreateEventA(attributes: ?*anyopaque, manual_reset: BOOL, initial_state: BOOL, name: ?[*:0]const u8) callconv(.winapi) ?HANDLE;
-pub extern "kernel32" fn CreateNamedPipeA(name: [*:0]const u8, open_mode: DWORD, pipe_mode: DWORD, max_instances: DWORD, out_buffer_size: DWORD, in_buffer_size: DWORD, default_timeout: DWORD, attributes: ?*anyopaque) callconv(.winapi) HANDLE;
+pub extern "kernel32" fn CreateEventW(attributes: ?*anyopaque, manual_reset: BOOL, initial_state: BOOL, name: ?[*:0]const u16) callconv(.winapi) ?HANDLE;
+pub extern "kernel32" fn CreateNamedPipeW(name: [*:0]const u16, open_mode: DWORD, pipe_mode: DWORD, max_instances: DWORD, out_buffer_size: DWORD, in_buffer_size: DWORD, default_timeout: DWORD, attributes: ?*anyopaque) callconv(.winapi) HANDLE;
 pub extern "kernel32" fn CreateThread(attributes: ?*anyopaque, stack_size: usize, start: ThreadProc, parameter: ?*anyopaque, flags: DWORD, thread_id: ?*DWORD) callconv(.winapi) ?HANDLE;
 pub extern "kernel32" fn DisableThreadLibraryCalls(module: HMODULE) callconv(.winapi) BOOL;
 pub extern "kernel32" fn DisconnectNamedPipe(pipe: HANDLE) callconv(.winapi) BOOL;
@@ -317,13 +321,13 @@ pub extern "kernel32" fn FreeLibraryAndExitThread(module: HMODULE, exit_code: DW
 pub extern "kernel32" fn GetCurrentProcess() callconv(.winapi) HANDLE;
 pub extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) DWORD;
 pub extern "kernel32" fn GetLastError() callconv(.winapi) DWORD;
-pub extern "kernel32" fn GetModuleHandleA(name: ?[*:0]const u8) callconv(.winapi) ?HMODULE;
+pub extern "kernel32" fn GetModuleHandleW(name: ?[*:0]const u16) callconv(.winapi) ?HMODULE;
 pub extern "kernel32" fn GetProcAddress(module: HMODULE, name: [*:0]const u8) callconv(.winapi) ?FARPROC;
-pub extern "kernel32" fn GetSystemDirectoryA(buffer: [*]u8, size: UINT) callconv(.winapi) UINT;
+pub extern "kernel32" fn GetSystemDirectoryW(buffer: [*]u16, size: UINT) callconv(.winapi) UINT;
 pub extern "kernel32" fn GetTickCount() callconv(.winapi) DWORD;
 pub extern "kernel32" fn InitializeCriticalSection(section: *CRITICAL_SECTION) callconv(.winapi) void;
 pub extern "kernel32" fn LeaveCriticalSection(section: *CRITICAL_SECTION) callconv(.winapi) void;
-pub extern "kernel32" fn LoadLibraryA(name: [*:0]const u8) callconv(.winapi) ?HMODULE;
+pub extern "kernel32" fn LoadLibraryW(name: [*:0]const u16) callconv(.winapi) ?HMODULE;
 pub extern "kernel32" fn ReadFile(file: HANDLE, buffer: [*]u8, size: DWORD, read: ?*DWORD, overlapped: ?*anyopaque) callconv(.winapi) BOOL;
 pub extern "kernel32" fn ResetEvent(event: HANDLE) callconv(.winapi) BOOL;
 pub extern "kernel32" fn SetEvent(event: HANDLE) callconv(.winapi) BOOL;

@@ -71,14 +71,13 @@ fn callAgent(game: *const Game, op: []const u8, message: *const json.Json, argum
 }
 
 fn launch(game: *const Game, message: *const json.Json, arguments: c_int, out: *json.Writer) void {
-	var configured: [512]u8 = undefined;
-	var given: [512]u8 = undefined;
+	var configured: [windows.MAX_PATH * 3]u8 = undefined;
+	var given: [windows.MAX_PATH * 3]u8 = undefined;
 	var failure: agent.Failure = .{};
 	var executable: []const u8 = game.default_executable;
 
-	const configured_length = windows.GetEnvironmentVariableA(game.executable_variable, &configured, configured.len);
-	if (configured_length > 0 and configured_length < configured.len)
-		executable = configured[0..configured_length];
+	if (common.text.environment(game.executable_variable, &configured)) |value|
+		executable = value;
 	const given_length = message.string(message.get(arguments, "executable"), &given);
 	if (given_length >= 0)
 		executable = given[0..@intCast(given_length)];

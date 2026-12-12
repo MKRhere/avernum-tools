@@ -34,12 +34,13 @@ fn writeMode(out: *json.Writer) void {
 
 /// A script's message and its options, which the number keys choose from 1.
 fn writeDialog(out: *json.Writer) void {
+	var buffer: game.Text = undefined;
 	out.key("dialog");
 	out.objectBegin();
 	out.key("text");
 	out.arrayBegin();
 	for (0..game.dialog_lines) |index| {
-		const text = game.dialogText(index);
+		const text = game.dialogText(index, &buffer);
 		if (text.len != 0)
 			out.string(text);
 	}
@@ -47,7 +48,7 @@ fn writeDialog(out: *json.Writer) void {
 	out.key("options");
 	out.arrayBegin();
 	for (0..game.dialog_lines) |index| {
-		const text = game.dialogOption(index);
+		const text = game.dialogOption(index, &buffer);
 		if (text.len != 0)
 			out.string(text);
 	}
@@ -87,8 +88,9 @@ fn writePounds(out: *json.Writer, tenths: i16) void {
 }
 
 fn writeItemMembers(out: *json.Writer, item: game.Item) void {
+	var name: game.Text = undefined;
 	out.key("name");
-	out.string(item.name());
+	out.string(item.name(&name));
 	if (item.charges() > 0) {
 		out.key("charges");
 		out.int(item.charges());
@@ -171,13 +173,15 @@ pub fn writeBrief(out: *json.Writer) void {
 }
 
 pub fn write(out: *json.Writer) void {
+	var name: game.Text = undefined;
+
 	writeMode(out);
 	if (game.mode.* == game.mode_title)
 		return;
 	if (game.mover()) |index| {
 		const member = game.creature(index);
 		out.key("area");
-		out.string(game.area(member.x(), member.y()));
+		out.string(game.area(member.x(), member.y(), &name));
 	}
 	out.key("coins");
 	out.int(game.coins.*);
@@ -196,7 +200,7 @@ pub fn write(out: *json.Writer) void {
 		out.key("slot");
 		out.int(@intCast(index));
 		out.key("name");
-		out.string(member.name());
+		out.string(member.name(&name));
 		if (!game.inParty(index)) {
 			out.key("dead");
 			out.boolean(true);
@@ -239,7 +243,7 @@ pub fn write(out: *json.Writer) void {
 		out.key("id");
 		out.int(@intCast(index));
 		out.key("name");
-		out.string(creature.name());
+		out.string(creature.name(&name));
 		out.key("attitude");
 		out.string(@tagName(creature.attitude()));
 		writePosition(out, creature);

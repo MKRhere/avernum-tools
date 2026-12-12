@@ -30,11 +30,12 @@ pub fn writeOffered(out: anytype) void {
 		if (id < 0)
 			break;
 		const item = game.groundItem(@intCast(id));
+		var name: game.Text = undefined;
 		out.objectBegin();
 		out.key("id");
 		out.int(id);
 		out.key("name");
-		out.string(item.name());
+		out.string(item.name(&name));
 		if (item.charges() > 0) {
 			out.key("charges");
 			out.int(item.charges());
@@ -64,14 +65,17 @@ var wanted_count: usize = 0;
 /// Whether the action takes every item in reach rather than the ones asked for.
 var take_all = false;
 var steal = false;
+/// An item's name as UTF-8 with a terminating zero: the game's 40 bytes take at most 120.
+const Name = [128]u8;
+
 var tried: [game.ground_item_count]bool = undefined;
-var picked: [max_items][40]u8 = undefined;
+var picked: [max_items]Name = undefined;
 var picked_count: usize = 0;
 var left: [max_items]Left = undefined;
 var left_count: usize = 0;
 
-/// The name of the item being clicked, copied before the game takes it and empties its entry.
-var clicked_name: [40]u8 = undefined;
+/// The name of the item being clicked, read before the game takes it and empties its entry.
+var clicked_name: Name = undefined;
 
 // action.values from 3 on, around the one that actions.pressKey uses.
 const phase = 3;
@@ -130,7 +134,7 @@ fn writeResults(action: *core.Action) void {
 	action.out.key("picked_up");
 	action.out.arrayBegin();
 	for (picked[0..picked_count]) |*name|
-		action.out.string(name[0 .. std.mem.findScalar(u8, name, 0) orelse name.len]);
+		action.out.string(std.mem.sliceTo(name, 0));
 	action.out.arrayEnd();
 	// The items asked for that the On Ground area never offered weren't in reach.
 	if (!take_all) {
@@ -144,12 +148,13 @@ fn writeResults(action: *core.Action) void {
 		action.out.arrayBegin();
 		for (left[0..left_count]) |entry| {
 			const item = game.groundItem(@intCast(entry.id));
+			var name: game.Text = undefined;
 			action.out.objectBegin();
 			action.out.key("id");
 			action.out.int(entry.id);
 			if (item.exists()) {
 				action.out.key("name");
-				action.out.string(item.name());
+				action.out.string(item.name(&name));
 			}
 			action.out.key("reason");
 			action.out.string(@tagName(entry.reason));
@@ -193,9 +198,11 @@ fn getItemsStep(action: *core.Action) callconv(.c) core.StepResult {
 				leave(next.id, .pack_full);
 				return .wait;
 			}
-			const name = item.name();
+			var buffer: game.Text = undefined;
+			const name = item.name(&buffer);
+			const length = @min(name.len, clicked_name.len - 1);
 			clicked_name = @splat(0);
-			@memcpy(clicked_name[0..name.len], name);
+			@memcpy(clicked_name[0..length], name[0..length]);
 			action.values[clicked_item] = next.id;
 			action.values[box_key] = @intCast(next.box);
 			action.values[phase] = picking;

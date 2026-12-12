@@ -116,8 +116,9 @@ fn writeFeatures(action: *core.Action, view: *const View) void {
 		action.out.int(@intCast(id));
 		action.out.key("symbol");
 		action.out.string(&.{objectSymbol(object)});
+		var name: game.Text = undefined;
 		action.out.key("name");
-		action.out.string(object.name());
+		action.out.string(object.name(&name));
 		action.out.key("kind");
 		action.out.string(@tagName(object.kind()));
 		action.out.key("position");
@@ -388,8 +389,9 @@ fn mapStep(action: *core.Action) callconv(.c) core.StepResult {
 	view.placeCreatures();
 	view.placeObjects();
 
+	var area: game.Text = undefined;
 	action.out.key("area");
-	action.out.string(game.area(centre.x(), centre.y()));
+	action.out.string(game.area(centre.x(), centre.y(), &area));
 	action.out.key("position");
 	action.out.arrayBegin();
 	action.out.int(centre.x());

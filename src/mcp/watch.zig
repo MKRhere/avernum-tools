@@ -78,11 +78,10 @@ pub fn isWaiting() bool {
 /// The wait for a call: its wait argument, or the server's default, in milliseconds.
 fn waitTime(message: *const json.Json, arguments: c_int) u32 {
 	var seconds: c_int = default_wait;
-	var configured: [16]u8 = undefined;
-	const length = windows.GetEnvironmentVariableA(wait_variable, &configured, configured.len);
+	var configured: [64]u8 = undefined;
 
-	if (length > 0 and length < configured.len)
-		seconds = std.fmt.parseInt(c_int, configured[0..length], 10) catch default_wait;
+	if (common.text.environment(wait_variable, &configured)) |value|
+		seconds = std.fmt.parseInt(c_int, value, 10) catch default_wait;
 	seconds = message.int(message.get(arguments, "wait"), seconds);
 	return @intCast(std.math.clamp(seconds, 1, max_wait) * 1000);
 }

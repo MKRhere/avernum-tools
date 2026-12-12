@@ -168,13 +168,14 @@ pub fn finish(action: *core.Action) core.StepResult {
 	const start: usize = @intCast(action.values[log_start]);
 	const end: usize = @intCast(game.log_next.*);
 	var index = start;
+	var line: game.Text = undefined;
 
 	input.release();
 	state.writeBrief(action.out);
 	action.out.key("log");
 	action.out.arrayBegin();
 	while (index != end) : (index = (index + 1) % game.log_lines)
-		action.out.string(game.logLine(index));
+		action.out.string(game.logLine(index, &line));
 	action.out.arrayEnd();
 	return .done;
 }

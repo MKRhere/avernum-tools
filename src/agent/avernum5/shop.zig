@@ -8,7 +8,8 @@
 //! (0x40F65F), through the game's routine that sells an item.
 
 const std = @import("std");
-const json = @import("common").json;
+const common = @import("common");
+const json = common.json;
 const core = @import("root");
 const actions = @import("actions.zig");
 const game = @import("game.zig");
@@ -101,28 +102,29 @@ fn price(item_entry: Entry) i32 {
 }
 
 fn writeEntryName(out: *json.Writer, item_entry: Entry) void {
-	var buffer: [256]u8 = undefined;
+	var buffer: game.Text = undefined;
 	out.key("name");
 	if (item_entry.statistic()) |statistic| {
 		if (statistic >= first_spell and statistic < first_spell + spell_count)
-			out.string(spells.name(statistic - first_spell))
+			out.string(spells.name(statistic - first_spell, &buffer))
 		else
 			out.string(game.text(3, @intCast(statistic + 1), &buffer));
 	} else {
 		const kind: usize = @intCast(item_entry.what);
-		out.string(game.cString(game.item_types + kind * game.item_type_size, 0x28));
+		out.string(common.text.gameAt(game.item_types + kind * game.item_type_size, 0x28, &buffer));
 	}
 }
 
 /// The open shop's name, prices, shopper and entries, each by its number.
 pub fn write(out: *json.Writer) void {
+	var buffer: game.Text = undefined;
 	out.key("shop");
 	out.objectBegin();
 	out.key("name");
-	out.string(game.cString(shop_name, 256));
+	out.string(common.text.gameAt(shop_name, 256, &buffer));
 	out.key("prices");
 	const names: *const [7]usize = @ptrFromInt(markup_names);
-	out.string(game.cString(names[@intCast(markup_level.*)], 40));
+	out.string(common.text.gameAt(names[@intCast(markup_level.*)], 40, &buffer));
 	out.key("shopper");
 	out.int(shopper.*);
 	out.key("entries");
@@ -180,9 +182,10 @@ fn chooseMember(action: *core.Action, stage: usize, wanted: usize, current: i16)
 
 /// The shop's message without the bars at which the screen breaks its lines.
 fn writeMessage(out: *json.Writer) void {
-	var buffer: [256]u8 = undefined;
+	var message: game.Text = undefined;
+	var buffer: game.Text = undefined;
 	var length: usize = 0;
-	for (game.cString(shop_message, 256)) |character| {
+	for (common.text.gameAt(shop_message, 256, &message)) |character| {
 		if (character == '|')
 			continue;
 		buffer[length] = character;
@@ -273,14 +276,14 @@ fn sellStep(action: *core.Action) callconv(.c) core.StepResult {
 	if (!actions.isReady(action))
 		return .wait;
 	const item = game.memberItem(member, @intCast(action.values[sold_place]));
-	var name_buffer: [40]u8 = @splat(0);
-	const name = item.name();
-	@memcpy(name_buffer[0..@min(name.len, name_buffer.len)], name[0..@min(name.len, name_buffer.len)]);
+	// Read before the game sells the item and empties its slot.
+	var name_buffer: game.Text = undefined;
+	const name = item.name(&name_buffer);
 	const sell: *const fn (count: i32, place: i32) callconv(.c) void = @ptrCast(&sellRoutine);
 	sell(action.values[sold_count], action.values[sold_place]);
 	const earned = game.coins.* - action.values[sell_coins];
 	action.out.key("sold");
-	action.out.string(name_buffer[0 .. std.mem.findScalar(u8, &name_buffer, 0) orelse name_buffer.len]);
+	action.out.string(name);
 	action.out.key("count");
 	action.out.int(action.values[sold_count]);
 	action.out.key("price");
@@ -309,8 +312,9 @@ pub fn beginSell(action: *core.Action) bool {
 	}
 	const place = game.first_pack_slot + @as(usize, @intCast(slot));
 	const item = game.memberItem(@intCast(member), place);
+	var name: game.Text = undefined;
 	if (sellPrice(item) <= 0) {
-		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "the merchant won't pay anything for {s}", .{item.name()}, 0) catch "the merchant won't pay anything for that";
+		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "the merchant won't pay anything for {s}", .{item.name(&name)}, 0) catch "the merchant won't pay anything for that";
 		core.fail(action, message);
 		return false;
 	}
@@ -319,7 +323,7 @@ pub fn beginSell(action: *core.Action) bool {
 	const count_token = request.get(0, "count");
 	const count = request.int(count_token, all);
 	if (count_token >= 0 and !inventory.isStack(item) and count != all) {
-		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "count is for a stack, and {s} isn't one", .{item.name()}, 0) catch "count is for a stack";
+		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "count is for a stack, and {s} isn't one", .{item.name(&name)}, 0) catch "count is for a stack";
 		core.fail(action, message);
 		return false;
 	}

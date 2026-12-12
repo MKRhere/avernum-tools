@@ -34,11 +34,14 @@ enum {
 
 int game_string(int id, char *text, int size)
 {
-	int length = LoadStringA(GetModuleHandleA(NULL), (UINT)id, text, size);
+	wchar_t wide[1024];
+	int length = LoadStringW(GetModuleHandleW(NULL), (UINT)id, wide, (int)(sizeof(wide) / sizeof(wide[0])));
 
-	if (length <= 0)
+	if (length <= 0) {
 		text[0] = '\0';
-	return length;
+		return 0;
+	}
+	return (int)text_from_wide(wide, text, (size_t)size);
 }
 
 /* The game's texts write quotation marks as '_' and line breaks as '|'. */
@@ -239,16 +242,13 @@ void write_dialog(struct json_writer *out)
 			continue;
 		text = item_text(items[i], &size);
 		if (size && text[0] && text[0] != ' ') {
-			char copy[260];
-			size_t length = 0;
+			char copy[GAME_TEXT_SIZE(256)];
+			size_t length = text_from_game(text, size, copy, sizeof(copy)), c;
 
 			/* The game stores a line break as a carriage return. */
-			while (length < size && length < sizeof(copy) - 1 && text[length]) {
-				copy[length] = text[length] == '\r' ? '\n' : text[length];
-				length++;
-			}
-			while (length > 0 && copy[length - 1] == ' ')
-				length--;
+			for (c = 0; c < length; c++)
+				if (copy[c] == '\r')
+					copy[c] = '\n';
 			json_write_string_n(out, copy, length);
 		}
 	}
@@ -277,9 +277,11 @@ void write_dialog(struct json_writer *out)
 	}
 	json_array_end(out);
 	if (dialog_text_field(slot)) {
-		char text[256];
+		wchar_t wide[256];
+		char text[GAME_TEXT_SIZE(256)];
 
-		GetWindowTextA(dialog_text_field(slot), text, sizeof(text));
+		GetWindowTextW(dialog_text_field(slot), wide, (int)(sizeof(wide) / sizeof(wide[0])));
+		text_from_wide(wide, text, sizeof(text));
 		json_key(out, "text_field");
 		json_write_string(out, text);
 	}
@@ -299,27 +301,27 @@ static int talk_node_type(void)
 /* Writes the text a conversation string id stands for, unless it is empty. second picks the node's second text. */
 static void write_talk_text(struct json_writer *out, int id, int second)
 {
-	char text[512];
-	int length;
+	char text[GAME_TEXT_SIZE(256)];
+	size_t length;
 
 	text[0] = '\0';
 	/* A text built in code is only in what the game drew; the agent has that unless it was loaded since. */
 	if (id == -1 && talk_drawn_text(second)) {
-		lstrcpynA(text, talk_drawn_text(second), sizeof(text));
+		snprintf(text, sizeof(text), "%s", talk_drawn_text(second));
 		id = 0;
 	}
 	/* An identify node only hides its own text from Record; that text is what the game shows. */
 	if (id == -1 && talk_node_type() == TALK_NODE_IDENTIFY && GAME_U32(TALK_BLOCK))
 		id = 2000 + 2 * GAME_I16(TALK_NODE) + second;
 	if (id >= 2000 && id < 2200 && GAME_U32(TALK_BLOCK))
-		lstrcpynA(text, (const char *)(uintptr_t)(GAME_U32(TALK_BLOCK) + (id - 2000) * 256), 257);
+		text_from_game((const char *)(uintptr_t)(GAME_U32(TALK_BLOCK) + (id - 2000) * 256), 256, text, sizeof(text));
 	else if (id >= 3000)
 		game_string(4500 + id - 3000, text, sizeof(text));
 	else if (id >= 1 && id < 1000 && GAME_U32(TOWN_STRINGS))
-		lstrcpynA(text, (const char *)(uintptr_t)(GAME_U32(TOWN_STRINGS) + id * 256), 257);
+		text_from_game((const char *)(uintptr_t)(GAME_U32(TOWN_STRINGS) + id * 256), 256, text, sizeof(text));
 	else if (id == -1)
-		lstrcpynA(text, "(the agent was loaded after this text was shown; see the screenshot)", sizeof(text));
-	length = lstrlenA(text);
+		snprintf(text, sizeof(text), "%s", "(the agent was loaded after this text was shown; see the screenshot)");
+	length = strlen(text);
 	while (length > 0 && text[length - 1] == ' ')
 		text[--length] = '\0';
 	plain_text(text);
@@ -339,23 +341,15 @@ int talk_option(int i, char *text, int size)
 		return 0;
 	text[0] = '\0';
 	if (node == -1 && GAME_BYTE(TALK_ENDED)) {
-		lstrcpynA(text, "The conversation ends.", size);
+		snprintf(text, (size_t)size, "%s", "The conversation ends.");
 	} else if (node == -1) {
 		/* Stock lines, used when no other question is left. */
 		game_string(1500 + 40 + personality % 7, text, size);
 	} else if (node == first_node) {
 		game_string(1500 + 30 + personality % 7, text, size);
 	} else if (GAME_U32(TALK_BLOCK)) {
-		const char *option = (const char *)(uintptr_t)(GAME_U32(TALK_BLOCK) + TALK_OPTION_TEXT + node * TALK_OPTION_TEXT_SIZE);
-		int length = 0;
-
-		while (length < TALK_OPTION_TEXT_SIZE && length < size - 1 && option[length]) {
-			text[length] = option[length];
-			length++;
-		}
-		while (length > 0 && text[length - 1] == ' ')
-			length--;
-		text[length] = '\0';
+		text_from_game((const char *)(uintptr_t)(GAME_U32(TALK_BLOCK) + TALK_OPTION_TEXT + node * TALK_OPTION_TEXT_SIZE),
+			TALK_OPTION_TEXT_SIZE, text, (size_t)size);
 	}
 	return 1;
 }
@@ -384,7 +378,7 @@ void write_conversation(struct json_writer *out)
 	json_key(out, "options");
 	json_array_begin(out);
 	for (i = 0; i < TALK_OPTION_COUNT; i++) {
-		char text[256];
+		char text[GAME_TEXT_SIZE(TALK_OPTION_TEXT_SIZE)];
 
 		if (!talk_option(i, text, sizeof(text)))
 			continue;

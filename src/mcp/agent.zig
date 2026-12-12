@@ -30,10 +30,22 @@ var pipe: ?windows.HANDLE = null;
 /// Bytes read from the pipe after the last complete line.
 var unread: json.Buffer = .{};
 
+/// A path as UTF-8: up to MAX_PATH UTF-16 units of Windows', at most three bytes each.
+const Path = [windows.MAX_PATH * 3]u8;
+const WidePath = [windows.MAX_PATH]u16;
+
+/// UTF-8 text as UTF-16, for one of Windows' wide functions.
+fn wide(text: []const u8, buffer: *WidePath) [:0]const u16 {
+	return common.text.toWide(text, buffer);
+}
+
 /// The game's main window, by its class and, where other games share the class, its title.
 pub fn gameWindow(game: *const Game) ?windows.HWND {
-	const title: ?[*:0]const u8 = if (game.window_title) |text| text.ptr else null;
-	return windows.FindWindowA(game.window_class, title);
+	var class: WidePath = undefined;
+	var title: WidePath = undefined;
+	const wide_title: ?[*:0]const u16 = if (game.window_title) |text| wide(text, &title).ptr else null;
+
+	return windows.FindWindowW(wide(game.window_class, &class), wide_title);
 }
 
 fn findGame(game: *const Game) ?windows.DWORD {
@@ -60,9 +72,11 @@ fn openPipe(process: windows.DWORD, timeout: windows.DWORD, last_error: *windows
 
 fn openPipeNamed(name: [:0]const u8, timeout: windows.DWORD, last_error: *windows.DWORD) ?windows.HANDLE {
 	const start = windows.GetTickCount();
+	var name_buffer: WidePath = undefined;
+	const wide_name = wide(name, &name_buffer);
 
 	while (true) {
-		const handle = windows.CreateFileA(name, windows.GENERIC_READ | windows.GENERIC_WRITE, 0, null, windows.OPEN_EXISTING, 0, null);
+		const handle = windows.CreateFileW(wide_name, windows.GENERIC_READ | windows.GENERIC_WRITE, 0, null, windows.OPEN_EXISTING, 0, null);
 
 		if (handle != windows.INVALID_HANDLE_VALUE)
 			return handle;
@@ -70,22 +84,23 @@ fn openPipeNamed(name: [:0]const u8, timeout: windows.DWORD, last_error: *window
 		if (windows.GetTickCount() -% start >= timeout)
 			return null;
 		if (last_error.* == windows.ERROR_PIPE_BUSY)
-			_ = windows.WaitNamedPipeA(name, 500)
+			_ = windows.WaitNamedPipeW(wide_name, 500)
 		else
 			windows.Sleep(50);
 	}
 }
 
 /// The folder of this executable, with a trailing backslash.
-fn programFolder(buffer: *[windows.MAX_PATH]u8) []const u8 {
-	const length = windows.GetModuleFileNameA(null, buffer, windows.MAX_PATH);
-	const executable = buffer[0..length];
+fn programFolder(buffer: *Path) []const u8 {
+	var executable_buffer: WidePath = undefined;
+	const length = windows.GetModuleFileNameW(null, &executable_buffer, executable_buffer.len);
+	const executable = common.text.fromWide(executable_buffer[0..@min(length, executable_buffer.len)], buffer);
 	const slash = std.mem.findScalarLast(u8, executable, '\\') orelse return executable[0..0];
 	return executable[0 .. slash + 1];
 }
 
-/// Formats a path with a terminating zero; paths that don't fit in MAX_PATH come out empty and fail when used.
-fn path(buffer: *[windows.MAX_PATH]u8, comptime format: []const u8, arguments: anytype) [:0]const u8 {
+/// Formats a path with a terminating zero; paths that don't fit come out empty and fail when used.
+fn path(buffer: *Path, comptime format: []const u8, arguments: anytype) [:0]const u8 {
 	const text = std.fmt.bufPrint(buffer[0 .. buffer.len - 1], format, arguments) catch buffer[0..0];
 	buffer[text.len] = 0;
 	return buffer[0..text.len :0];
@@ -93,42 +108,47 @@ fn path(buffer: *[windows.MAX_PATH]u8, comptime format: []const u8, arguments: a
 
 /// Copies the agent DLL to a new file for this load, so that the game holds
 /// that copy open and the build can replace avernum-agent.dll.
-fn copyAgent(process: windows.DWORD, copy: *[windows.MAX_PATH]u8, failure: *Failure) ?[:0]const u8 {
-	var folder_buffer: [windows.MAX_PATH]u8 = undefined;
-	var source_buffer: [windows.MAX_PATH]u8 = undefined;
-	var pattern_buffer: [windows.MAX_PATH]u8 = undefined;
+fn copyAgent(process: windows.DWORD, copy: *Path, failure: *Failure) ?[:0]const u8 {
+	var folder_buffer: Path = undefined;
+	var source_buffer: Path = undefined;
+	var pattern_buffer: Path = undefined;
+	var wide_buffer: WidePath = undefined;
+	var other_wide_buffer: WidePath = undefined;
 	const folder = programFolder(&folder_buffer);
 	const source = path(&source_buffer, "{s}avernum-agent.dll", .{folder});
 
-	_ = windows.CreateDirectoryA(path(&pattern_buffer, "{s}loaded", .{folder}), null);
+	_ = windows.CreateDirectoryW(wide(path(&pattern_buffer, "{s}loaded", .{folder}), &wide_buffer), null);
 	// Copies that no game holds open any more.
-	var found: windows.WIN32_FIND_DATAA = undefined;
-	const search = windows.FindFirstFileA(path(&pattern_buffer, "{s}loaded\\avernum-agent-*.dll", .{folder}), &found);
+	var found: windows.WIN32_FIND_DATAW = undefined;
+	const search = windows.FindFirstFileW(wide(path(&pattern_buffer, "{s}loaded\\avernum-agent-*.dll", .{folder}), &wide_buffer), &found);
 	if (search != windows.INVALID_HANDLE_VALUE) {
 		while (true) {
-			var old_buffer: [windows.MAX_PATH]u8 = undefined;
-			const name = std.mem.sliceTo(&found.file_name, 0);
+			var name_buffer: Path = undefined;
+			var old_buffer: Path = undefined;
+			const name = common.text.fromWide(std.mem.sliceTo(&found.file_name, 0), &name_buffer);
 
-			_ = windows.DeleteFileA(path(&old_buffer, "{s}loaded\\{s}", .{ folder, name }));
-			if (windows.FindNextFileA(search, &found) == 0)
+			_ = windows.DeleteFileW(wide(path(&old_buffer, "{s}loaded\\{s}", .{ folder, name }), &wide_buffer));
+			if (windows.FindNextFileW(search, &found) == 0)
 				break;
 		}
 		_ = windows.FindClose(search);
 	}
 	const destination = path(copy, "{s}loaded\\avernum-agent-{d}-{d}.dll", .{ folder, process, windows.GetTickCount() });
-	if (windows.CopyFileA(source, destination, 0) == 0) {
+	if (windows.CopyFileW(wide(source, &wide_buffer), wide(destination, &other_wide_buffer), 0) == 0) {
 		failure.set("can't copy {s}", .{source});
 		return null;
 	}
 	return destination;
 }
 
-/// Loads the agent into the game: LoadLibraryA runs in a thread created in the game process.
+/// Loads the agent into the game: LoadLibraryW runs in a thread created in the game process.
 fn inject(process: windows.DWORD, failure: *Failure) bool {
-	var copy_buffer: [windows.MAX_PATH]u8 = undefined;
+	var copy_buffer: Path = undefined;
+	var wide_buffer: WidePath = undefined;
 	const copy = copyAgent(process, &copy_buffer, failure) orelse return false;
-	const kernel32 = windows.GetModuleHandleA("kernel32.dll").?;
-	const load_library = windows.GetProcAddress(kernel32, "LoadLibraryA").?;
+	const wide_copy = wide(copy, &wide_buffer);
+	const kernel32 = windows.GetModuleHandleW(std.unicode.utf8ToUtf16LeStringLiteral("kernel32.dll")).?;
+	const load_library = windows.GetProcAddress(kernel32, "LoadLibraryW").?;
 	const handle = windows.OpenProcess(windows.PROCESS_CREATE_THREAD | windows.PROCESS_QUERY_INFORMATION | windows.PROCESS_VM_OPERATION |
 		windows.PROCESS_VM_WRITE | windows.PROCESS_VM_READ, 0, process) orelse {
 		failure.set("can't open the game process", .{});
@@ -137,10 +157,10 @@ fn inject(process: windows.DWORD, failure: *Failure) bool {
 	defer _ = windows.CloseHandle(handle);
 	var code: windows.DWORD = 0;
 
-	const size = copy.len + 1;
+	const size = (wide_copy.len + 1) * 2;
 	if (windows.VirtualAllocEx(handle, null, size, windows.MEM_COMMIT | windows.MEM_RESERVE, windows.PAGE_READWRITE)) |remote| {
 		defer _ = windows.VirtualFreeEx(handle, remote, 0, windows.MEM_RELEASE);
-		if (windows.WriteProcessMemory(handle, remote, @ptrCast(copy.ptr), size, null) != 0) {
+		if (windows.WriteProcessMemory(handle, remote, @ptrCast(wide_copy.ptr), size, null) != 0) {
 			if (windows.CreateRemoteThread(handle, null, 0, @ptrCast(load_library), remote, 0, null)) |thread| {
 				_ = windows.WaitForSingleObject(thread, 10000);
 				_ = windows.GetExitCodeThread(thread, &code);
@@ -149,7 +169,7 @@ fn inject(process: windows.DWORD, failure: *Failure) bool {
 		}
 	}
 	if (code == 0) {
-		failure.set("LoadLibraryA failed in the game process for {s}", .{copy});
+		failure.set("LoadLibraryW failed in the game process for {s}", .{copy});
 		return false;
 	}
 	return true;
@@ -282,19 +302,20 @@ pub fn request(game: *const Game, text: []const u8, response: *json.Buffer, fail
 pub fn launch(game: *const Game, executable: []const u8, failure: *Failure) bool {
 	if (findGame(game) != null)
 		return true;
-	var path_buffer: [windows.MAX_PATH]u8 = undefined;
-	var folder_buffer: [windows.MAX_PATH]u8 = undefined;
+	var path_buffer: Path = undefined;
+	var wide_path: WidePath = undefined;
+	var wide_folder: WidePath = undefined;
 	const executable_path = path(&path_buffer, "{s}", .{executable});
 	std.mem.replaceScalar(u8, path_buffer[0..executable_path.len], '/', '\\');
 	// The game finds its Data folder through the working directory.
-	const folder: ?[*:0]const u8 = if (std.mem.findScalarLast(u8, executable_path, '\\')) |slash|
-		path(&folder_buffer, "{s}", .{executable_path[0..slash]})
+	const folder: ?[*:0]const u16 = if (std.mem.findScalarLast(u8, executable_path, '\\')) |slash|
+		wide(executable_path[0..slash], &wide_folder).ptr
 	else
 		null;
-	var startup: windows.STARTUPINFOA = .{};
+	var startup: windows.STARTUPINFOW = .{};
 	var process: windows.PROCESS_INFORMATION = undefined;
 
-	if (windows.CreateProcessA(executable_path, null, null, null, 0, 0, null, folder, &startup, &process) == 0) {
+	if (windows.CreateProcessW(wide(executable_path, &wide_path), null, null, null, 0, 0, null, folder, &startup, &process) == 0) {
 		failure.set("can't start {s} (Windows error {d})", .{ executable_path, windows.GetLastError() });
 		return false;
 	}

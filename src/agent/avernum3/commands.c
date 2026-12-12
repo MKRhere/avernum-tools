@@ -239,7 +239,7 @@ static int choose_dialog(struct action *action, int slot)
 static int choose_option(struct action *action)
 {
 	int option = request.number;
-	char text[256], key[2];
+	char text[GAME_TEXT_SIZE(TALK_OPTION_TEXT_SIZE)], key[2];
 	int i;
 
 	if (option <= 0 && request.label[0]) {
@@ -261,22 +261,17 @@ static int choose_option(struct action *action)
 /* Fills the open dialog's text box and presses Enter, which the box turns into the dialog's OK. */
 static int answer_text_field(struct action *action, int slot)
 {
-	char utf8[256], text[256];
-	WCHAR wide[256];
+	char text[256];
+	wchar_t wide[256];
 	HWND edit = slot >= 0 ? dialog_text_field(slot) : NULL;
 
 	if (!edit) {
 		fail(action, "no dialog with a text box is open");
 		return 0;
 	}
-	json_string(action->request, json_get(action->request, 0, "text"), utf8, sizeof(utf8));
-	/* The game uses Windows-1252. */
-	if (!MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wide, 256) ||
-		!WideCharToMultiByte(1252, 0, wide, -1, text, sizeof(text), NULL, NULL)) {
-		fail(action, "the text can't be written in the game's character set");
-		return 0;
-	}
-	SetWindowTextA(edit, text);
+	json_string(action->request, json_get(action->request, 0, "text"), text, sizeof(text));
+	text_to_wide(text, wide, sizeof(wide) / sizeof(wide[0]));
+	SetWindowTextW(edit, wide);
 	queue_key_name("enter");
 	action->step = choose_step;
 	return 1;
@@ -474,7 +469,7 @@ static int list_has_exact(const char *wanted_name)
 	for (entry = 0; entry < GROUND_ITEM_COUNT; entry++) {
 		int index = GAME_I16(GET_ITEMS_LIST + 2 * entry);
 		struct game_item item;
-		char name[64];
+		char name[GAME_TEXT_SIZE(ITEM_TYPE_NAME_SIZE)];
 
 		if (index < 0 || index >= GROUND_ITEM_COUNT || GAME_I16(GROUND_ITEMS + index * ITEM_SIZE) <= 0)
 			continue;
@@ -494,7 +489,7 @@ static int list_has_exact(const char *wanted_name)
  */
 static int wanted(const struct game_item *item)
 {
-	char name[64];
+	char name[GAME_TEXT_SIZE(ITEM_TYPE_NAME_SIZE)];
 	int i;
 
 	if (request.all)

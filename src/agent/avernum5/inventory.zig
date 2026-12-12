@@ -165,15 +165,16 @@ const target = 7;
 /// How many of a stack give and drop move, or 0 for the whole item.
 const count = 8;
 
-/// The name of the item that use_item uses, copied before the game uses it up.
-var used_name: [40]u8 = undefined;
+/// The name of the item that use_item uses, read before the game uses it up, with a terminating zero.
+var used_name: game.Text = undefined;
 
 fn writeItem(action: *core.Action, key: []const u8, bytes: *const Item) void {
 	const item = game.Item{ .address = @intFromPtr(bytes) };
+	var name: game.Text = undefined;
 	if (!item.exists())
 		return;
 	action.out.key(key);
-	action.out.string(item.name());
+	action.out.string(item.name(&name));
 }
 
 fn equipStep(action: *core.Action) callconv(.c) core.StepResult {
@@ -239,10 +240,8 @@ fn useStep(action: *core.Action) callconv(.c) core.StepResult {
 				return .wait;
 			const index: usize = @intCast(action.values[member]);
 			const item = game.memberItem(index, @intCast(action.values[place]));
-			const name = item.name();
 
-			used_name = @splat(0);
-			@memcpy(used_name[0..name.len], name);
+			_ = item.name(&used_name);
 			useAbility(@intCast(action.values[place]), game.creature(index).address, from_item, item.ability());
 			action.values[used] = 1;
 			actions.waitAgain(action);
@@ -260,7 +259,7 @@ fn useStep(action: *core.Action) callconv(.c) core.StepResult {
 
 fn finishUse(action: *core.Action) core.StepResult {
 	action.out.key("used");
-	action.out.string(used_name[0 .. std.mem.findScalar(u8, &used_name, 0) orelse used_name.len]);
+	action.out.string(std.mem.sliceTo(&used_name, 0));
 	return actions.finish(action);
 }
 
@@ -307,9 +306,10 @@ fn giveStep(action: *core.Action) callconv(.c) core.StepResult {
 	const source = game.memberItem(index, @intCast(action.values[place]));
 	const item = portion(action, source);
 	const pack: Pack = @ptrCast(&packRoutine);
+	var name: game.Text = undefined;
 
 	if (pack(game.creature(receiver).address, &item) == 0) {
-		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "{s} has no room for it", .{game.creature(receiver).name()}, 0) catch "the receiver has no room for it";
+		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "{s} has no room for it", .{game.creature(receiver).name(&name)}, 0) catch "the receiver has no room for it";
 		core.fail(action, message);
 		return actions.finish(action);
 	}
@@ -318,7 +318,7 @@ fn giveStep(action: *core.Action) callconv(.c) core.StepResult {
 	redraw(receiver);
 	writePortion(action, "given", &item);
 	action.out.key("to");
-	action.out.string(game.creature(receiver).name());
+	action.out.string(game.creature(receiver).name(&name));
 	return actions.finish(action);
 }
 
@@ -366,7 +366,8 @@ fn requestedCount(action: *core.Action, source: game.Item) ?c_int {
 		return 0;
 	const number = action.request.int(token, -1);
 	if (!isStack(source)) {
-		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "count is for a stack, and {s} isn't one", .{source.name()}, 0) catch "count is for a stack";
+		var name: game.Text = undefined;
+		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "count is for a stack, and {s} isn't one", .{source.name(&name)}, 0) catch "count is for a stack";
 		core.fail(action, message);
 		return null;
 	}
@@ -421,7 +422,8 @@ pub fn beginEquip(action: *core.Action) bool {
 	const requested = requestedItem(action, "slot", game.first_pack_slot, game.pack_slots, "pack") orelse return false;
 	const item = game.memberItem(requested.member, requested.place);
 	if (item.equipmentSlot() == null) {
-		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "{s} isn't worn or wielded", .{item.name()}, 0) catch "that item isn't worn or wielded";
+		var name: game.Text = undefined;
+		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "{s} isn't worn or wielded", .{item.name(&name)}, 0) catch "that item isn't worn or wielded";
 		core.fail(action, message);
 		return false;
 	}
@@ -443,7 +445,8 @@ pub fn beginUseItem(action: *core.Action) bool {
 		requestedItem(action, "slot", game.first_pack_slot, game.pack_slots, "pack")) orelse return false;
 	const item = game.memberItem(requested.member, requested.place);
 	if (item.ability() < 0) {
-		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "{s} can't be used", .{item.name()}, 0) catch "that item can't be used";
+		var name: game.Text = undefined;
+		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "{s} can't be used", .{item.name(&name)}, 0) catch "that item can't be used";
 		core.fail(action, message);
 		return false;
 	}

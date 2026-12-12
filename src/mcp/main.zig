@@ -268,7 +268,7 @@ pub fn main() u8 {
 	// Window sizes and screenshots in real pixels, whatever the display scaling.
 	_ = windows.SetProcessDpiAwarenessContext(windows.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 	windows.InitializeCriticalSection(&input_lock);
-	input_ready = windows.CreateEventA(null, 0, 0, null) orelse return 1;
+	input_ready = windows.CreateEventW(null, 0, 0, null) orelse return 1;
 	const reader = windows.CreateThread(null, 0, &readInput, input, 0, null) orelse return 1;
 	_ = windows.CloseHandle(reader);
 	while (true) {

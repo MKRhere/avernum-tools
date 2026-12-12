@@ -122,8 +122,8 @@ static int record_log(void)
 	struct json_writer *out = NULL;
 
 	for (line = last_log; line != next; line = (line + 1) % LOG_LINE_COUNT) {
-		size_t length;
-		const char *text = log_line(line, &length);
+		char text[GAME_TEXT_SIZE(LOG_TEXT_SIZE)];
+		size_t length = log_line(line, text, sizeof(text));
 
 		if (!length || log_line_routine(text))
 			continue;

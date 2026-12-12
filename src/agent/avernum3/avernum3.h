@@ -6,6 +6,7 @@
 
 #include "core.h"
 #include "json.h"
+#include "text.h"
 
 /* Modifier keys held down while a key is given to the game. */
 enum {
@@ -284,8 +285,12 @@ void after_action(void);
 int check_pc(struct action *action, int pc);
 
 /* state.c */
-/* Writes a fixed-size text field of the game, without its padding. */
+/* Writes a text field of the game, read with text_from_game. */
 void write_game_text(struct json_writer *out, const char *text, size_t size);
+/* A creature's name, read with text_from_game; CREATURE_NAME_SIZE bytes of the game's take GAME_TEXT_SIZE(CREATURE_NAME_SIZE). */
+void creature_name(int index, char *name, size_t size);
+/* The path of the game's saved game, which the game got from Windows in the system's code page. */
+void write_save_path(struct json_writer *out);
 const char *skill_name(int skill);
 /* Returns the skill with this name, or -1. */
 int skill_number(const char *name);
@@ -301,8 +306,8 @@ const char *mode_name(int mode);
 const char *status_name(int status);
 /* The message log line the game writes next. */
 unsigned log_position(void);
-/* The text of a message log line, counted round the ring, without its padding, and its length. */
-const char *log_line(unsigned line, size_t *length);
+/* Reads a message log line, counted round the ring, into text; returns its length. */
+size_t log_line(unsigned line, char *text, size_t size);
 /* Whether a log line says nothing about the game, such as two party members switching places. */
 int log_line_routine(const char *line);
 /* Writes the log lines written since log_position returned start (at most a full ring). */

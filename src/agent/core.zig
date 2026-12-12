@@ -2,7 +2,7 @@
 //! MCP server, handing each request to the game's thread, and running it there
 //! as an action, one step at a time.
 //!
-//! The MCP server loads the agent into the running game with LoadLibraryA. The
+//! The MCP server loads the agent into the running game with LoadLibraryW. The
 //! core answers the pipe on a thread of its own and hands each request to the
 //! game's thread, where it runs on the turns that the game's backend gives it.
 //! Each game has a backend, in C against core.h or in Zig, which puts in the
@@ -18,8 +18,9 @@ const windows = common.windows;
 pub const panic = std.debug.no_panic;
 
 comptime {
-	// The backends' C code uses the JSON functions through json.h.
+	// The backends' C code uses the JSON functions through json.h, and the text conversions through text.h.
 	_ = json;
+	_ = common.text;
 }
 
 const max_tokens = 2048;
@@ -441,11 +442,12 @@ fn serve(pipe: windows.HANDLE) bool {
 fn pipeThread(parameter: ?*anyopaque) callconv(.winapi) windows.DWORD {
 	_ = parameter;
 	var name_buffer: [64]u8 = undefined;
+	var wide_name: [64]u16 = undefined;
 
 	_ = start();
-	const name = protocol.pipeName(&name_buffer, windows.GetCurrentProcessId());
+	const name = common.text.toWide(protocol.pipeName(&name_buffer, windows.GetCurrentProcessId()), &wide_name);
 	while (true) {
-		const pipe = windows.CreateNamedPipeA(name, windows.PIPE_ACCESS_DUPLEX,
+		const pipe = windows.CreateNamedPipeW(name, windows.PIPE_ACCESS_DUPLEX,
 			windows.PIPE_TYPE_BYTE | windows.PIPE_READMODE_BYTE | windows.PIPE_WAIT | windows.PIPE_REJECT_REMOTE_CLIENTS,
 			1, 1 << 16, 1 << 16, 0, null);
 
@@ -473,8 +475,8 @@ pub export fn DllMain(instance: windows.HINSTANCE, reason: windows.DWORD, reserv
 		windows.InitializeCriticalSection(&lock);
 		windows.InitializeCriticalSection(&events_lock);
 		load_time = windows.GetTickCount();
-		response_ready = windows.CreateEventA(null, 1, 0, null) orelse return 0;
-		hook_released = windows.CreateEventA(null, 1, 0, null) orelse return 0;
+		response_ready = windows.CreateEventW(null, 1, 0, null) orelse return 0;
+		hook_released = windows.CreateEventW(null, 1, 0, null) orelse return 0;
 		// The thread starts once the loader lock is released.
 		const thread = windows.CreateThread(null, 0, &pipeThread, null, 0, null) orelse return 0;
 		_ = windows.CloseHandle(thread);

@@ -58,7 +58,7 @@ const Available = *const fn (record: usize, skill: i32) callconv(.c) u8;
 /// The group of the game's texts that holds the skills' names, the first being number 1 (0x4192E9).
 const skill_names = 3;
 
-fn name(skill: usize, buffer: *[256]u8) []const u8 {
+fn name(skill: usize, buffer: *game.Text) []const u8 {
 	return game.text(skill_names, @intCast(skill + 1), buffer);
 }
 
@@ -99,7 +99,7 @@ fn listed(member: usize, skill: usize) bool {
 fn skillsStep(action: *core.Action) callconv(.c) core.StepResult {
 	const member: usize = @intCast(action.values[0]);
 	const points = skillPoints(member).*;
-	var buffer: [256]u8 = undefined;
+	var buffer: game.Text = undefined;
 
 	action.out.key("level");
 	action.out.int(level(member));
@@ -159,7 +159,7 @@ fn trainStep(action: *core.Action) callconv(.c) core.StepResult {
 	const skill: usize = @intCast(action.values[skill_value]);
 	const raise: Raise = @ptrCast(&raiseRoutine);
 	const health_max = word(member, 0x278).*;
-	var buffer: [256]u8 = undefined;
+	var buffer: game.Text = undefined;
 
 	raise(game.creature(member).address, action.values[levels_value], @intCast(skill), 1, 1);
 	skillPoints(member).* -= @intCast(action.values[total_cost]);
@@ -184,8 +184,8 @@ const redraw_portraits: *volatile [4]u8 = @ptrFromInt(0x55942C);
 pub fn beginTrain(action: *core.Action) bool {
 	const member = requestedMember(action) orelse return false;
 	const request = action.request;
-	var text: [40]u8 = undefined;
-	var buffer: [256]u8 = undefined;
+	var text: [128]u8 = undefined;
+	var buffer: game.Text = undefined;
 	const length = request.string(request.get(0, "skill"), &text);
 	const skill = found: {
 		if (length > 0) {
@@ -224,7 +224,7 @@ pub fn beginTrain(action: *core.Action) bool {
 	for (0..@intCast(levels)) |more|
 		total += cost(member, skill, @intCast(more));
 	if (total > skillPoints(member).*) {
-		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "that costs {d} skill points, and {s} has {d}", .{ total, game.creature(member).name(), skillPoints(member).* }, 0) catch "not enough skill points";
+		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "that costs {d} skill points, and {s} has {d}", .{ total, game.creature(member).name(&buffer), skillPoints(member).* }, 0) catch "not enough skill points";
 		core.fail(action, message);
 		return false;
 	}

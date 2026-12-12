@@ -120,7 +120,7 @@ int parse_key(const char *text, struct key *key)
 			key->character = 1;
 			return 1;
 		}
-		scan = VkKeyScanA(text[0]);
+		scan = VkKeyScanW((WCHAR)(unsigned char)text[0]);
 		if (scan == -1)
 			return 0;
 		key->code = scan & 0xFF;
@@ -705,7 +705,7 @@ static enum step_result file_step(struct action *action)
 		return STEP_WAIT;
 	}
 	json_key(action->out, "file");
-	write_game_text(action->out, (const char *)SAVE_PATH, SAVE_PATH_SIZE);
+	write_save_path(action->out);
 	write_outcome(action);
 	return STEP_DONE;
 }
@@ -723,6 +723,7 @@ static int save_begin(struct action *action)
 
 static int load_begin(struct action *action)
 {
+	wchar_t path[MAX_PATH];
 	int ok;
 
 	if (!read_path(action, &ok)) {
@@ -732,7 +733,8 @@ static int load_begin(struct action *action)
 	}
 	if (!ok)
 		return 0;
-	if (GetFileAttributesA(action->text) == INVALID_FILE_ATTRIBUTES) {
+	text_to_wide(action->text, path, MAX_PATH);
+	if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) {
 		fail(action, "the file doesn't exist");
 		return 0;
 	}
@@ -756,12 +758,12 @@ static struct {
 void call_failed(const char *message)
 {
 	game_call.failed = 1;
-	lstrcpynA(game_call.error, message, sizeof(game_call.error));
+	snprintf(game_call.error, sizeof(game_call.error), "%s", message);
 }
 
 void call_note(const char *message)
 {
-	lstrcpynA(game_call.note, message, sizeof(game_call.note));
+	snprintf(game_call.note, sizeof(game_call.note), "%s", message);
 }
 
 void call_write(void (*write)(struct json_writer *out))

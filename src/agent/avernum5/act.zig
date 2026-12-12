@@ -91,10 +91,11 @@ fn creatureStep(action: *core.Action) callconv(.c) core.StepResult {
 	if (actStep(action)) |result|
 		return result;
 	const creature = game.creature(@intCast(action.values[target]));
+	var name: game.Text = undefined;
 	action.out.key("target");
 	action.out.objectBegin();
 	action.out.key("name");
-	action.out.string(creature.name());
+	action.out.string(creature.name(&name));
 	if (creature.exists() and creature.health() >= 0) {
 		action.out.key("hp");
 		action.out.int(creature.health());
@@ -113,10 +114,11 @@ fn objectStep(action: *core.Action) callconv(.c) core.StepResult {
 	if (actStep(action)) |result|
 		return result;
 	const object = game.object(@intCast(action.values[target] - object_target));
+	var name: game.Text = undefined;
 	action.out.key("target");
 	action.out.objectBegin();
 	action.out.key("name");
-	action.out.string(object.name());
+	action.out.string(object.name(&name));
 	writePosition(action, object.x(), object.y());
 	if (object.kind() == .door) {
 		action.out.key("open");
@@ -217,7 +219,8 @@ pub fn beginFire(action: *core.Action) bool {
 		return false;
 	};
 	if (!game.memberItem(member, game.missile_weapon_slot).exists()) {
-		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "{s} has no missile weapon equipped", .{game.creature(member).name()}, 0) catch "the acting member has no missile weapon equipped";
+		var name: game.Text = undefined;
+		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "{s} has no missile weapon equipped", .{game.creature(member).name(&name)}, 0) catch "the acting member has no missile weapon equipped";
 		core.fail(action, message);
 		return false;
 	}

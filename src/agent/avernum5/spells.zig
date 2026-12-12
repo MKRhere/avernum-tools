@@ -6,6 +6,7 @@
 //! answers it: cast does both.
 
 const std = @import("std");
+const common = @import("common");
 const core = @import("root");
 const act = @import("act.zig");
 const actions = @import("actions.zig");
@@ -53,9 +54,8 @@ fn abilityField(spell: usize, offset: usize) i16 {
 	return @as(*const volatile i16, @ptrFromInt(abilityAddress(spell) + offset)).*;
 }
 
-pub fn name(spell: usize) []const u8 {
-	const text: *const [0x14]u8 = @ptrFromInt(abilityAddress(spell));
-	return text[0 .. std.mem.findScalar(u8, text, 0) orelse text.len];
+pub fn name(spell: usize, buffer: *game.Text) []const u8 {
+	return common.text.gameAt(abilityAddress(spell), 0x14, buffer);
 }
 
 /// ab_abil_type: how the ability is aimed, and what it hits.
@@ -176,8 +176,9 @@ fn cannotCast(member: usize, spell: usize) ?[]const u8 {
 
 /// The spell a request names, by its name, ignoring case; or null.
 fn find(text: []const u8) ?usize {
+	var buffer: game.Text = undefined;
 	for (0..spell_count) |spell| {
-		if (std.ascii.eqlIgnoreCase(name(spell), text))
+		if (std.ascii.eqlIgnoreCase(name(spell, &buffer), text))
 			return spell;
 	}
 	return null;
@@ -191,6 +192,7 @@ const spells_uncastable = 2;
 fn spellsStep(action: *core.Action) callconv(.c) core.StepResult {
 	const member: usize = @intCast(action.values[spells_member]);
 	const first: usize = @intCast(action.values[spells_first]);
+	var buffer: game.Text = undefined;
 
 	action.out.key("spells");
 	action.out.arrayBegin();
@@ -200,7 +202,7 @@ fn spellsStep(action: *core.Action) callconv(.c) core.StepResult {
 			continue;
 		action.out.objectBegin();
 		action.out.key("name");
-		action.out.string(name(spell));
+		action.out.string(name(spell, &buffer));
 		action.out.key("level");
 		action.out.int(@max(knownLevel(member, spell), 0));
 		action.out.key("can_cast");
@@ -277,7 +279,8 @@ const screen_space = 7;
 
 /// Every spell costs energy, which the game takes once it has cast it.
 fn finishCast(action: *core.Action) core.StepResult {
-	const spell_name = name(@intCast(action.values[spell_value]));
+	var buffer: game.Text = undefined;
+	const spell_name = name(@intCast(action.values[spell_value]), &buffer);
 	if (game.creature(@intCast(action.values[caster])).energy() < action.values[energy_before]) {
 		action.out.key("cast");
 		action.out.string(spell_name);
@@ -373,7 +376,8 @@ pub fn beginCast(action: *core.Action) bool {
 		return false;
 	}
 	if (cannotCast(@intCast(member), spell)) |reason| {
-		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "{s} {s}", .{ game.creature(@intCast(member)).name(), reason }, 0) catch "the caster can't cast that";
+		var caster_name: game.Text = undefined;
+		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "{s} {s}", .{ game.creature(@intCast(member)).name(&caster_name), reason }, 0) catch "the caster can't cast that";
 		core.fail(action, message);
 		return false;
 	}

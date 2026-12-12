@@ -97,7 +97,7 @@ static void run_sell(void)
 	uint8_t *slot = item_slot(request.pc, request.slot);
 	struct game_item item = load_item(slot);
 	int gold, before = GAME_I16(GOLD);
-	char name[64], note[128];
+	char name[GAME_TEXT_SIZE(ITEM_TYPE_NAME_SIZE)], note[160];
 
 	show_shopper(request.pc);
 	play_sound(-0x27);
@@ -122,7 +122,7 @@ static void run_identify(void)
 
 	if (pay_gold(fee, 0)) {
 		struct game_item item;
-		char name[64], note[128];
+		char name[GAME_TEXT_SIZE(ITEM_TYPE_NAME_SIZE)], note[160];
 
 		play_sound(0x44);
 		set_identified((struct game_item *)item_slot(request.pc, request.slot), 1);

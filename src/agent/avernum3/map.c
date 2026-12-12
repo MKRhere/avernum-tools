@@ -83,13 +83,7 @@ static int road(const uint8_t *terrain)
 
 static void type_name(const char *text, char *name, int size)
 {
-	int length = 0;
-
-	while (length < TYPE_NAME_SIZE && length < size - 1 && text[length]) {
-		name[length] = text[length];
-		length++;
-	}
-	name[length] = '\0';
+	text_from_game(text, TYPE_NAME_SIZE, name, (size_t)size);
 }
 
 static void terrain_name(int id, char *name, int size)
@@ -108,10 +102,10 @@ static void floor_name(int id, char *name, int size)
 /* A trapdoor has a terrain of its own, such as a town's terrain named "Trapdoor"; walking onto it runs a scripted node. */
 static int trapdoor(int id)
 {
-	char name[TYPE_NAME_SIZE + 1];
+	char name[GAME_TEXT_SIZE(TYPE_NAME_SIZE)];
 
 	terrain_name(id, name, sizeof(name));
-	return lstrcmpiA(name, "Trapdoor") == 0;
+	return _stricmp(name, "Trapdoor") == 0;
 }
 
 /* The most tiles a special-node rectangle may cover to be marked; larger ones are mostly rooms with an entry message. */
@@ -207,15 +201,7 @@ static int inside_rect(int x, int y, const uint8_t *rect)
 
 static void copy_game_text(char *out, int size, const char *text)
 {
-	int length = 0;
-
-	while (length < 255 && length < size - 1 && text[length]) {
-		out[length] = text[length];
-		length++;
-	}
-	while (length > 0 && out[length - 1] == ' ')
-		length--;
-	out[length] = '\0';
+	text_from_game(text, 256, out, (size_t)size);
 }
 
 void area_name(char *name, int size)
@@ -922,7 +908,7 @@ int tile_harm(int x, int y, char *text, int size)
 	int outdoors = GAME_I16(MODE) == MODE_OUTDOORS, terrain_id, floor_id, special, fields, shown_x, shown_y;
 	size_t i;
 	const uint8_t *terrain;
-	char name[TYPE_NAME_SIZE + 1];
+	char name[GAME_TEXT_SIZE(TYPE_NAME_SIZE)];
 
 	if (outdoors ? !outdoor_inside(x, y) : !town_inside(x, y))
 		return 0;
@@ -997,7 +983,7 @@ int step_harm(int x, int y, int dx, int dy, char *text, int size)
  */
 int followers_harm(char *text, int size)
 {
-	char harm[200], name[CREATURE_NAME_SIZE + 1];
+	char harm[200], name[GAME_TEXT_SIZE(CREATURE_NAME_SIZE)];
 	int pc, ahead = -1;
 
 	if (GAME_I16(MODE) != MODE_TOWN)
@@ -1012,7 +998,7 @@ int followers_harm(char *text, int size)
 
 			if ((x != record[CREATURE_POSITION] || y != record[CREATURE_POSITION + 1]) &&
 				tile_harm(x, y, harm, sizeof(harm))) {
-				type_name((const char *)record + CREATURE_NAME, name, sizeof(name));
+				creature_name(pc, name, sizeof(name));
 				snprintf(text, size, "%s, walking behind, would step onto %s", name, harm);
 				return 1;
 			}
@@ -1024,7 +1010,7 @@ int followers_harm(char *text, int size)
 
 int walk_harm(int x, int y, int dx, int dy, char *text, int size)
 {
-	char harm[200], name[CREATURE_NAME_SIZE + 1];
+	char harm[200], name[GAME_TEXT_SIZE(CREATURE_NAME_SIZE)];
 	int pc;
 
 	if (step_harm(x, y, dx, dy, text, size))
@@ -1040,7 +1026,7 @@ int walk_harm(int x, int y, int dx, int dy, char *text, int size)
 			continue;
 		if (!tile_harm(x, y, harm, sizeof(harm)))
 			return 0;
-		type_name((const char *)record + CREATURE_NAME, name, sizeof(name));
+		creature_name(pc, name, sizeof(name));
 		snprintf(text, size, "%s, switching places with the leader, would step onto %s", name, harm);
 		return 1;
 	}
@@ -1129,12 +1115,13 @@ static void write_group(struct json_writer *out, int i)
 	json_array_begin(out);
 	for (k = 0; k < 4; k++) {
 		int type = GAME_I16(group + 4 + 2 * k), count = GAME_I16(group + 0xC + 2 * k);
-		char text[64];
+		char name[GAME_TEXT_SIZE(TYPE_NAME_SIZE)], text[96];
 
 		if (type <= 0 || count <= 0)
 			continue;
-		snprintf(text, sizeof(text), "%d %.20s", count,
-			(const char *)(uintptr_t)(GAME_U32(ITEM_TYPES) + CREATURE_TYPE_NAMES + (uint32_t)type * TYPE_NAME_SIZE));
+		type_name((const char *)(uintptr_t)(GAME_U32(ITEM_TYPES) + CREATURE_TYPE_NAMES + (uint32_t)type * TYPE_NAME_SIZE),
+			name, sizeof(name));
+		snprintf(text, sizeof(text), "%d %s", count, name);
 		json_write_string(out, text);
 	}
 	json_array_end(out);
@@ -1323,10 +1310,12 @@ int attack_instead_of_defending(char *text, int size)
 	const uint8_t *record;
 	int points, missile;
 	uint32_t from;
+	char name[GAME_TEXT_SIZE(CREATURE_NAME_SIZE)], enemy_name[GAME_TEXT_SIZE(CREATURE_NAME_SIZE)];
 
 	if (GAME_I16(MODE) != MODE_COMBAT || pc < 0)
 		return 0;
 	record = creature(pc);
+	creature_name(pc, name, sizeof(name));
 	points = read16(record, CREATURE_ACTION_POINTS);
 	if (points <= 0)
 		return 0;
@@ -1340,11 +1329,11 @@ int attack_instead_of_defending(char *text, int size)
 		if (!is_enemy(i) || !creature_visible(i) || read16(enemy, CREATURE_FORCECAGE) > 0)
 			continue;
 		if (tiles_adjacent(from, to)) {
-			snprintf(text, size, "%.20s still has %d action point%s. The last action in a turn succeeds even without "
-				"enough action points for it, so %.20s can still attack %.20s (id %d), which is adjacent. Attack, "
-				"or pass skip_attack_and_defend: true to defend anyway.", (const char *)record + CREATURE_NAME,
-				points, points == 1 ? "" : "s", (const char *)record + CREATURE_NAME,
-				(const char *)enemy + CREATURE_NAME, i);
+			creature_name(i, enemy_name, sizeof(enemy_name));
+			snprintf(text, size, "%s still has %d action point%s. The last action in a turn succeeds even without "
+				"enough action points for it, so %s can still attack %s (id %d), which is adjacent. Attack, "
+				"or pass skip_attack_and_defend: true to defend anyway.", name, points, points == 1 ? "" : "s", name,
+				enemy_name, i);
 			return 1;
 		}
 		/* As the fire command offers targets: within range, with a clear line of fire. */
@@ -1353,10 +1342,10 @@ int attack_instead_of_defending(char *text, int size)
 	}
 	if (ranged < 0)
 		return 0;
-	snprintf(text, size, "%.20s still has %d action point%s. The last action in a turn succeeds even without enough "
-		"action points for it, so %.20s can still fire at %.20s (id %d), which is in range. Fire, or pass "
-		"skip_attack_and_defend: true to defend anyway.", (const char *)record + CREATURE_NAME, points,
-		points == 1 ? "" : "s", (const char *)record + CREATURE_NAME, (const char *)creature(ranged) + CREATURE_NAME,
+	creature_name(ranged, enemy_name, sizeof(enemy_name));
+	snprintf(text, size, "%s still has %d action point%s. The last action in a turn succeeds even without enough "
+		"action points for it, so %s can still fire at %s (id %d), which is in range. Fire, or pass "
+		"skip_attack_and_defend: true to defend anyway.", name, points, points == 1 ? "" : "s", name, enemy_name,
 		ranged);
 	return 1;
 }
@@ -1430,6 +1419,7 @@ static int line_place(const struct party_line *line, int pc)
 int line_step(struct party_line *line, int dx, int dy, char *text, int size)
 {
 	int x, y, k, pc, from_x[4], from_y[4];
+	char name[GAME_TEXT_SIZE(CREATURE_NAME_SIZE)], attacker_name[GAME_TEXT_SIZE(CREATURE_NAME_SIZE)];
 
 	if (line->count == 0)
 		return 0;
@@ -1471,9 +1461,10 @@ int line_step(struct party_line *line, int dx, int dy, char *text, int size)
 		attacker = free_attacker(line->pc[k], from, to);
 		if (attacker < 0)
 			continue;
-		snprintf(text, size, "%.20s (id %d) gets a free attack on %.20s, who leaves the tile next to it on this step. "
-			"Attack it, or pass leave_adjacent_enemy: true to step away anyway.",
-			(const char *)creature(attacker) + CREATURE_NAME, attacker, (const char *)creature(line->pc[k]) + CREATURE_NAME);
+		creature_name(attacker, attacker_name, sizeof(attacker_name));
+		creature_name(line->pc[k], name, sizeof(name));
+		snprintf(text, size, "%s (id %d) gets a free attack on %s, who leaves the tile next to it on this step. "
+			"Attack it, or pass leave_adjacent_enemy: true to step away anyway.", attacker_name, attacker, name);
 		return 1;
 	}
 	return 0;

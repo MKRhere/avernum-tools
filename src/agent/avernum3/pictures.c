@@ -10,6 +10,7 @@
  * The terrain area: the game draws it into a surface of its own and copies
  * that to the window, so the agent copies the surface as it was last drawn.
  */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -61,7 +62,7 @@ static int make_bitmap(int width, int height, HBITMAP *bitmap, uint32_t **bits, 
 
 static void failed(const char *message)
 {
-	lstrcpynA(result.error, message, sizeof(result.error));
+	snprintf(result.error, sizeof(result.error), "%s", message);
 }
 
 /* Copies a rectangle of a 32-bit bitmap, stride pixels wide, into result. */
@@ -132,7 +133,7 @@ static void run_automap(void *unused)
 		return;
 	}
 	if (!game_surface || IsBadReadPtr(game_surface, SURFACE_SIZE) ||
-		!GetObjectA(*(HBITMAP *)(game_surface + SURFACE_BITMAP), sizeof(info), &info)) {
+		!GetObjectW(*(HBITMAP *)(game_surface + SURFACE_BITMAP), sizeof(info), &info)) {
 		failed("the game's panel surface isn't there");
 		return;
 	}
@@ -184,7 +185,7 @@ static void run_terrain(void *unused)
 	(void)unused;
 	result.done = 1;
 	if (!game_surface || IsBadReadPtr(game_surface, SURFACE_SIZE) ||
-		!GetObjectA(*(HBITMAP *)(game_surface + SURFACE_BITMAP), sizeof(info), &info)) {
+		!GetObjectW(*(HBITMAP *)(game_surface + SURFACE_BITMAP), sizeof(info), &info)) {
 		failed("the game's terrain surface isn't there");
 		return;
 	}

@@ -153,7 +153,7 @@ static void put_back(const struct game_item *before, struct game_item item)
 /* The game logs who got an item, but not how many of a stack moved. */
 static void note_moved(const char *verb, const struct game_item *before, const struct game_item *moved)
 {
-	char name[64], note[160];
+	char name[GAME_TEXT_SIZE(ITEM_TYPE_NAME_SIZE)], note[160];
 
 	if (!is_stack(before))
 		return;
@@ -380,7 +380,7 @@ int inventory_begin(struct action *action, const char *op)
 		return 0;
 	}
 	if (mode != MODE_COMBAT && buff_item(item.type)) {
-		char name[64];
+		char name[GAME_TEXT_SIZE(ITEM_TYPE_NAME_SIZE)];
 
 		item_name(&item, name, sizeof(name));
 		snprintf(action->text, sizeof(action->text), "%s is a buff, which wears off as time passes, so the agent uses it "

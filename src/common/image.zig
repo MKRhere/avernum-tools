@@ -73,7 +73,7 @@ const import_by_ordinal: u32 = 0x80000000;
 
 /// Where the executable is loaded.
 pub fn base() [*]u8 {
-	return @ptrCast(windows.GetModuleHandleA(null).?);
+	return @ptrCast(windows.GetModuleHandleW(null).?);
 }
 
 pub fn headers() *const NtHeaders {
