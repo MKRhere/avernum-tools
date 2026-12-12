@@ -81,6 +81,24 @@ var response_ready: windows.HANDLE = undefined;
 var unload_requested: bool = false;
 var hook_released: windows.HANDLE = undefined;
 
+// Events, which the backend records on the game thread and the pipe thread
+// answers the events request with, pass under a lock of their own, so that
+// recording never waits for a response being written to the pipe.
+const event_capacity = 256;
+/// The most events one response carries; the server asks again for the rest.
+const events_per_response = 64;
+var events_lock: windows.CRITICAL_SECTION = undefined;
+/// Event n, counted from 0 since the agent was loaded, is events[n % event_capacity].
+var events: [event_capacity]json.Buffer = @splat(.{});
+var event_count: u32 = 0;
+/// The state the backend last wrote, or empty.
+var snapshot: json.Buffer = .{};
+/// Tells the server that this load of the agent counts its events from 0 again.
+var load_time: u32 = 0;
+// The event or snapshot the game thread is writing.
+var record_buffer: json.Buffer = .{};
+var record_writer: json.Writer = undefined;
+
 // Game thread state.
 var current: Action = undefined;
 var action_running = false;
@@ -197,6 +215,84 @@ pub export fn agent_unloading() c_int {
 
 pub export fn agent_released() void {
 	_ = windows.SetEvent(hook_released);
+}
+
+/// Starts an event of a kind on the game thread; the backend writes the
+/// event's other members to the writer and then calls event_end.
+pub export fn event_begin(kind: [*:0]const u8) *json.Writer {
+	record_buffer.clear();
+	record_writer = json.Writer.init(&record_buffer);
+	record_writer.objectBegin();
+	record_writer.key("kind");
+	record_writer.string(std.mem.span(kind));
+	return &record_writer;
+}
+
+pub export fn event_end() void {
+	record_writer.objectEnd();
+	windows.EnterCriticalSection(&events_lock);
+	defer windows.LeaveCriticalSection(&events_lock);
+	const slot = &events[event_count % event_capacity];
+	slot.clear();
+	slot.append(record_buffer.items());
+	event_count += 1;
+}
+
+/// Starts the state that the events request returns, as an object's members.
+pub export fn snapshot_begin() *json.Writer {
+	record_buffer.clear();
+	record_writer = json.Writer.init(&record_buffer);
+	record_writer.objectBegin();
+	return &record_writer;
+}
+
+pub export fn snapshot_end() void {
+	record_writer.objectEnd();
+	windows.EnterCriticalSection(&events_lock);
+	defer windows.LeaveCriticalSection(&events_lock);
+	snapshot.clear();
+	snapshot.append(record_buffer.items());
+}
+
+/// Answers the events request on the pipe thread, without the game's thread:
+/// the events from number since, or none if since is absent or negative, and
+/// the latest state. next is the number to ask from next time; missed counts
+/// the events since that were replaced before anyone asked for them.
+fn writeEvents(pipe: windows.HANDLE, text: []const u8) void {
+	var parsed: json.Json = undefined;
+	var parsed_tokens: [16]json.Token = undefined;
+	var line: json.Buffer = .{};
+	defer line.free();
+	var writer = json.Writer.init(&line);
+	const since: c_int = if (parsed.parse(text, &parsed_tokens) > 0) parsed.int(parsed.get(0, "since"), -1) else -1;
+
+	windows.EnterCriticalSection(&events_lock);
+	const oldest = event_count -| event_capacity;
+	var first = if (since < 0) event_count else @min(@as(u32, @intCast(since)), event_count);
+	writer.objectBegin();
+	writer.key("instance");
+	writer.int(load_time);
+	if (first < oldest) {
+		writer.key("missed");
+		writer.int(oldest - first);
+		first = oldest;
+	}
+	const last = @min(event_count, first + events_per_response);
+	writer.key("next");
+	writer.int(last);
+	writer.key("events");
+	writer.arrayBegin();
+	for (first..last) |number|
+		writer.raw(events[number % event_capacity].items());
+	writer.arrayEnd();
+	writer.key("now");
+	if (snapshot.length > 0)
+		writer.raw(snapshot.items())
+	else
+		writer.@"null"();
+	writer.objectEnd();
+	windows.LeaveCriticalSection(&events_lock);
+	writeLine(pipe, line.items());
 }
 
 fn writeLine(pipe: windows.HANDLE, text: []const u8) void {
@@ -331,6 +427,9 @@ fn serve(pipe: windows.HANDLE) bool {
 
 				writeError(pipe, std.fmt.bufPrint(&reason, "the agent can't run in this game: {s}", .{message}) catch message);
 				allocator.free(text);
+			} else if (contains(text, "\"op\":\"events\"")) {
+				writeEvents(pipe, text);
+				allocator.free(text);
 			} else {
 				runRequest(pipe, text);
 			}
@@ -372,6 +471,8 @@ pub export fn DllMain(instance: windows.HINSTANCE, reason: windows.DWORD, reserv
 		module = instance;
 		_ = windows.DisableThreadLibraryCalls(instance);
 		windows.InitializeCriticalSection(&lock);
+		windows.InitializeCriticalSection(&events_lock);
+		load_time = windows.GetTickCount();
 		response_ready = windows.CreateEventA(null, 1, 0, null) orelse return 0;
 		hook_released = windows.CreateEventA(null, 1, 0, null) orelse return 0;
 		// The thread starts once the loader lock is released.

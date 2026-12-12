@@ -89,6 +89,9 @@ void write_outcome(struct action *action);
 /* commands.c */
 int command_begin(struct action *action, const char *op);
 
+/* events.c: records what changed since the last call, for the events request; called when the game waits for input. */
+void record_events(void);
+
 /* ui.c */
 int game_string(int id, char *text, int size);
 int top_dialog(void);
@@ -294,8 +297,14 @@ int automap_begin(struct action *action);
 int terrain_begin(struct action *action);
 void write_summary(struct json_writer *out);
 const char *mode_name(int mode);
+/* A creature's status as a word: absent, alive, dead, dust or stone. */
+const char *status_name(int status);
 /* The message log line the game writes next. */
 unsigned log_position(void);
+/* The text of a message log line, counted round the ring, without its padding, and its length. */
+const char *log_line(unsigned line, size_t *length);
+/* Whether a log line says nothing about the game, such as two party members switching places. */
+int log_line_routine(const char *line);
 /* Writes the log lines written since log_position returned start (at most a full ring). */
 void write_log_since(struct json_writer *out, unsigned start);
 /* Whether lines other than routine ones were written since start. */

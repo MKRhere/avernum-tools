@@ -70,6 +70,19 @@ void agent_turn(void);
 int agent_unloading(void);
 void agent_released(void);
 
+/*
+ * The events request returns what happened in the game, for the MCP server's
+ * watch tool, which follows a person playing. The backend records each event
+ * on the game's thread: event_begin starts an event of a kind and returns the
+ * writer for its other members, and event_end adds it to the events that the
+ * request reads. The request also returns the state that the backend last
+ * wrote between snapshot_begin and snapshot_end.
+ */
+struct json_writer *event_begin(const char *kind);
+void event_end(void);
+struct json_writer *snapshot_begin(void);
+void snapshot_end(void);
+
 /* The import address table slot of a function the game imports, or NULL. */
 void **import_slot(const char *library, const char *function);
 /* Replaces an import of the game and returns what was there. */

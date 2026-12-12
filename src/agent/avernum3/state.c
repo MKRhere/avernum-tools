@@ -88,7 +88,7 @@ static const char *screen_name(int screen)
 	}
 }
 
-static const char *status_name(int status)
+const char *status_name(int status)
 {
 	static const char *const names[] = {"absent", "alive", "dead", "dust", "stone"};
 
@@ -555,6 +555,25 @@ unsigned log_position(void)
 	return next >= 0 && next < LOG_LINE_COUNT ? (unsigned)next : 0;
 }
 
+const char *log_line(unsigned line, size_t *length)
+{
+	const char *text = (const char *)(uintptr_t)(LOG_LINES + (line % LOG_LINE_COUNT) * LOG_LINE_SIZE);
+	size_t size = 0;
+
+	while (size < LOG_TEXT_SIZE && text[size])
+		size++;
+	while (size > 0 && text[size - 1] == ' ')
+		size--;
+	*length = size;
+	return text;
+}
+
+int log_line_routine(const char *line)
+{
+	/* Walking through another party member swaps the two. */
+	return strncmp(line, "You switch places.", 18) == 0;
+}
+
 /* Writes the log lines from line start up to the line the game writes next. */
 static void write_log_lines(struct json_writer *out, unsigned start, unsigned count)
 {
@@ -562,13 +581,9 @@ static void write_log_lines(struct json_writer *out, unsigned start, unsigned co
 
 	json_array_begin(out);
 	for (i = 0; i < count; i++) {
-		const char *line = (const char *)(uintptr_t)(LOG_LINES + ((start + i) % LOG_LINE_COUNT) * LOG_LINE_SIZE);
-		size_t length = 0;
+		size_t length;
+		const char *line = log_line(start + i, &length);
 
-		while (length < LOG_TEXT_SIZE && line[length])
-			length++;
-		while (length > 0 && line[length - 1] == ' ')
-			length--;
 		if (length)
 			json_write_string_n(out, line, length);
 	}
@@ -580,10 +595,9 @@ int log_has_news(unsigned start)
 	unsigned count = (log_position() + LOG_LINE_COUNT - start) % LOG_LINE_COUNT, i;
 
 	for (i = 0; i < count; i++) {
-		const char *line = (const char *)(uintptr_t)(LOG_LINES + ((start + i) % LOG_LINE_COUNT) * LOG_LINE_SIZE);
+		size_t length;
 
-		/* Walking through another party member swaps the two. */
-		if (strncmp(line, "You switch places.", 18) != 0)
+		if (!log_line_routine(log_line(start + i, &length)))
 			return 1;
 	}
 	return 0;

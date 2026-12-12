@@ -62,6 +62,7 @@ pub fn build(b: *std.Build) void {
 			"src/agent/avernum3/shop.c",
 			"src/agent/avernum3/party.c",
 			"src/agent/avernum3/commands.c",
+			"src/agent/avernum3/events.c",
 			"src/agent/avernum3/ui.c",
 			"src/agent/avernum3/map.c",
 			"src/agent/avernum3/pictures.c",

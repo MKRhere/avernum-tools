@@ -374,6 +374,7 @@ static BOOL WINAPI hooked_GetMessageA(MSG *message, HWND window, UINT first, UIN
 		if (!queue_has_messages()) {
 			enum take_result taken;
 
+			record_events();
 			if (!input_pending())
 				agent_turn();
 			taken = take_input(message);

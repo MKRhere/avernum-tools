@@ -22,6 +22,12 @@ The game calls it in its main loop and in its dialog loop, so the backend runs o
 When the game's message queue is empty there, the game has finished with everything it was given.
 The core runs requests at that point, and the backend hands the game queued keys one message at a time, so none is lost to the game's key-repeat limit or its input flushes.
 
+At the same point, `src/agent/avernum3/events.c` records the events that the `watch` tool reports, by comparing the game's state with what it saw the time before.
+New lines in the message log (`LOG_NEXT`, `0x4CC638`) other than "You switch places." are one event, and so is a change of the mode, the area under the map, the dialog or conversation on screen, a party member's status, or the current quests.
+The dialog, the conversation and the quests are compared as the JSON that `state` writes for them, since their texts change in place.
+The snapshot that goes with the events is the summary that actions return, with the enemies' names in combat; it is written again with each event, and otherwise once a second, as is the comparison of the quests.
+While the game sits waiting in `GetMessageA`, the backend doesn't run, so nothing is recorded.
+
 The backend also replaces one function in the game's code, the wrapper that passes a conversation's text to the drawing code.
 The game builds some answers in code and keeps them nowhere else, so the agent copies them on the way.
 Unloading the agent puts the original code back.
