@@ -173,6 +173,7 @@ Every action waits until the game is ready for input again and returns the mode,
 | `screenshot` | A picture of the game window and its dialogs, for context. |
 | `automap` | The game's AutoMap as a picture, drawn by the game itself without showing it on screen. |
 | `terrain` | The terrain area, where the party is shown, as the game last drew it, at its own 496 × 376 size without the rest of the window. |
+| `watch` | Follows a person playing: waits until something happens in the game and returns what happened since the last result; see Watching a person play. |
 | `launch` | Starts the game if it isn't running. |
 | `reload_agent` | Loads a new build of the agent into the running game. |
 
@@ -243,6 +244,21 @@ In town and outdoors, `state`, `map`, `move` and `goto` include `frontiers`: up 
 Each stretch of such ground gives one spot, the tile nearest its middle that `goto` can walk to, and a stretch the party can't walk to isn't listed.
 A closed door counts as a way through, since `goto` opens it on the way, so the tile in front of a closed door with unexplored ground behind it can be a frontier; a locked door doesn't count.
 Walls and other impassable tiles beyond the explored ground don't count, and an empty list means no explored ground the party can walk to borders open unexplored ground.
+
+### Watching a person play
+
+With `watch`, a model follows a person playing Avernum 3 instead of playing itself, in any MCP client.
+A call waits until something happens and returns what happened since the last result; the model calls it again after each result, and writes any comment in the same message as that call, since ending its turn stops the watching.
+Other tools answer while a `watch` call waits, and the first call returns at once with where the party is.
+
+A result's `events` list, in order, the game's message log lines, which tell each attack, hit, spell and find, combat starting and ending, the party entering an area, the dialogs and conversations the game shows, a party member's status changing, the current quests when they change, and the game closing or starting.
+`now` gives the mode, area and position, each member's health and spell points, and in combat the acting member and the enemies' names.
+
+A result goes out half a second after an event worth telling at once, such as combat starting or a conversation's next text, so that what follows straight after comes with it.
+Log lines alone, such as a fight's attacks, go out after two quiet seconds, or after 30 seconds while more keep coming, so a fight comes over several results.
+While the party walks about with nothing else happening, a result with only `now` says where it is, every three minutes at most.
+While the game sits idle, nothing goes out: when the call's `wait` passes, 50 seconds unless the call or the server's `AVERNUM_WATCH_WAIT` environment variable says otherwise, the result is an empty `events` list alone.
+A client that allows long tool calls can wait longer.
 
 ### Avernum 5's tools
 

@@ -8,7 +8,8 @@ pub const description = game.Game{
 	.server_name = "avernum3",
 	.instructions = "Plays Avernum 3 (Spiderweb Software, 2002) through an agent inside the running game. " ++
 		"Call state to see the party and the map, move to walk, and press for the game's keyboard commands. " ++
-		"Every action returns once the game is ready for input again, with the new message log lines.",
+		"Every action returns once the game is ready for input again, with the new message log lines. " ++
+		"To follow a person playing instead, call watch, and call it again after each result.",
 	.window_class = "Avernum 3",
 	.dialog_class = "Avernum 3 Dialogs",
 	.default_executable = "C:\\GOG Games\\Avernum 3\\Avernum 3.exe",
@@ -466,6 +467,27 @@ const tools = [_]Tool{
 		.description = "Starts Avernum 3 if it isn't running.",
 		.schema = "{\"type\":\"object\",\"properties\":{\"executable\":{\"type\":\"string\"," ++
 			"\"description\":\"Path of Avernum 3.exe. Default: " ++ "C:\\\\GOG Games\\\\Avernum 3\\\\Avernum 3.exe" ++ ".\"}}}",
+	},
+	.{
+		.name = "watch",
+		.kind = .watch,
+		.description = "Follows a person playing the game: waits until something happens and returns what happened " ++
+			"since the last result. events lists, in order: log (the game's message log lines: each attack, hit, " ++
+			"spell, find and message; a fight comes over several results, each with the lines since the one " ++
+			"before), mode (combat starting or ending, with the enemies' names), area (the party entering an " ++
+			"area), dialog and conversation (what the game shows, with its text and options, as state gives " ++
+			"them), party (a party member's status changing, such as dying), quests (the current quests, when " ++
+			"they change) and game (the game closing or starting). now is the party's state as the result goes " ++
+			"out: mode, area, position, each member's health and spell points, and in combat the acting member " ++
+			"and the enemies' names. While the party walks about with nothing else happening, a result with no " ++
+			"events and only now says where the party is, every few minutes at most. Nothing is returned while " ++
+			"the game sits idle: when wait seconds pass with nothing to report, events is empty and now is left " ++
+			"out. The first call returns at once with now. To keep watching, call watch again straight after " ++
+			"each result, with any comment in the same message as that call, since ending the turn stops the " ++
+			"watching. Other tools answer while a watch call waits.",
+		.schema = "{\"type\":\"object\",\"properties\":{\"wait\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":3600," ++
+			"\"description\":\"The most seconds to wait for something to happen. Default 50, or the server's " ++
+			"AVERNUM_WATCH_WAIT environment variable. A client that allows long tool calls can wait longer.\"}}}",
 	},
 	.{
 		.name = "reload_agent",

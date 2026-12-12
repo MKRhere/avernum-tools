@@ -213,6 +213,15 @@ fn reloadAgent(game: *const Game, out: *json.Writer) void {
 		writeResult(out, failure.text(), true);
 }
 
+/// Whether the tool of this name is the watch tool, which main.zig answers later through watch.zig.
+pub fn isWatch(game: *const Game, message: *const json.Json, name: c_int) bool {
+	for (game.tools) |tool| {
+		if (message.equals(name, tool.name))
+			return tool.kind == .watch;
+	}
+	return false;
+}
+
 /// Runs a tool and writes the members of the tools/call result.
 pub fn callTool(game: *const Game, message: *const json.Json, name: c_int, arguments: c_int, out: *json.Writer) void {
 	for (game.tools) |tool| {
@@ -224,6 +233,8 @@ pub fn callTool(game: *const Game, message: *const json.Json, name: c_int, argum
 			.window_screenshot => takeScreenshot(game, message, arguments, out),
 			.launch => launch(game, message, arguments, out),
 			.reload_agent => reloadAgent(game, out),
+			// main.zig sends watch calls to watch.zig.
+			.watch => writeResult(out, "watch can't run here", true),
 		}
 		return;
 	}

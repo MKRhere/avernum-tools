@@ -20,6 +20,8 @@ pub const Kind = union(enum) {
 	launch,
 	/// The server loads a new build of the agent into the game.
 	reload_agent,
+	/// The server waits for the game's events and answers later (watch.zig).
+	watch,
 };
 
 pub const Picture = struct {

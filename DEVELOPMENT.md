@@ -106,6 +106,11 @@ The agent's core (`src/agent/core.zig`) takes requests from the pipe on a thread
 There each request runs as an action, one step on each turn, until the step says it is done.
 The server may load the agent while the game is still starting, before the backend can put in its hooks; the core then tries again on each request, and answers the server's greeting and its request to unload in the meantime.
 
+The events request, for the `watch` tool, doesn't go to the game's thread.
+The backend records events there as the game changes, through `event_begin`, `event_end`, `snapshot_begin` and `snapshot_end` in `src/agent/core.h`, and the core answers the request on the pipe thread from the last 256, so the server can ask often without waiting for the game.
+Avernum 3's backend records them in `src/agent/avernum3/events.c` each time the game waits for input.
+In the server, a thread reads stdin, so that while a `watch` call waits, the main thread asks the agent for events every 250 milliseconds between the other requests, and answers the call when `src/mcp/watch.zig` says it is due.
+
 A backend is a `Backend` (`src/agent/core.zig`, and `src/agent/core.h` for C):
 
 | Member | What it does |

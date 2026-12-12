@@ -2,7 +2,9 @@
 //! `--game 3` or `--game 5` chooses the game; each game has its own tools, and a
 //! server serves one game.
 //!
-//! Messages are JSON-RPC 2.0, one per line on stdin and stdout.
+//! Messages are JSON-RPC 2.0, one per line on stdin and stdout. A thread reads
+//! stdin, so that the main thread can poll the game for a watch call that
+//! waits (watch.zig) while it answers the other requests in turn.
 
 const std = @import("std");
 const common = @import("common");
@@ -12,6 +14,7 @@ const windows = common.windows;
 const avernum3 = @import("avernum3.zig");
 const avernum5 = @import("avernum5.zig");
 const tools = @import("tools.zig");
+const watch = @import("watch.zig");
 const Game = @import("game.zig").Game;
 
 /// A panic stops the server without the default handler's stack traces, which add over 300 KB.
@@ -31,12 +34,26 @@ const usage = "usage: avernum-mcp.exe --game 3, or --game 5\n";
 var output: windows.HANDLE = undefined;
 var tokens: [max_tokens]json.Token = undefined;
 
-fn send(message: *const json.Buffer) void {
+// What the input thread has read from stdin and the main thread hasn't taken yet, under lock.
+var input_lock: windows.CRITICAL_SECTION = undefined;
+var input_ready: windows.HANDLE = undefined;
+var input_read: json.Buffer = .{};
+var input_ended = false;
+
+pub fn send(message: *const json.Buffer) void {
 	var written: windows.DWORD = 0;
 	const text = message.items();
 
 	_ = windows.WriteFile(output, text.ptr, @intCast(text.len), &written, null);
 	_ = windows.WriteFile(output, "\n", 1, &written, null);
+}
+
+/// An id as it was sent: a number, or a string with its quotes.
+fn idText(request: *const json.Json, id: c_int) []const u8 {
+	const token = request.tokens[@intCast(id)];
+	const quoted: c_int = @intFromBool(token.type == .string);
+
+	return request.text[@intCast(token.start - quoted)..@intCast(token.end + quoted)];
 }
 
 /// Starts a response: {"jsonrpc":"2.0","id":<id>,
@@ -45,15 +62,10 @@ fn beginResponse(out: *json.Writer, request: *const json.Json, id: c_int) void {
 	out.key("jsonrpc");
 	out.string("2.0");
 	out.key("id");
-	if (id >= 0) {
-		// The id is echoed as it was sent: a number, or a string with its quotes.
-		const token = request.tokens[@intCast(id)];
-		const quoted: c_int = @intFromBool(token.type == .string);
-
-		out.raw(request.text[@intCast(token.start - quoted)..@intCast(token.end + quoted)]);
-	} else {
+	if (id >= 0)
+		out.raw(idText(request, id))
+	else
 		out.@"null"();
-	}
 }
 
 /// Tells the client to fetch the tool list again, so that a client that acts on
@@ -122,6 +134,13 @@ fn handle(game: *const Game, request: *const json.Json) void {
 	if (id < 0) {
 		if (request.equals(method, "notifications/initialized"))
 			sendToolsChanged();
+		if (request.equals(method, "notifications/cancelled") and request.get(params, "requestId") >= 0)
+			watch.cancel(idText(request, request.get(params, "requestId")));
+		return;
+	}
+	// A watch call answers later, from main's loop.
+	if (request.equals(method, "tools/call") and tools.isWatch(game, request, request.get(params, "name"))) {
+		watch.begin(request, idText(request, id), request.get(params, "arguments"));
 		return;
 	}
 
@@ -218,19 +237,49 @@ fn chosenGame() ?*const Game {
 	return null;
 }
 
+/// Reads stdin until it ends and hands what it reads to the main thread.
+fn readInput(parameter: ?*anyopaque) callconv(.winapi) windows.DWORD {
+	const input: windows.HANDLE = @ptrCast(parameter.?);
+	var chunk: [4096]u8 = undefined;
+	var length: windows.DWORD = 0;
+
+	while (windows.ReadFile(input, &chunk, chunk.len, &length, null) != 0 and length != 0) {
+		windows.EnterCriticalSection(&input_lock);
+		input_read.append(chunk[0..length]);
+		windows.LeaveCriticalSection(&input_lock);
+		_ = windows.SetEvent(input_ready);
+	}
+	windows.EnterCriticalSection(&input_lock);
+	input_ended = true;
+	windows.LeaveCriticalSection(&input_lock);
+	_ = windows.SetEvent(input_ready);
+	return 0;
+}
+
 pub fn main() u8 {
 	const game = chosenGame() orelse return 2;
 	const input = windows.GetStdHandle(windows.STD_INPUT_HANDLE) orelse return 1;
 	var line: json.Buffer = .{};
 	defer line.free();
-	var chunk: [4096]u8 = undefined;
-	var length: windows.DWORD = 0;
+	var received: json.Buffer = .{};
+	defer received.free();
 
 	output = windows.GetStdHandle(windows.STD_OUTPUT_HANDLE) orelse return 1;
 	// Window sizes and screenshots in real pixels, whatever the display scaling.
 	_ = windows.SetProcessDpiAwarenessContext(windows.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-	while (windows.ReadFile(input, &chunk, chunk.len, &length, null) != 0 and length != 0) {
-		var rest: []const u8 = chunk[0..length];
+	windows.InitializeCriticalSection(&input_lock);
+	input_ready = windows.CreateEventA(null, 0, 0, null) orelse return 1;
+	const reader = windows.CreateThread(null, 0, &readInput, input, 0, null) orelse return 1;
+	_ = windows.CloseHandle(reader);
+	while (true) {
+		_ = windows.WaitForSingleObject(input_ready, if (watch.isWaiting()) watch.poll_interval else windows.INFINITE);
+		windows.EnterCriticalSection(&input_lock);
+		received.append(input_read.items());
+		input_read.clear();
+		const ended = input_ended;
+		windows.LeaveCriticalSection(&input_lock);
+
+		var rest: []const u8 = received.items();
 		while (std.mem.findScalar(u8, rest, '\n')) |newline| {
 			line.append(rest[0..newline]);
 			handleLine(game, line.items());
@@ -238,6 +287,10 @@ pub fn main() u8 {
 			rest = rest[newline + 1 ..];
 		}
 		line.append(rest);
+		received.clear();
+		if (ended)
+			break;
+		watch.poll(game);
 	}
 	// The last line may end without a newline.
 	if (line.length > 0)

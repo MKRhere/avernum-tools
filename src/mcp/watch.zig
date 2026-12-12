@@ -1,0 +1,345 @@
+//! The watch tool, through which a model follows a person playing. A call
+//! waits until something happens in the game and then returns what happened
+//! since the last result, so a model that calls it again after each result
+//! sees the whole game, in any MCP client.
+//!
+//! The agent records events inside the game (the events request in
+//! common/protocol.zig), and main.zig calls poll every poll_interval
+//! milliseconds while a call waits, between the other requests, which it keeps
+//! answering. The events wait here until the rules in due say the result goes
+//! out: soon after an event worth telling at once, such as combat starting or a
+//! conversation's text, after a pause in the log lines of a fight, now and then
+//! while the party walks about, and never while the game sits idle.
+
+const std = @import("std");
+const common = @import("common");
+const json = common.json;
+const windows = common.windows;
+const agent = @import("agent.zig");
+const root = @import("root");
+const Game = @import("game.zig").Game;
+
+pub const poll_interval = 250;
+/// How long the game stays quiet after an event worth telling at once before
+/// the result goes out, so that what follows straight after comes with it.
+const settle_time = 500;
+/// How long the game stays quiet after log lines alone, such as a fight's attacks, before the result goes out.
+const quiet_time = 2000;
+/// The longest that events wait while more keep coming.
+const longest_batch = 30_000;
+/// How long the party walks about with nothing else happening before a result says where it is.
+const place_interval = 180_000;
+/// The most log lines in a row that a result lists; it counts the earlier ones instead.
+const max_lines = 80;
+const default_wait = 50;
+const max_wait = 3600;
+const wait_variable = "AVERNUM_WATCH_WAIT";
+/// The most events responses read in one poll; the agent sends at most 64 events in each.
+const max_fetches = 8;
+const max_tokens = 16384;
+
+/// The call that waits, if any: its JSON-RPC id as the client wrote it, and when it ends.
+var waiting = false;
+var call_id: json.Buffer = .{};
+var call_start: u32 = 0;
+var call_wait: u32 = 0;
+
+/// The agent's load, and the number of the next event to ask it for; null before the server has heard from it.
+var agent_load: ?f64 = null;
+var next_event: i64 = 0;
+/// Whether the game was running at the last poll, or null before the first poll.
+var running: ?bool = null;
+
+/// The events for the next result, as comma-separated JSON, and the log lines that follow them, which become one log event.
+var events: json.Buffer = .{};
+var event_count: usize = 0;
+var lines: [max_lines]json.Buffer = @splat(.{});
+var line_count: usize = 0;
+var missed: i64 = 0;
+/// Whether an event worth telling at once waits.
+var urgent = false;
+var first_event_time: u32 = 0;
+var last_event_time: u32 = 0;
+
+/// The party's state that the agent last sent, and its position member.
+var now: json.Buffer = .{};
+var position: json.Buffer = .{};
+/// Whether a result has gone out since the server started, and when and where the last one that said anything did.
+var reported = false;
+var result_time: u32 = 0;
+var result_position: json.Buffer = .{};
+
+var tokens: [max_tokens]json.Token = undefined;
+
+pub fn isWaiting() bool {
+	return waiting;
+}
+
+/// The wait for a call: its wait argument, or the server's default, in milliseconds.
+fn waitTime(message: *const json.Json, arguments: c_int) u32 {
+	var seconds: c_int = default_wait;
+	var configured: [16]u8 = undefined;
+	const length = windows.GetEnvironmentVariableA(wait_variable, &configured, configured.len);
+
+	if (length > 0 and length < configured.len)
+		seconds = std.fmt.parseInt(c_int, configured[0..length], 10) catch default_wait;
+	seconds = message.int(message.get(arguments, "wait"), seconds);
+	return @intCast(std.math.clamp(seconds, 1, max_wait) * 1000);
+}
+
+/// Starts a call of the tool, which answers once due says so. A call that
+/// still waits answers at once with what there is, and the new call waits.
+pub fn begin(message: *const json.Json, id: []const u8, arguments: c_int) void {
+	if (waiting)
+		respond(windows.GetTickCount());
+	call_id.clear();
+	call_id.append(id);
+	call_start = windows.GetTickCount();
+	call_wait = waitTime(message, arguments);
+	waiting = true;
+}
+
+/// Drops the waiting call if the client cancelled it; its events wait for the next call.
+pub fn cancel(id: []const u8) void {
+	if (waiting and std.mem.eql(u8, id, call_id.items()))
+		waiting = false;
+}
+
+/// A token's JSON as it stands in the message, a string with its quotes.
+fn rawValue(message: *const json.Json, index: c_int) []const u8 {
+	const token = message.tokens[@intCast(index)];
+	const quoted: c_int = @intFromBool(token.type == .string);
+
+	return message.text[@intCast(token.start - quoted)..@intCast(token.end + quoted)];
+}
+
+fn noteEvent(time: u32) void {
+	if (event_count == 0 and line_count == 0)
+		first_event_time = time;
+	last_event_time = time;
+}
+
+/// Ends the log lines in a row as one log event.
+fn closeLines() void {
+	if (line_count == 0)
+		return;
+	var out = json.Writer.init(&events);
+	if (event_count > 0)
+		events.append(",");
+	out.objectBegin();
+	out.key("kind");
+	out.string("log");
+	out.key("lines");
+	out.arrayBegin();
+	const first = line_count -| max_lines;
+	for (first..line_count) |line|
+		out.raw(lines[line % max_lines].items());
+	out.arrayEnd();
+	if (first > 0) {
+		out.key("earlier_lines");
+		out.int(@intCast(first));
+	}
+	out.objectEnd();
+	event_count += 1;
+	line_count = 0;
+}
+
+fn addLine(text: []const u8, time: u32) void {
+	noteEvent(time);
+	const line = &lines[line_count % max_lines];
+	line.clear();
+	line.append(text);
+	line_count += 1;
+}
+
+/// Adds an event, as JSON, that is worth telling at once.
+fn addEvent(text: []const u8, time: u32) void {
+	noteEvent(time);
+	closeLines();
+	if (event_count > 0)
+		events.append(",");
+	events.append(text);
+	event_count += 1;
+	urgent = true;
+}
+
+/// Notes whether the game runs: a change is an event, and so is a game that isn't running when the server first looks.
+fn setRunning(now_running: bool, time: u32) void {
+	const was = running orelse true;
+
+	if (was != now_running)
+		addEvent(if (now_running) "{\"kind\":\"game\",\"running\":true}" else "{\"kind\":\"game\",\"running\":false}", time);
+	running = now_running;
+}
+
+fn takeEvents(message: *const json.Json, list: c_int, time: u32) void {
+	var element: c_int = 0;
+
+	while (message.element(list, element) >= 0) : (element += 1) {
+		const event = message.element(list, element);
+
+		if (message.equals(message.get(event, "kind"), "log")) {
+			const event_lines = message.get(event, "lines");
+			var line: c_int = 0;
+			while (message.element(event_lines, line) >= 0) : (line += 1)
+				addLine(rawValue(message, message.element(event_lines, line)), time);
+		} else {
+			addEvent(rawValue(message, event), time);
+		}
+	}
+}
+
+/// Reads the events that the agent recorded since the last poll. Returns false after answering the call with the failure.
+fn fetch(game: *const Game, time: u32) bool {
+	var request: json.Buffer = .{};
+	defer request.free();
+	var response: json.Buffer = .{};
+	defer response.free();
+	var failure: agent.Failure = .{};
+	var message: json.Json = undefined;
+
+	if (agent.gameWindow(game) == null) {
+		setRunning(false, time);
+		return true;
+	}
+	for (0..max_fetches) |_| {
+		var number: [24]u8 = undefined;
+
+		request.clear();
+		request.append("{\"op\":\"events\"");
+		if (agent_load != null) {
+			request.append(",\"since\":");
+			request.append(std.fmt.bufPrint(&number, "{d}", .{next_event}) catch unreachable);
+		}
+		request.append("}");
+		if (!agent.request(game, request.items(), &response, &failure)) {
+			if (agent.gameWindow(game) == null) {
+				setRunning(false, time);
+				return true;
+			}
+			fail(failure.text());
+			return false;
+		}
+		if (message.parse(response.items(), &tokens) < 0 or tokens[0].type != .object) {
+			fail("the agent's events response isn't JSON that the server can read");
+			return false;
+		}
+		if (message.get(0, "error") >= 0) {
+			const reason = message.raw(message.get(0, "error"));
+
+			// The game has only just started; the agent tries again on the next request.
+			if (std.mem.find(u8, reason, "doesn't exist yet") != null)
+				return true;
+			if (std.mem.find(u8, reason, "unknown op") != null)
+				fail("the agent in the game is a build that doesn't record events; reload_agent loads the current build")
+			else
+				fail(reason);
+			return false;
+		}
+		setRunning(true, time);
+		const load = message.number(message.get(0, "instance"), 0);
+		const list = message.get(0, "events");
+		const next = message.int(message.get(0, "next"), 0);
+		const now_token = message.get(0, "now");
+
+		if (message.typeOf(now_token) == .object) {
+			now.clear();
+			now.append(rawValue(&message, now_token));
+			position.clear();
+			if (message.get(now_token, "position") >= 0)
+				position.append(rawValue(&message, message.get(now_token, "position")));
+		}
+		if (agent_load == null) {
+			// The first answer only says where the agent's events stand; the call starts from there.
+			agent_load = load;
+			next_event = next;
+			return true;
+		}
+		if (agent_load.? != load) {
+			// The agent was loaded again and counts its events from 0.
+			agent_load = load;
+			next_event = 0;
+			continue;
+		}
+		missed += message.int(message.get(0, "missed"), 0);
+		takeEvents(&message, list, time);
+		next_event = next;
+		if (message.typeOf(list) != .array or message.tokens[@intCast(list)].size < 64)
+			break;
+	}
+	return true;
+}
+
+/// Whether the waiting call's result goes out now.
+fn due(time: u32) bool {
+	if (event_count > 0 or line_count > 0) {
+		const quiet = time -% last_event_time;
+		return (urgent and quiet >= settle_time) or quiet >= quiet_time or time -% first_event_time >= longest_batch;
+	}
+	// The first result says at once where the party is, or that the game isn't running.
+	if (!reported)
+		return now.length > 0 or running == false;
+	// While the party walks about with nothing else happening, now and then a result says where it is.
+	return now.length > 0 and running == true and !std.mem.eql(u8, position.items(), result_position.items()) and
+		time -% result_time >= place_interval;
+}
+
+/// Answers the waiting call: the events, and the party's state with them, or after a
+/// wait with nothing to report, an empty list of events alone.
+fn respond(time: u32) void {
+	var text: json.Buffer = .{};
+	defer text.free();
+
+	closeLines();
+	const telling = event_count > 0 or !reported or due(time);
+	text.append("{\"events\":[");
+	text.append(events.items());
+	text.append("]");
+	if (missed > 0) {
+		var number: [48]u8 = undefined;
+		text.append(std.fmt.bufPrint(&number, ",\"missed_events\":{d}", .{missed}) catch unreachable);
+	}
+	if (telling and now.length > 0) {
+		text.append(",\"now\":");
+		text.append(now.items());
+	}
+	text.append("}");
+	sendResult(text.items(), false);
+	events.clear();
+	event_count = 0;
+	missed = 0;
+	urgent = false;
+	if (telling) {
+		result_time = time;
+		result_position.clear();
+		result_position.append(position.items());
+	}
+	reported = true;
+}
+
+fn fail(text: []const u8) void {
+	sendResult(text, true);
+}
+
+fn sendResult(text: []const u8, is_error: bool) void {
+	var message: json.Buffer = .{};
+	defer message.free();
+
+	message.append("{\"jsonrpc\":\"2.0\",\"id\":");
+	message.append(call_id.items());
+	message.append(",\"result\":{\"content\":[{\"type\":\"text\",\"text\":");
+	message.jsonString(text);
+	message.append(if (is_error) "}],\"isError\":true}}" else "}],\"isError\":false}}");
+	root.send(&message);
+	waiting = false;
+}
+
+/// Reads the agent's events and answers the waiting call when it is due or its wait has ended.
+pub fn poll(game: *const Game) void {
+	const time = windows.GetTickCount();
+
+	if (!waiting or !fetch(game, time))
+		return;
+	if (due(time) or time -% call_start >= call_wait)
+		respond(time);
+}

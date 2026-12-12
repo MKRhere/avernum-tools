@@ -75,6 +75,7 @@ pub const S_OK: HRESULT = 0;
 pub const E_FAIL: HRESULT = @bitCast(@as(u32, 0x80004005));
 
 pub const DLL_PROCESS_ATTACH = 1;
+pub const INFINITE: DWORD = 0xFFFFFFFF;
 pub const WAIT_OBJECT_0 = 0;
 pub const ERROR_FILE_NOT_FOUND = 2;
 pub const ERROR_PIPE_BUSY = 231;
