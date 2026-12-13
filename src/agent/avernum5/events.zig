@@ -43,6 +43,13 @@ fn modeName(mode: i16) ?[]const u8 {
 	};
 }
 
+/// The party member whose place the events go by: the one who moves, or on a
+/// creature's turn in combat, when no party member moves, the leader.
+fn centre() ?game.Creature {
+	const index = game.mover() orelse game.leader() orelse return null;
+	return game.creature(index);
+}
+
 fn writeMode(out: *json.Writer, mode: i16) void {
 	out.key("mode");
 	if (modeName(mode)) |name|
@@ -54,13 +61,13 @@ fn writeMode(out: *json.Writer, mode: i16) void {
 /// The names of the hostile creatures that the party can see, which say how a fight goes.
 fn writeEnemyNames(out: *json.Writer) void {
 	var buffer: game.Text = undefined;
-	const centre = game.creature(game.mover() orelse return);
+	const party = centre() orelse return;
 
 	out.key("enemies");
 	out.arrayBegin();
 	for (game.party_slots..game.creature_count) |index| {
 		const creature = game.creature(index);
-		const away = @max(@abs(creature.x() - centre.x()), @abs(creature.y() - centre.y()));
+		const away = @max(@abs(creature.x() - party.x()), @abs(creature.y() - party.y()));
 
 		if (creature.exists() and creature.onLevel() and creature.health() >= 0 and creature.attitude() == .hostile and
 			away <= state.creature_range and creature.visible())
@@ -75,9 +82,24 @@ fn logNext() usize {
 	return if (next >= 0 and next < game.log_lines) @intCast(next) else last_log;
 }
 
+/// Adds a line to the log event, which starts with the first line.
+fn writeLine(writer: ?*json.Writer, text: []const u8) *json.Writer {
+	const out = writer orelse started: {
+		const event = core.event_begin("log");
+		event.key("lines");
+		event.arrayBegin();
+		break :started event;
+	};
+	out.string(text);
+	return out;
+}
+
 fn recordLog() bool {
 	const next = logNext();
 	var line: game.Text = undefined;
+	// The game breaks a long message into lines, each after the first starting with two spaces; they come joined.
+	var message: json.Buffer = .{};
+	defer message.free();
 	var writer: ?*json.Writer = null;
 	var index = last_log;
 
@@ -85,13 +107,18 @@ fn recordLog() bool {
 		const text = game.logLine(index, &line);
 		if (text.len == 0)
 			continue;
-		if (writer == null) {
-			writer = core.event_begin("log");
-			writer.?.key("lines");
-			writer.?.arrayBegin();
+		if (std.mem.startsWith(u8, text, "  ") and message.length > 0) {
+			message.append(" ");
+			message.append(std.mem.trimStart(u8, text, " "));
+			continue;
 		}
-		writer.?.string(text);
+		if (message.length > 0)
+			writer = writeLine(writer, message.items());
+		message.clear();
+		message.append(std.mem.trimStart(u8, text, " "));
 	}
+	if (message.length > 0)
+		writer = writeLine(writer, message.items());
 	last_log = next;
 	const out = writer orelse return false;
 	out.arrayEnd();
@@ -105,8 +132,8 @@ fn recordModeAndArea(mode: i16) bool {
 	var text: []const u8 = "";
 
 	if (mode != game.mode_title) {
-		if (game.mover()) |index|
-			text = game.area(game.creature(index).x(), game.creature(index).y(), &area);
+		if (centre()) |party|
+			text = game.area(party.x(), party.y(), &area);
 	}
 	if (started and mode != last_mode) {
 		const out = core.event_begin("mode");
@@ -123,8 +150,11 @@ fn recordModeAndArea(mode: i16) bool {
 		core.event_end();
 		recorded = true;
 	}
-	@memcpy(last_area[0..text.len], text);
-	last_area_length = text.len;
+	// An area that can't be read, as on the title screen, keeps the last one, so that it isn't news when it comes back.
+	if (text.len > 0) {
+		@memcpy(last_area[0..text.len], text);
+		last_area_length = text.len;
+	}
 	return recorded;
 }
 
@@ -204,16 +234,19 @@ fn writeSnapshot(mode: i16) void {
 			out.key("area");
 			out.string(last_area[0..last_area_length]);
 		}
-		if (game.mover()) |index| {
+		if (centre()) |party| {
 			out.key("position");
 			out.arrayBegin();
-			out.int(game.creature(index).x());
-			out.int(game.creature(index).y());
+			out.int(party.x());
+			out.int(party.y());
 			out.arrayEnd();
 		}
+		// The party member whose turn it is, by name; on a creature's turn, none.
 		if (mode == game.mode_combat) {
-			out.key("acting");
-			out.int(game.acting.*);
+			if (game.mover()) |index| {
+				out.key("acting");
+				out.string(game.creature(index).name(&buffer));
+			}
 		}
 		out.key("party");
 		out.arrayBegin();
