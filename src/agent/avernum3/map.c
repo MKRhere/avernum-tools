@@ -86,7 +86,7 @@ static void type_name(const char *text, char *name, int size)
 	text_from_game(text, TYPE_NAME_SIZE, name, (size_t)size);
 }
 
-static void terrain_name(int id, char *name, int size)
+void terrain_name(int id, char *name, int size)
 {
 	if (id >= 240 && GAME_I16(MODE) != MODE_OUTDOORS)
 		type_name((const char *)(uintptr_t)(0xC8ACFAu + (uint32_t)(id - 240) * TYPE_NAME_SIZE), name, size);
@@ -432,6 +432,9 @@ static char town_tile(int x, int y)
 	symbol = vehicle_symbol(x, y);
 	if (symbol)
 		return symbol;
+	symbol = beam_piece_symbol(x, y);
+	if (symbol)
+		return symbol;
 	terrain = terrain_record(GAME_BYTE(TOWN_TERRAIN + index));
 	floor = floor_record(GAME_BYTE(TOWN_FLOOR + index));
 	/* A door in a wall is drawn on its edge instead. */
@@ -450,8 +453,8 @@ static char town_tile(int x, int y)
 		return 'c';
 	if (objects & 0x40)
 		return 'o';
-	if (objects & 0x82)
-		return 'm';
+	if (beam_symbol(x, y))
+		return beam_symbol(x, y);
 	if (fields & 0xF6)
 		return 'f';
 	if (symbol)
@@ -724,7 +727,7 @@ static void write_features(struct json_writer *out, const struct view *view)
 			int x = view->left + column, y = view->top + row;
 			int wx = x - view->offset_x, wy = y - view->offset_y;
 			int id, town = -1;
-			char symbol, name[TYPE_NAME_SIZE + 1];
+			char symbol, name[GAME_TEXT_SIZE(TYPE_NAME_SIZE)];
 
 			if (view->outdoors ? !outdoor_seen(wx, wy) : !town_seen(x, y))
 				continue;
@@ -815,6 +818,8 @@ void write_map(struct json_writer *out, int radius)
 	json_array_end(out);
 	json_key(out, "features");
 	write_features(out, &view);
+	if (!view.outdoors)
+		write_beams(out, view.left, view.top, right, bottom);
 	write_exploration(out);
 	write_frontiers(out);
 }
@@ -944,6 +949,10 @@ int tile_harm(int x, int y, char *text, int size)
 	}
 	if (outdoors)
 		return 0;
+	if (beam_at(x, y)) {
+		snprintf(text, size, "a beam at [%d, %d], which hurts whoever stands in it each turn", shown_x, shown_y);
+		return 1;
+	}
 	fields = GAME_BYTE(TOWN_FIELDS + town_index(x, y));
 	for (i = 0; i < sizeof(harmful_fields) / sizeof(harmful_fields[0]); i++) {
 		if (fields & harmful_fields[i].bit) {

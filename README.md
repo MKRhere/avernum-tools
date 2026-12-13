@@ -195,7 +195,7 @@ The party's light reaches the tiles closer than `radius` to a party member: 2 wi
 `underground` marks a town the sky doesn't light; there a tile of a town that isn't `lit` has only the light of lamps and of the party.
 Elsewhere the sky lights every tile, day and night, and nothing is in the dark.
 
-`move` and `goto` don't step onto ground that hurts, such as lava, an icy or zap floor or swamp, into a spell field that hurts, or, outside combat, off a ledge into a fall, unless `accept_damaging_terrain` is true.
+`move` and `goto` don't step onto ground that hurts, such as lava, an icy or zap floor or swamp, into a spell field that hurts, into a beam, or, outside combat, off a ledge into a fall, unless `accept_damaging_terrain` is true.
 A first step like that is refused with the reason, and a walk under way stops before one.
 In town the party walks in a line, each member stepping onto the tile of the one ahead, so the steps of the members behind the leader count too; a step onto another member's tile switches places with it, and only that member moves.
 A status effect that makes the step safe lifts the stop: hovering feet for such ground, safe travel for swamp, and featherfall for a fall.
@@ -244,6 +244,12 @@ In town and outdoors, `state`, `map`, `move` and `goto` include `frontiers`: up 
 Each stretch of such ground gives one spot, the tile nearest its middle that `goto` can walk to, and a stretch the party can't walk to isn't listed.
 A closed door counts as a way through, since `goto` opens it on the way, so the tile in front of a closed door with unexplored ground behind it can be a frontier; a locked door doesn't count.
 Walls and other impassable tiles beyond the explored ground don't count, and an empty list means no explored ground the party can walk to borders open unexplored ground.
+
+Some dungeons hold beam puzzles.
+A beam projector, `P`, fires a beam the way it faces while an energy source, `Q`, stands on one of its sides; mirrors, `/` and `\`, turn the beam as their slant does on the map, and some can be pushed.
+A beam that reaches an energy receiver, `R`, turns it into an energy source, and one that reaches another projector breaks it.
+The map draws a beam as `I`, `_` or `%`, running north–south, east–west or both, and `move` and `goto` keep out of beams, which hurt whoever stands in them each turn.
+In such a town, the map's `beams` lists the pieces in view and the paths of the beams that run through it, from the game's own record of where they run: each path's segments and headings, and where the beam stops.
 
 ### Watching a person play
 

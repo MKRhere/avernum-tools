@@ -137,6 +137,8 @@ While it tests a table, counter, bed or altar (terrain special 32), it clears th
 | `0xBFBC68` | 0x20 items here, 0x40 seen |
 | `0xC3DC30` | barriers, webs, crates, barrels, mirrors |
 | `0xC430F0` | spell fields |
+| `0xC049E0` | heights |
+| `0xC44120` | beams, in a town with beam puzzles |
 
 Moving from tile A to its neighbour B in direction d is blocked when A's mask has bit d or B's mask has bit (d + 4) mod 8, or when a creature, a force barrier or a horse is on B.
 The game's own check is `0x453850(loc, side)`, "is entering loc through side blocked", with loc as x | y << 8 and the sides numbered 0 north, 1 north-west, 2 west, 3 south-west, 4 south, 5 south-east, 6 east, 7 north-east (as `0x453D80(loc, dir)` steps); side + 10 ignores creatures, and outdoors it uses the terrain records, water floors and wandering groups instead of the mask.
@@ -173,6 +175,31 @@ Terrains 13 to 23 are roads, and 218 to 221 roads on slopes.
 A trapdoor is one of a town's own terrains (240 to 255) named "Trapdoor", with no special property; walking onto it starts the special node of the rectangle on its tile.
 A town's special-node rectangles are 60 at `0xC895AC` (top, left, bottom, right as i16), with their node numbers as bytes at `0xC8978C`, 250 and above unused; entering one starts its node (`0x47FB10`).
 Terrain names are at `[0xC69C88] + 0xBFE0 + id × 20` and floor names at `[0xC69C88] + 0xD3E0 + id × 20`.
+
+### Beams
+
+In a town where the i16 at `0xC89F50` isn't 0 (1 or 2), the town's own terrains 240 to 249 make up beam puzzles, which the game traces in `0x49E1B0`:
+
+| Terrain | Piece |
+|---|---|
+| 240 to 243 | Beam Projector, facing north, west, south and east |
+| 244 | Energy Source |
+| 245 | Destroyed Source |
+| 246, 247 | Mirror, fixed |
+| 248 | Energy Receiver |
+| 249 | Broken Projector |
+
+The pushable mirrors are bits 0x80 and 0x02 of the object layer (`0x424600`, `0x424730` read them), and turn a beam as terrains 246 and 247 do: 0x80 takes a beam heading north to east, east to north, south to west and west to south, as `/` does on a map with north at the top, and 0x02 takes north to west, west to north, south to east and east to south, as `\` does.
+Pushing one, in the move code (`0x4805C8`), logs a line, moves the bit to where `0x454720` says the mirror stops, and traces the beams again.
+
+The tracer clears the beam layer, `0xC44120`, and then starts a beam at each projector that has an energy source on one of its four sides, heading the way the projector faces.
+A beam keeps to the height of the projector's tile and steps with `0x453D80`; on each tile it passes, it writes into the beam layer the height × 10 plus 1 for a beam heading north or south, 2 for one heading east or west, or 3 where both cross, and a mirror turns it.
+It stops where `0x49EA30` says it can't go on, or at the next tile when that is an Energy Receiver, which it turns into an Energy Source with "One of the energy crystals has been charged." if the party can see it, a projector, which it turns into a Broken Projector, or one of terrains 101 to 105, which it turns into 109, each on its height.
+The tracer starts again until a pass changes nothing, since a new energy source can power more projectors.
+Called with 1, as at the end of a turn (`0x414B20`), it then hurts each creature standing in a beam on its tile's height (`0x410E10`); `0x49E950`, called when a creature has acted (`0x498BC5`), does the same for one tile.
+
+`map` draws the pieces and the beams from the beam layer and the tile's height, the game's own test, and follows each powered projector's beam through the layer, turning at mirrors, until the next tile holds no beam heading its way; the tile past the end is where the beam stopped.
+`move` and `goto` count a tile with a beam as ground that hurts.
 
 ### Outdoors
 

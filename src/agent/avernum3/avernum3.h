@@ -143,6 +143,8 @@ void write_spell_menu(struct json_writer *out, int pc, int priest);
 void write_spell_list(struct json_writer *out, int pc, int priest, int uncastable);
 
 /* map.c */
+/* The width and height of the current town, in tiles. */
+int town_size(void);
 /* The party's position: the leader in town, the acting party member in combat, world coordinates outdoors. */
 void map_offset(int *x, int *y);
 void party_position(int *x, int *y);
@@ -194,6 +196,22 @@ void plan_walks(int x, int y, int start_pc);
 int walk_distance(int x, int y);
 /* The name of the area the party is in, as the game shows it under the map. */
 void area_name(char *name, int size);
+/* The name of a terrain type in the current town or outdoors, read with text_from_game. */
+void terrain_name(int id, char *name, int size);
+
+/* beams.c: beam puzzles (game.h), in town positions. */
+/* Whether the town has beam puzzles. */
+int beams_on(void);
+/* The beam that affects a tile: 0, BEAM_NORTH_SOUTH, BEAM_EAST_WEST, or both. */
+int beam_at(int x, int y);
+/* The mirror on a tile, '/' or '\\', fixed or pushable, or 0. */
+int mirror_at(int x, int y);
+/* The map's symbol for a mirror, projector (P), energy source (Q) or receiver (R) on a tile, or 0. */
+char beam_piece_symbol(int x, int y);
+/* The map's symbol for a beam on a tile: I north–south, _ east–west, % both; or 0. */
+char beam_symbol(int x, int y);
+/* The map's beams member: the pieces in a rectangle, and the beams that run through it. */
+void write_beams(struct json_writer *out, int left, int top, int right, int bottom);
 int creature_visible(int index);
 /* Whether the party has explored a tile of the town or combat map. */
 int town_seen(int x, int y);

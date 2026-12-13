@@ -67,7 +67,7 @@ const ignore_enemies_property = "\"ignore_enemies\":{\"type\":\"boolean\",\"desc
 
 /// The steps that move and goto don't take without accept_damaging_terrain.
 const harmful_step = "onto ground that hurts (x on the map, such as lava, an icy or zap floor, or swamp), into a spell " ++
-	"field that hurts (f on the map) or, outside combat, off a ledge into a fall";
+	"field that hurts (f on the map), into a beam (I, _ or % on the map) or, outside combat, off a ledge into a fall";
 
 const harmful_step_safe = "In town the party walks in a line, each member stepping onto the tile of the one ahead, " ++
 	"so the steps of the members behind the leader count too. Hovering feet on any party member makes such ground " ++
@@ -132,13 +132,23 @@ const tools = [_]Tool{
 			"them); ! switch or lever; C container (look at it to search); S sign (look at it to read); ^ slope or " ++
 			"stairs; v trapdoor (walking onto it opens it); X edge of the town or dungeon (walking onto it leaves); " ++
 			"? scripted event, which may already have happened; B magic barrier; w web; c crate and o barrel (both " ++
-			"pushable); m mirror; f spell field; x damaging ground; * items on the ground; ~ water; # impassable " ++
-			"(wall, rock, boulder, darkness or pit); r road; . open ground; , unexplored.\n" ++
+			"pushable); / and \\ mirrors, which turn a beam as their slant does on this map; P beam projector; Q " ++
+			"energy source; R energy receiver; I, _ and % a beam running north-south, east-west or both, which " ++
+			"hurts whoever stands in it each turn; f spell field; x damaging ground; * items on the ground; ~ water; " ++
+			"# impassable (wall, rock, boulder, darkness or pit); r road; . open ground; , unexplored.\n" ++
 			"Between tiles: | and - a wall or fence; D closed door (walk through it to open it); L locked door; d " ++
 			"open door; : and = a ledge, whose higher side can't be reached from the lower, while walking off the " ++
 			"higher side asks whether to jump; + where walls meet. A door's entry in features gives the tile it " ++
 			"belongs to and its side.\n" ++
 			"features names the doors, signs, containers, boats, horses, town entrances and scripted events in view.\n" ++
+			"In a town with beam puzzles, beams lists the pieces in view, each with its position and name: a " ++
+			"projector's facing, and powered when an energy source stands on one of its four sides; a mirror's " ++
+			"slant and pushable. paths gives the beams that run through the view, each from a powered projector as " ++
+			"segments with their heading, ending where the beam stops: stops_at, the first tile past it, with " ++
+			"stops_on naming a piece or impassable terrain there (on open ground, a wall on the edge between the " ++
+			"tiles stops it), or stops unexplored or at the edge of the town. A beam that reaches an energy " ++
+			"receiver turns it into an energy source, which powers the projectors beside it; a beam that reaches a " ++
+			"projector breaks it.\n" ++
 			"In a town or dungeon, explored says how much of it the party has seen: walkable_tiles counts the tiles " ++
 			"of the town proper (inside the X edge) that aren't impassable, and seen how many of those the party has " ++
 			"seen. Solid rock and darkness aren't counted; well below 100 percent, much of the town is still " ++

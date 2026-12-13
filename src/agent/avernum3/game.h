@@ -213,6 +213,37 @@
 #define TOWN_FLAG_SEEN 0x40
 /* Objects: 0x01 monster barrier, 0x02 and 0x80 mirrors, 0x04 and 0x08 magic barriers, 0x10 web, 0x20 crate, 0x40 barrel. */
 #define TOWN_OBJECTS 0xC3DC30u
+/* The pushable mirrors, which turn a beam as / and \ do on a map with north at the top. */
+#define OBJECT_MIRROR_SLASH 0x80
+#define OBJECT_MIRROR_BACKSLASH 0x02
+/* i8 per tile, indexed as the town map: the floor's height level (0x452C00). */
+#define TOWN_HEIGHTS 0xC049E0u
+
+/*
+ * Beam puzzles (0x49E1B0). In a town where TOWN_BEAMS isn't 0, the town's own
+ * terrains 240 to 249 are their pieces. A projector fires a beam the way it
+ * faces while an energy source stands next to it, on one of its four sides; a
+ * mirror turns the beam; a receiver that a beam reaches becomes an energy
+ * source, and the game traces the beams again until nothing changes. A beam
+ * that reaches a projector breaks it. TOWN_BEAM_GRID holds where the beams
+ * run, as the level (TOWN_HEIGHTS) × 10 plus BEAM_NORTH_SOUTH, BEAM_EAST_WEST
+ * or both; a beam hurts every creature standing in it on its level each turn
+ * (0x49E950, 0x49E800).
+ */
+#define TOWN_BEAMS 0xC89F50u
+#define TOWN_BEAM_GRID 0xC44120u
+#define BEAM_NORTH_SOUTH 1
+#define BEAM_EAST_WEST 2
+enum {
+	/* 240 to 243, facing north, west, south and east. */
+	TERRAIN_BEAM_PROJECTOR = 240,
+	TERRAIN_ENERGY_SOURCE = 244,
+	TERRAIN_DESTROYED_SOURCE = 245,
+	TERRAIN_MIRROR_SLASH = 246,
+	TERRAIN_MIRROR_BACKSLASH = 247,
+	TERRAIN_ENERGY_RECEIVER = 248,
+	TERRAIN_BROKEN_PROJECTOR = 249,
+};
 /* Spell fields: 0x02 sleep cloud, 0x04 fire wall, 0x08 antimagic, 0x10 stinking cloud, 0x20 ice wall, 0x40 blade wall, 0x80 quickfire. */
 #define TOWN_FIELDS 0xC430F0u
 #define FIELD_ANTIMAGIC 0x08
