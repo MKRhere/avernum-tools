@@ -362,6 +362,20 @@ static enum step_result move_step(struct action *action)
 		stopped = "message";
 	action->values[5] = (int)log_position();
 	action->values[6] = terrain_ahead(x, y, action->values[0]);
+	/* Walking into an object pushes it, which push does with a result that says where the object went. */
+	if (!stopped && action->stage < action->limit) {
+		int ahead_x = x + directions[action->values[0]].dx, ahead_y = y + directions[action->values[0]].dy;
+		int object = pushable_at(ahead_x, ahead_y);
+
+		if (object && action->stage == 0) {
+			snprintf(action->text, sizeof(action->text), "there's a %s at [%d, %d]; push it with push, or go around it",
+				pushable_name(object), ahead_x, ahead_y);
+			fail(action, action->text);
+			return STEP_DONE;
+		}
+		if (object)
+			stopped = object == OBJECT_CRATE ? "crate ahead" : object == OBJECT_BARREL ? "barrel ahead" : "mirror ahead";
+	}
 	if (!stopped && action->stage < action->limit && !action->values[ACCEPT_DAMAGING_TERRAIN]) {
 		char harm[256];
 		int offset_x, offset_y;
@@ -451,27 +465,34 @@ static int free_attack_on_line(int direction, int steps)
 	return 0;
 }
 
-static int move_begin(struct action *action)
+/* The request's direction as an index into directions, or -1 after failing the action. */
+static int request_direction(struct action *action)
 {
 	char name[8];
-	size_t i;
+	int i;
 
 	if (json_string(action->request, request_member(action, "direction"), name, sizeof(name)) < 0) {
 		fail(action, "direction is required: n, ne, e, se, s, sw, w or nw");
-		return 0;
+		return -1;
 	}
-	for (i = 0; i < sizeof(directions) / sizeof(directions[0]); i++)
+	for (i = 0; i < (int)(sizeof(directions) / sizeof(directions[0])); i++)
 		if (_stricmp(name, directions[i].name) == 0)
-			break;
-	if (i == sizeof(directions) / sizeof(directions[0])) {
-		fail(action, "direction must be n, ne, e, se, s, sw, w or nw");
+			return i;
+	fail(action, "direction must be n, ne, e, se, s, sw, w or nw");
+	return -1;
+}
+
+static int move_begin(struct action *action)
+{
+	int i = request_direction(action);
+
+	if (i < 0)
 		return 0;
-	}
 	if (GAME_I16(SCREEN) != SCREEN_NORMAL || top_dialog() >= 0) {
 		fail(action, "a dialog or screen is open; answer or close it first");
 		return 0;
 	}
-	action->values[0] = (int)i;
+	action->values[0] = i;
 	action->values[3] = GAME_I16(MODE);
 	action->values[4] = GAME_I16(COMBAT_ACTIVE);
 	action->values[IGNORE_ENEMIES] = json_bool(action->request, request_member(action, "ignore_enemies"), 0);
@@ -483,18 +504,281 @@ static int move_begin(struct action *action)
 	action->values[ACCEPT_DAMAGING_TERRAIN] =
 		json_bool(action->request, request_member(action, "accept_damaging_terrain"), 0);
 	/* Passing the flag every time would make the refusal useless, so it is only taken when it applies. */
-	if (action->values[ACCEPT_DAMAGING_TERRAIN] && !harm_on_line((int)i, action->limit)) {
+	if (action->values[ACCEPT_DAMAGING_TERRAIN] && !harm_on_line(i, action->limit)) {
 		fail(action, "accept_damaging_terrain is only for a walk that steps onto ground that hurts, into a spell "
 			"field or off a ledge, and this one doesn't, so leave it out");
 		return 0;
 	}
 	action->values[LEAVE_ADJACENT_ENEMY] = json_bool(action->request, request_member(action, "leave_adjacent_enemy"), 0);
-	if (action->values[LEAVE_ADJACENT_ENEMY] && !free_attack_on_line((int)i, action->limit)) {
+	if (action->values[LEAVE_ADJACENT_ENEMY] && !free_attack_on_line(i, action->limit)) {
 		fail(action, "leave_adjacent_enemy is only for a move with a step that gives an enemy a free attack, and this one "
 			"has none, so leave it out");
 		return 0;
 	}
 	action->step = move_step;
+	return 1;
+}
+
+/* push */
+
+#define MAX_PUSHES 64
+/* values[9]: what the last key did. */
+#define PUSHED 1
+#define FOLLOWED 2
+
+/* The pushes so far, with to_x -1 for an object the game destroyed. */
+static struct {
+	int object, from_x, from_y, to_x, to_y;
+} pushes[MAX_PUSHES];
+static int push_count;
+/* The object layer around the object before the push: the game puts it on one of these tiles (0x454720). */
+static uint8_t objects_before[3][3];
+
+static int object_layer(int x, int y)
+{
+	if (x < 0 || y < 0 || x >= TOWN_SIZE || y >= TOWN_SIZE)
+		return 0;
+	return GAME_BYTE(TOWN_OBJECTS + x * TOWN_SIZE + y);
+}
+
+/*
+ * What the game does to an object pushed onto a tile, by the tile's floor
+ * (0x454720): water, floors 23 to 36, 60 and 61, sinks it, and a pit, floors
+ * 56 and 80, swallows it. The game also checks the line of sight or the step
+ * to the tile, which this doesn't, so push refuses a little more than the
+ * game would destroy.
+ */
+static const char *floor_loss(int x, int y)
+{
+	int floor;
+
+	if (x < 0 || y < 0 || x >= TOWN_SIZE || y >= TOWN_SIZE)
+		return NULL;
+	floor = GAME_BYTE(TOWN_FLOOR + x * TOWN_SIZE + y);
+	if ((floor >= 23 && floor <= 36) || floor == 60 || floor == 61)
+		return "the water";
+	if (floor == 56 || floor == 80)
+		return "the pit";
+	return NULL;
+}
+
+/* Whether lines other than routine ones and the game's "You push a crate." and the like were written since start. */
+static int push_news(unsigned start)
+{
+	unsigned count = (log_position() + LOG_LINE_COUNT - start) % LOG_LINE_COUNT, i;
+
+	for (i = 0; i < count; i++) {
+		char line[GAME_TEXT_SIZE(LOG_TEXT_SIZE)];
+
+		log_line(start + i, line, sizeof(line));
+		if (!log_line_routine(line) && strncmp(line, "You push a", 10) != 0)
+			return 1;
+	}
+	return 0;
+}
+
+/*
+ * Why the party can't push the object ahead, or take the step after a mirror:
+ * a short reason for stopped, with the full one written to text. Returns NULL
+ * when nothing is in the way.
+ */
+static const char *push_blocker(struct action *action, int x, int y, int follow, char *text, int size)
+{
+	int dx = directions[action->values[0]].dx, dy = directions[action->values[0]].dy;
+	int object = pushable_at(x + dx, y + dy);
+	struct party_line line;
+	char harm[256];
+
+	if (!follow) {
+		const char *loss = floor_loss(x + 2 * dx, y + 2 * dy);
+
+		if (!object) {
+			snprintf(text, size, "there's no crate, barrel or mirror at [%d, %d] to push", x + dx, y + dy);
+			return "nothing to push";
+		}
+		if (loss) {
+			snprintf(text, size, "the %s at [%d, %d] would go into %s at [%d, %d], which destroys it", pushable_name(object),
+				x + dx, y + dy, loss, x + 2 * dx, y + 2 * dy);
+			return strcmp(loss, "the water") == 0 ? "water beyond" : "pit beyond";
+		}
+		/* After a mirror the party stays put, and the step that follows has its own check. */
+		if (object != OBJECT_CRATE && object != OBJECT_BARREL)
+			return NULL;
+	}
+	if (walk_harm(x, y, dx, dy, harm, sizeof(harm))) {
+		snprintf(text, size, "the party would follow the %s: %s", pushable_name(follow ? action->values[6] : object), harm);
+		return "damaging terrain ahead";
+	}
+	party_line(&line);
+	if (line_step(&line, dx, dy, text, size))
+		return "free attack ahead";
+	return NULL;
+}
+
+/* After a push key: where the object went. Returns why the pushing stops, or NULL to go on. */
+static const char *find_pushed(struct action *action, int x, int y)
+{
+	int dx = directions[action->values[0]].dx, dy = directions[action->values[0]].dy;
+	int object = action->values[6], from_x = action->values[7], from_y = action->values[8], i, j;
+
+	if (object_layer(from_x, from_y) & object)
+		return "blocked";
+	pushes[push_count].object = object;
+	pushes[push_count].from_x = from_x;
+	pushes[push_count].from_y = from_y;
+	pushes[push_count].to_x = pushes[push_count].to_y = -1;
+	for (i = -1; i <= 1; i++) {
+		for (j = -1; j <= 1; j++) {
+			if ((object_layer(from_x + i, from_y + j) & object) && !(objects_before[i + 1][j + 1] & object)) {
+				pushes[push_count].to_x = from_x + i;
+				pushes[push_count].to_y = from_y + j;
+			}
+		}
+	}
+	push_count++;
+	if (pushes[push_count - 1].to_x < 0)
+		return "destroyed";
+	/* With the tile beyond blocked, the game puts the object on a free tile next to it, or where the party stands. */
+	if (pushes[push_count - 1].to_x != from_x + dx || pushes[push_count - 1].to_y != from_y + dy)
+		return "blocked beyond";
+	if ((object == OBJECT_CRATE || object == OBJECT_BARREL) && (x != from_x || y != from_y))
+		return "blocked";
+	return NULL;
+}
+
+/*
+ * values: 0 direction index, 1 and 2 party position before the last key, 3
+ * mode at the start, 4 creature acting in combat at the start, 5 log line
+ * before the last key, 6 the object pushed (an OBJECT_ bit), 7 and 8 its tile
+ * before the push, 9 what the last key did. count: the party's steps; limit:
+ * the pushes asked for.
+ */
+static enum step_result push_step(struct action *action)
+{
+	const char *stopped = NULL;
+	int x, y, follow = 0, i;
+
+	party_position(&x, &y);
+	if (action->stage > 0) {
+		int moved = x != action->values[1] || y != action->values[2];
+
+		if (moved)
+			action->count++;
+		if (action->values[9] == PUSHED) {
+			stopped = find_pushed(action, x, y);
+			/*
+			 * The game leaves the party where it was after pushing a mirror, which is often wanted, such as when a
+			 * beam now runs through the mirror's old tile. Pushing it again takes the step into that tile first.
+			 */
+			follow = !stopped && action->values[6] != OBJECT_CRATE && action->values[6] != OBJECT_BARREL &&
+				push_count < action->limit;
+		} else if (!moved) {
+			stopped = "blocked";
+		}
+		if (!stopped && GAME_I16(MODE) != action->values[3])
+			stopped = "mode changed";
+		if (!stopped && top_dialog() >= 0)
+			stopped = "dialog opened";
+		if (!stopped && GAME_I16(SCREEN) != SCREEN_NORMAL)
+			stopped = "screen opened";
+		if (!stopped && GAME_I16(MODE) == MODE_COMBAT && GAME_I16(COMBAT_ACTIVE) != action->values[4])
+			stopped = "turn ended";
+	}
+	if (!stopped && (follow || push_count < action->limit)) {
+		char text[256];
+
+		if (action->stage > 0 && push_news((unsigned)action->values[5]))
+			stopped = "message";
+		if (!stopped && !follow && stops_for_enemies(action))
+			stopped = "enemies near";
+		if (!stopped)
+			stopped = push_blocker(action, x, y, follow, text, sizeof(text));
+		/* The first push is refused with the reason. */
+		if (stopped && action->stage == 0 && strcmp(stopped, "enemies near") != 0) {
+			fail(action, text);
+			return STEP_DONE;
+		}
+		if (!stopped) {
+			int dx = directions[action->values[0]].dx, dy = directions[action->values[0]].dy, j;
+
+			if (!follow) {
+				action->values[6] = pushable_at(x + dx, y + dy);
+				action->values[7] = x + dx;
+				action->values[8] = y + dy;
+				for (i = -1; i <= 1; i++)
+					for (j = -1; j <= 1; j++)
+						objects_before[i + 1][j + 1] = (uint8_t)object_layer(x + dx + i, y + dy + j);
+			}
+			action->values[1] = x;
+			action->values[2] = y;
+			action->values[5] = (int)log_position();
+			action->values[9] = follow ? FOLLOWED : PUSHED;
+			action->stage++;
+			input_key(directions[action->values[0]].key, 0);
+			return STEP_WAIT;
+		}
+	}
+	json_key(action->out, "pushed");
+	json_array_begin(action->out);
+	for (i = 0; i < push_count; i++) {
+		json_object_begin(action->out);
+		json_key(action->out, "object");
+		json_write_string(action->out, pushable_name(pushes[i].object));
+		json_key(action->out, "from");
+		json_array_begin(action->out);
+		json_write_int(action->out, pushes[i].from_x);
+		json_write_int(action->out, pushes[i].from_y);
+		json_array_end(action->out);
+		if (pushes[i].to_x < 0) {
+			json_key(action->out, "destroyed");
+			json_write_bool(action->out, 1);
+		} else {
+			json_key(action->out, "to");
+			json_array_begin(action->out);
+			json_write_int(action->out, pushes[i].to_x);
+			json_write_int(action->out, pushes[i].to_y);
+			json_array_end(action->out);
+		}
+		json_object_end(action->out);
+	}
+	json_array_end(action->out);
+	json_key(action->out, "moved");
+	json_write_int(action->out, action->count);
+	if (stopped) {
+		json_key(action->out, "stopped");
+		json_write_string(action->out, stopped);
+	}
+	if (GAME_I16(MODE) != MODE_COMBAT)
+		write_enemies(action->out);
+	write_outcome(action);
+	return STEP_DONE;
+}
+
+static int push_begin(struct action *action)
+{
+	int i = request_direction(action);
+
+	if (i < 0)
+		return 0;
+	if (GAME_I16(MODE) == MODE_OUTDOORS) {
+		fail(action, "there's nothing to push outdoors");
+		return 0;
+	}
+	if (GAME_I16(SCREEN) != SCREEN_NORMAL || top_dialog() >= 0) {
+		fail(action, "a dialog or screen is open; answer or close it first");
+		return 0;
+	}
+	action->values[0] = i;
+	action->values[3] = GAME_I16(MODE);
+	action->values[4] = GAME_I16(COMBAT_ACTIVE);
+	action->values[IGNORE_ENEMIES] = json_bool(action->request, request_member(action, "ignore_enemies"), 0);
+	action->limit = json_int(action->request, request_member(action, "times"), 1);
+	if (action->limit < 1 || action->limit > MAX_PUSHES) {
+		fail(action, "times must be between 1 and 64");
+		return 0;
+	}
+	push_count = 0;
+	action->step = push_step;
 	return 1;
 }
 
@@ -912,6 +1196,8 @@ int action_begin(struct action *action)
 		return keys_begin(action);
 	if (strcmp(op, "move") == 0)
 		return move_begin(action);
+	if (strcmp(op, "push") == 0)
+		return push_begin(action);
 	if (strcmp(op, "click") == 0)
 		return click_begin(action);
 	if (strcmp(op, "scroll") == 0)

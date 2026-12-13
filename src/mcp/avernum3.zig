@@ -191,7 +191,9 @@ const tools = [_]Tool{
 			"it doesn't take a step while " ++ enemy_stop ++ " (stopped: enemies near), unless ignore_enemies is true. " ++
 			"Unless accept_damaging_terrain is true, it doesn't step " ++ harmful_step ++ ": such a first step is refused with " ++
 			"the reason, and a walk under way stops before one (stopped: damaging terrain ahead). " ++ harmful_step_safe ++ " " ++
-			free_attack_step ++ " Returns the number of steps taken, why it stopped, the enemies (" ++ enemies_meaning ++ ", or outdoors the " ++
+			free_attack_step ++ " It doesn't walk into a crate, barrel or mirror, which would push it: such a first step is " ++
+			"refused, and a walk under way stops before one (stopped: crate ahead, barrel ahead or mirror ahead); use " ++
+			"push. Returns the number of steps taken, why it stopped, the enemies (" ++ enemies_meaning ++ ", or outdoors the " ++
 			"wandering groups the view shows; left out when there are none), in town explored as the map tool gives it, " ++
 			"frontiers as the state gives them, the new position and the new message log lines.",
 		.schema = "{\"type\":\"object\",\"properties\":{" ++
@@ -201,12 +203,36 @@ const tools = [_]Tool{
 			"\"required\":[\"direction\"]}",
 	},
 	.{
+		.name = "push",
+		.kind = .{ .agent = "push" },
+		.description = "Pushes the crate, barrel or mirror next to the party in a compass direction one tile on. After a " ++
+			"crate or barrel the party steps into the tile it left; after a mirror the party stays where it was, as " ++
+			"in the game. times repeats the push on the same object, and before each push of a mirror after the " ++
+			"first, the party steps into the tile the mirror left, which a beam may now run through. The object goes " ++
+			"straight on unless something " ++
+			"blocks the tile beyond: then the game puts it on a free tile next to it, chosen at random, or on the " ++
+			"party's tile, and push stops (stopped: blocked beyond). It refuses to push an object into water or a " ++
+			"pit, where the game destroys it. The party's steps follow the rules of move: a step isn't taken " ++
+			harmful_step ++ ", or when it gives an enemy a free attack (stopped: damaging " ++
+			"terrain ahead, free attack ahead), and in town mode no push is made while " ++ enemy_stop ++ " (stopped: " ++
+			"enemies near), unless ignore_enemies is true. A first push that can't be made is refused with the reason. " ++
+			"It also stops when a message other than the push's own appears, when the mode changes or a dialog opens. " ++
+			"Returns pushed, each push with the object, from and to (or destroyed), moved, the party's steps, why it " ++
+			"stopped, the new position and the new message log lines.",
+		.schema = "{\"type\":\"object\",\"properties\":{" ++
+			"\"direction\":{\"type\":\"string\",\"enum\":[\"n\",\"ne\",\"e\",\"se\",\"s\",\"sw\",\"w\",\"nw\"]}," ++
+			"\"times\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":64,\"description\":\"Default 1.\"}," ++
+			ignore_enemies_property ++ "}," ++
+			"\"required\":[\"direction\"]}",
+	},
+	.{
 		.name = "goto",
 		.kind = .{ .agent = "goto" },
 		.description = "Walks the party to a position in the current town, or in the loaded outdoor area, by the shortest route " ++
 			"over tiles it has explored, opening closed doors on the way. It keeps off damaging ground, spell fields, " ++
 			"objects, trapdoors, creatures, the town's edge (X on the map, which leaves the town) and, outdoors, town " ++
 			"entrances and wandering groups, unless the position is one of them; it never jumps off a ledge. A position " ++
+			"with a crate, barrel or mirror is refused, since walking into it would push it; use push. A position " ++
 			"on ground that hurts or in a spell field that hurts needs accept_damaging_terrain, and so do members walking " ++
 			"behind the leader on such ground: without it, the walk stops before that step (stopped: damaging terrain " ++
 			"ahead), or is refused with the reason when it is the first. " ++ harmful_step_safe ++ " " ++ free_attack_step ++

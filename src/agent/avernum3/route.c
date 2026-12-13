@@ -10,6 +10,7 @@
  * The walk stops as move does: when the mode changes, a dialog or screen opens,
  * enemies are in sight in town, a message appears, or the party can't go on.
  */
+#include <stdio.h>
 #include <string.h>
 
 #include "avernum3.h"
@@ -526,6 +527,13 @@ int goto_begin(struct action *action)
 	}
 	if (!route_seen(x - offset_x, y - offset_y)) {
 		fail(action, "the party hasn't explored that position");
+		return 0;
+	}
+	/* The route keeps off objects, so only the last step could push one. */
+	if (pushable_at(x, y)) {
+		snprintf(action->text, sizeof(action->text), "there's a %s at [%d, %d]; go next to it and push it with push",
+			pushable_name(pushable_at(x, y)), x, y);
+		fail(action, action->text);
 		return 0;
 	}
 	action->values[0] = x;

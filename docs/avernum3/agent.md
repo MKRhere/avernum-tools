@@ -190,7 +190,7 @@ In a town where the i16 at `0xC89F50` isn't 0 (1 or 2), the town's own terrains 
 | 249 | Broken Projector |
 
 The pushable mirrors are bits 0x80 and 0x02 of the object layer (`0x424600`, `0x424730` read them), and turn a beam as terrains 246 and 247 do: 0x80 takes a beam heading north to east, east to north, south to west and west to south, as `/` does on a map with north at the top, and 0x02 takes north to west, west to north, south to east and east to south, as `\` does.
-Pushing one, in the move code (`0x4805C8`), logs a line, moves the bit to where `0x454720` says the mirror stops, and traces the beams again.
+Pushing one, in the move code (`0x4805C8`), logs a line, moves the bit to where `0x454720` says the mirror stops ("Pushing"), and traces the beams again.
 
 The tracer clears the beam layer, `0xC44120`, and then starts a beam at each projector that has an energy source on one of its four sides, heading the way the projector faces.
 A beam keeps to the height of the projector's tile and steps with `0x453D80`; on each tile it passes, it writes into the beam layer the height × 10 plus 1 for a beam heading north or south, 2 for one heading east or west, or 3 where both cross, and a mirror turns it.
@@ -205,6 +205,25 @@ For `watch`, `record_beams` (`src/agent/avernum3/beams.c`) keeps a copy of the b
 On tiles the party has seen, the beams event gives a mirror that moved, or the mirrors removed and added; the pieces that turned into others; the paths that changed; and the projectors that stopped firing.
 Entering a town with beams isn't an event; changes after that are.
 `move` and `goto` count a tile with a beam as ground that hurts.
+
+### Pushing
+
+Walking into a crate (bit 0x20 of the object layer), a barrel (0x40) or a pushable mirror (0x80, 0x02) pushes it, in `0x47FB10`, which the town move code calls before the mover steps; a monster whose i16 at +0x2CC is below 0 doesn't push.
+A party member's push logs "You push a crate.", "You push a barrel." or "You push a mirror.".
+After a crate or barrel, the move goes on and the mover steps into the tile the object left; after a mirror, `0x47FB10` returns no (`0x480669`) and the mover stays where it was.
+
+`0x454720(mover, object)` decides where the object goes, starting from the tile beyond it, the object's tile plus its offset from the mover:
+
+1. When the floor there is water (23 to 36, 60 and 61) and `0x44FCC0(mover, beyond, 0, 0)` holds: "It sinks into the water.", and the object is gone.
+2. When the floor there is a pit (56 and 80) and `0x453C50(object, beyond)` allows the step: "It falls into the pit.", and the object is gone.
+3. When `0x453C50` allows the step there, the tile has no crate, barrel or mirror, and `0x452C00` doesn't call it a step up too high: the tile beyond.
+   A beam on that tile doesn't count, since the check clears the beam layer there and puts it back afterwards.
+4. Otherwise `0x45E5F0(object, 1)` tries random tiles up to two away from the object for a free one, and the object goes there if it is next to the object (`0x44F650`), or else onto the mover's tile.
+
+`push` (`actions.c`) finds where the object went by comparing the object layer on the 3 × 3 tiles around it before and after the push.
+It refuses floors 23 to 36, 56, 60, 61 and 80 beyond the object without the other checks of steps 1 and 2.
+After a mirror it leaves the party where the game does, since a beam may now run through the mirror's old tile, and only steps into that tile itself before pushing the mirror again.
+`move` refuses a step into one of these objects, and `goto` refuses one as its target; its route keeps off objects already (`route_cost`).
 
 ### Outdoors
 

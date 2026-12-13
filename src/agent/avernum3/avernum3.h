@@ -161,6 +161,10 @@ int route_walkable(int x, int y);
 void write_frontiers(struct json_writer *out);
 #define ROUTE_NEVER -1
 int route_cost(int x, int y);
+/* The object that walking onto a town tile would push: OBJECT_CRATE, OBJECT_BARREL, a mirror's bit, or 0. */
+int pushable_at(int x, int y);
+/* "crate", "barrel" or "mirror". */
+const char *pushable_name(int object);
 int closed_door_edge(int x, int y, int side);
 /*
  * Whether walking onto a tile hurts, with the tile described in text: ground

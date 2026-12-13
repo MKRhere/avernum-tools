@@ -158,6 +158,7 @@ Every action waits until the game is ready for input again and returns the mode,
 | `spells` | One party member's mage or priest spells, as the character info screen describes them: the level known, whether the member can cast it now, its cost in spell points, what it is aimed at and at how many, the skill needed, when it can be cast, and the description. With `include_uncastable` false, only the spells the member can cast now. |
 | `goto` | Walks to a position in the current town or the loaded outdoor area by the shortest route over explored tiles, opening doors and keeping off hazards, and off event tiles unless the way around is much longer. Stops like `move`, and says how far the position still is. |
 | `move` | Walks one or more steps in a compass direction. Stops when blocked, when a door opens, when the mode or the combat turn changes, when a dialog or screen opens, or when a message appears. |
+| `push` | Pushes the crate, barrel or mirror next to the party, once or several times in a row, and says where it went. |
 | `talk`, `choose` | Starts a conversation with a creature; answers conversation options and dialog buttons by number or by part of their text, and fills in a dialog's text box. |
 | `look` | Looks at a creature or a space the game offers as a target, which also searches containers and reads signs next to the party. The game doesn't look at open ground or water. |
 | `get_items` | Picks up items in reach, all of them or by name, leaving others' property alone unless asked. |
@@ -250,6 +251,12 @@ A beam projector, `P`, fires a beam the way it faces while an energy source, `Q`
 A beam that reaches an energy receiver, `R`, turns it into an energy source, and one that reaches another projector breaks it.
 The map draws a beam as `I`, `_` or `%`, running north–south, east–west or both, and `move` and `goto` keep out of beams, which hurt whoever stands in them each turn.
 In such a town, the map's `beams` lists the pieces in view and the paths of the beams that run through it, from the game's own record of where they run: each path's segments and headings, and where the beam stops.
+
+In the game, walking into a crate, barrel or mirror pushes it.
+After a crate or barrel the party steps into the tile it left, but after a mirror the party stays where it was.
+`move` and `goto` don't walk into these objects; `push` pushes one, with the party staying put after a mirror as in the game, and `times` pushes the same object on, stepping into a mirror's old tile before each push after the first.
+When the tile beyond is blocked, the game puts the object on a random free tile next to it, or on the party's tile, and `push` stops.
+`push` refuses to push an object into water or a pit, where the game destroys it.
 
 ### Watching a person play
 

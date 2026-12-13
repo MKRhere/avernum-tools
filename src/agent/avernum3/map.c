@@ -892,6 +892,26 @@ int route_cost(int x, int y)
 	return town_trigger(x, y) ? EVENT_COST : 1;
 }
 
+int pushable_at(int x, int y)
+{
+	static const int objects[] = {OBJECT_CRATE, OBJECT_BARREL, OBJECT_MIRROR_SLASH, OBJECT_MIRROR_BACKSLASH};
+	int bits, i;
+
+	if (GAME_I16(MODE) == MODE_OUTDOORS || !town_inside(x, y))
+		return 0;
+	bits = GAME_BYTE(TOWN_OBJECTS + town_index(x, y));
+	/* In the order the move code pushes them. */
+	for (i = 0; i < (int)(sizeof(objects) / sizeof(objects[0])); i++)
+		if (bits & objects[i])
+			return objects[i];
+	return 0;
+}
+
+const char *pushable_name(int object)
+{
+	return object == OBJECT_CRATE ? "crate" : object == OBJECT_BARREL ? "barrel" : "mirror";
+}
+
 /* Spell fields that hurt whoever walks into them; antimagic (0x08) doesn't. */
 static const struct {
 	int bit;

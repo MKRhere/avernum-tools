@@ -216,6 +216,12 @@
 /* The pushable mirrors, which turn a beam as / and \ do on a map with north at the top. */
 #define OBJECT_MIRROR_SLASH 0x80
 #define OBJECT_MIRROR_BACKSLASH 0x02
+/*
+ * Walking into a crate, barrel or mirror pushes it (0x47FB10). After a crate
+ * or barrel the party steps into its tile; after a mirror the party stays.
+ */
+#define OBJECT_CRATE 0x20
+#define OBJECT_BARREL 0x40
 /* i8 per tile, indexed as the town map: the floor's height level (0x452C00). */
 #define TOWN_HEIGHTS 0xC049E0u
 
