@@ -246,7 +246,7 @@ A closed door counts as a way through, since `goto` opens it on the way, so the 
 Walls and other impassable tiles beyond the explored ground don't count, and an empty list means no explored ground the party can walk to borders open unexplored ground.
 
 Some dungeons hold beam puzzles.
-A beam projector, `P`, fires a beam the way it faces while an energy source, `Q`, stands on one of its sides; mirrors, `/` and `\`, turn the beam as their slant does on the map, and some can be pushed.
+A beam projector, `P`, fires a beam the way it faces while an energy source, `Q`, stands on one of its sides; mirrors, `╱` and `╲`, turn the beam as their slant does on the map, and some can be pushed.
 A beam that reaches an energy receiver, `R`, turns it into an energy source, and one that reaches another projector breaks it.
 The map draws a beam as `I`, `_` or `%`, running north–south, east–west or both, and `move` and `goto` keep out of beams, which hurt whoever stands in them each turn.
 In such a town, the map's `beams` lists the pieces in view and the paths of the beams that run through it, from the game's own record of where they run: each path's segments and headings, and where the beam stops.

@@ -18,7 +18,8 @@
 
 #define MAX_RADIUS 20
 #define MAX_TILES (2 * MAX_RADIUS + 1)
-#define LINE_SIZE (8 + 2 * MAX_TILES + 2)
+/* The row label, then each tile's separator and symbol, which takes up to three bytes as UTF-8 (mirror_symbol). */
+#define LINE_SIZE (8 + 4 * MAX_TILES + 2)
 /* Not a blank, which reads the same as the spacing between tiles and as nothing being there. */
 #define UNEXPLORED ','
 
@@ -680,7 +681,14 @@ static void write_rows(struct json_writer *out, const struct view *view)
 			char between = column ? edge_symbol(view, x - 1, y, SIDE_EAST) : ' ';
 
 			line[length++] = between;
-			line[length++] = symbol;
+			if (symbol == '/' || symbol == '\\') {
+				const char *text = mirror_symbol(symbol);
+
+				memcpy(line + length, text, strlen(text));
+				length += (int)strlen(text);
+			} else {
+				line[length++] = symbol;
+			}
 		}
 		line[length] = '\0';
 		json_write_string(out, line);

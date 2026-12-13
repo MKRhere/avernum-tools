@@ -132,7 +132,7 @@ const tools = [_]Tool{
 			"them); ! switch or lever; C container (look at it to search); S sign (look at it to read); ^ slope or " ++
 			"stairs; v trapdoor (walking onto it opens it); X edge of the town or dungeon (walking onto it leaves); " ++
 			"? scripted event, which may already have happened; B magic barrier; w web; c crate and o barrel (both " ++
-			"pushable); / and \\ mirrors, which turn a beam as their slant does on this map; P beam projector; Q " ++
+			"pushable); ╱ and ╲ mirrors, which turn a beam as their slant does on this map; P beam projector; Q " ++
 			"energy source; R energy receiver; I, _ and % a beam running north-south, east-west or both, which " ++
 			"hurts whoever stands in it each turn; f spell field; x damaging ground; * items on the ground; ~ water; " ++
 			"# impassable (wall, rock, boulder, darkness or pit); r road; . open ground; , unexplored.\n" ++

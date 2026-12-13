@@ -206,7 +206,9 @@ int beams_on(void);
 int beam_at(int x, int y);
 /* The mirror on a tile, '/' or '\\', fixed or pushable, or 0. */
 int mirror_at(int x, int y);
-/* The map's symbol for a mirror, projector (P), energy source (Q) or receiver (R) on a tile, or 0. */
+/* How the map writes a mirror, as UTF-8: ╱ for '/' and ╲ for '\\'. */
+const char *mirror_symbol(int mirror);
+/* The map's symbol for a mirror ('/' or '\\', written with mirror_symbol), projector (P), energy source (Q) or receiver (R) on a tile, or 0. */
 char beam_piece_symbol(int x, int y);
 /* The map's symbol for a beam on a tile: I north–south, _ east–west, % both; or 0. */
 char beam_symbol(int x, int y);

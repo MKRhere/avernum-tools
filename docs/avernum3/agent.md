@@ -199,6 +199,7 @@ The tracer starts again until a pass changes nothing, since a new energy source 
 Called with 1, as at the end of a turn (`0x414B20`), it then hurts each creature standing in a beam on its tile's height (`0x410E10`); `0x49E950`, called when a creature has acted (`0x498BC5`), does the same for one tile.
 
 `map` draws the pieces and the beams from the beam layer and the tile's height, the game's own test, and follows each powered projector's beam through the layer, turning at mirrors, until the next tile holds no beam heading its way; the tile past the end is where the beam stopped.
+It draws the mirrors as the box drawing diagonals `╱` and `╲`, since JSON would write `\` as `\\` and shift the rest of the row.
 `move` and `goto` count a tile with a beam as ground that hurts.
 
 ### Outdoors

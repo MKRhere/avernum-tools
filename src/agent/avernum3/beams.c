@@ -88,6 +88,12 @@ static int powered(int x, int y)
 	return 0;
 }
 
+const char *mirror_symbol(int mirror)
+{
+	/* The box drawing diagonals, which JSON doesn't escape as it does \. */
+	return mirror == '/' ? "\xE2\x95\xB1" : "\xE2\x95\xB2";
+}
+
 char beam_piece_symbol(int x, int y)
 {
 	int terrain, mirror = mirror_at(x, y);
@@ -212,10 +218,9 @@ static void write_pieces(struct json_writer *out, int left, int top, int right, 
 			write_position(out, "position", x, y);
 			if (mirror) {
 				int pushable = !(terrain == TERRAIN_MIRROR_SLASH || terrain == TERRAIN_MIRROR_BACKSLASH);
-				char symbol = (char)mirror;
 
 				json_key(out, "symbol");
-				json_write_string_n(out, &symbol, 1);
+				json_write_string(out, mirror_symbol(mirror));
 				json_key(out, "name");
 				json_write_string(out, "mirror");
 				json_key(out, "pushable");
