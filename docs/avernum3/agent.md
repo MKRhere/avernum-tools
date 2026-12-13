@@ -23,7 +23,7 @@ When the game's message queue is empty there, the game has finished with everyth
 The core runs requests at that point, and the backend hands the game queued keys one message at a time, so none is lost to the game's key-repeat limit or its input flushes.
 
 At the same point, `src/agent/avernum3/events.c` records the events that the `watch` tool reports, by comparing the game's state with what it saw the time before.
-New lines in the message log (`LOG_NEXT`, `0x4CC638`) other than "You switch places." are one event, and so is a change of the mode, the area under the map, the dialog or conversation on screen, a party member's status, or the current quests.
+New lines in the message log (`LOG_NEXT`, `0x4CC638`) other than "You switch places." are one event, and so is a change of the mode, the area under the map, the dialog or conversation on screen, a party member's status, the current quests, or a beam puzzle ("Beams" in section 6).
 The dialog, the conversation and the quests are compared as the JSON that `state` writes for them, since their texts change in place.
 The snapshot that goes with the events is the summary that actions return, with the enemies' names in combat; it is written again with each event, and otherwise once a second, as is the comparison of the quests.
 While the game sits waiting in `GetMessageA`, the backend doesn't run, so nothing is recorded.
@@ -200,6 +200,10 @@ Called with 1, as at the end of a turn (`0x414B20`), it then hurts each creature
 
 `map` draws the pieces and the beams from the beam layer and the tile's height, the game's own test, and follows each powered projector's beam through the layer, turning at mirrors, until the next tile holds no beam heading its way; the tile past the end is where the beam stopped.
 It draws the mirrors as the box drawing diagonals `╱` and `╲`, since JSON would write `\` as `\\` and shift the rest of the row.
+
+For `watch`, `record_beams` (`src/agent/avernum3/beams.c`) keeps a copy of the beam, object and terrain layers, and when one of them changes, compares the puzzle with the last one it saw: the mirrors, the pieces, and a hash of each powered projector's path.
+On tiles the party has seen, the beams event gives a mirror that moved, or the mirrors removed and added; the pieces that turned into others; the paths that changed; and the projectors that stopped firing.
+Entering a town with beams isn't an event; changes after that are.
 `move` and `goto` count a tile with a beam as ground that hurts.
 
 ### Outdoors

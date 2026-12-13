@@ -484,8 +484,12 @@ const tools = [_]Tool{
 		.kind = .watch,
 		.description = watch.description(watch.log_event ++ ", " ++ watch.common_events ++ ", dialog and " ++
 			"conversation (what the game shows, with its text and options, as state gives them), party (a party " ++
-			"member's status changing, such as dying), " ++ watch.last_events, "mode, area, position, each member's " ++
-			"health and spell points, and in combat the acting member and the enemies' names."),
+			"member's status changing, such as dying), beams (in a beam puzzle, on tiles the party has seen: " ++
+			"mirror_moved, from and to, or mirrors_removed and mirrors_added; changed, pieces that turned into " ++
+			"others, such as a receiver charged into an energy source or a broken projector; paths, the beams " ++
+			"whose path changed, as map gives them; and stopped, the projectors that no longer fire), " ++
+			watch.last_events, "mode, area, position, each member's health and spell points, and in combat the " ++
+			"acting member and the enemies' names."),
 		.schema = watch.schema,
 	},
 	.{

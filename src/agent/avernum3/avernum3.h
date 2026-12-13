@@ -214,6 +214,12 @@ char beam_piece_symbol(int x, int y);
 char beam_symbol(int x, int y);
 /* The map's beams member: the pieces in a rectangle, and the beams that run through it. */
 void write_beams(struct json_writer *out, int left, int top, int right, int bottom);
+/*
+ * Records a beams event when the puzzle changed since the last call, on tiles
+ * the party has seen: a mirror moving, a piece turning into another, and the
+ * beams whose path changed. Returns whether it recorded one.
+ */
+int record_beams(void);
 int creature_visible(int index);
 /* Whether the party has explored a tile of the town or combat map. */
 int town_seen(int x, int y);

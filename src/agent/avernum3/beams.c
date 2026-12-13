@@ -248,11 +248,53 @@ static void write_pieces(struct json_writer *out, int left, int top, int right, 
 	json_array_end(out);
 }
 
+/* A projector's beam as a member of paths: its segments and where it stops. */
+static void write_path(struct json_writer *out, int x, int y, const struct path *path)
+{
+	int i;
+
+	json_object_begin(out);
+	write_position(out, "projector", x, y);
+	json_key(out, "segments");
+	json_array_begin(out);
+	for (i = 0; i < path->segment_count; i++) {
+		const struct segment *segment = &path->segments[i];
+
+		json_object_begin(out);
+		json_key(out, "heading");
+		json_write_string(out, headings[segment->heading]);
+		write_position(out, "from", segment->from_x, segment->from_y);
+		write_position(out, "to", segment->to_x, segment->to_y);
+		json_object_end(out);
+	}
+	json_array_end(out);
+	if (!path->stop_inside) {
+		json_key(out, "stops");
+		json_write_string(out, "at the edge of the town");
+	} else if (!path->stop_seen) {
+		json_key(out, "stops");
+		json_write_string(out, "unexplored");
+	} else {
+		int terrain = terrain_at(path->stop_x, path->stop_y);
+		char name[GAME_TEXT_SIZE(TYPE_NAME_SIZE)];
+
+		write_position(out, "stops_at", path->stop_x, path->stop_y);
+		/* On open ground, a wall on the edge between the tiles stops it, which the map shows. */
+		terrain_name(terrain, name, sizeof(name));
+		if (name[0] && ((terrain >= TERRAIN_BEAM_PROJECTOR && terrain <= TERRAIN_BROKEN_PROJECTOR) ||
+			GAME_BYTE(TOWN_MOVEMENT + path->stop_x * TOWN_SIZE + path->stop_y) == 0xFF)) {
+			json_key(out, "stops_on");
+			json_write_string(out, name);
+		}
+	}
+	json_object_end(out);
+}
+
 /* The beams that run through the rectangle, from the powered projectors the party has seen. */
 static void write_paths(struct json_writer *out, int left, int top, int right, int bottom)
 {
 	static struct path path;
-	int x, y, i;
+	int x, y;
 
 	json_key(out, "paths");
 	json_array_begin(out);
@@ -261,43 +303,8 @@ static void write_paths(struct json_writer *out, int left, int top, int right, i
 			if (!projector(terrain_at(x, y)) || !town_seen(x, y) || !powered(x, y))
 				continue;
 			follow(x, y, &path, left, top, right, bottom);
-			if (!path.in_view)
-				continue;
-			json_object_begin(out);
-			write_position(out, "projector", x, y);
-			json_key(out, "segments");
-			json_array_begin(out);
-			for (i = 0; i < path.segment_count; i++) {
-				const struct segment *segment = &path.segments[i];
-
-				json_object_begin(out);
-				json_key(out, "heading");
-				json_write_string(out, headings[segment->heading]);
-				write_position(out, "from", segment->from_x, segment->from_y);
-				write_position(out, "to", segment->to_x, segment->to_y);
-				json_object_end(out);
-			}
-			json_array_end(out);
-			if (!path.stop_inside) {
-				json_key(out, "stops");
-				json_write_string(out, "at the edge of the town");
-			} else if (!path.stop_seen) {
-				json_key(out, "stops");
-				json_write_string(out, "unexplored");
-			} else {
-				int terrain = terrain_at(path.stop_x, path.stop_y);
-				char name[GAME_TEXT_SIZE(TYPE_NAME_SIZE)];
-
-				write_position(out, "stops_at", path.stop_x, path.stop_y);
-				/* On open ground, a wall on the edge between the tiles stops it, which the map shows. */
-				terrain_name(terrain, name, sizeof(name));
-				if (name[0] && ((terrain >= TERRAIN_BEAM_PROJECTOR && terrain <= TERRAIN_BROKEN_PROJECTOR) ||
-					GAME_BYTE(TOWN_MOVEMENT + path.stop_x * TOWN_SIZE + path.stop_y) == 0xFF)) {
-					json_key(out, "stops_on");
-					json_write_string(out, name);
-				}
-			}
-			json_object_end(out);
+			if (path.in_view)
+				write_path(out, x, y, &path);
 		}
 	}
 	json_array_end(out);
@@ -312,4 +319,251 @@ void write_beams(struct json_writer *out, int left, int top, int right, int bott
 	write_pieces(out, left, top, right, bottom);
 	write_paths(out, left, top, right, bottom);
 	json_object_end(out);
+}
+
+/*
+ * The beams event, for watch. The state of the puzzle as record_beams last
+ * saw it: the beam grid, the mirrors, the pieces, and for each projector the
+ * party has seen a hash of its beam's path, 0 for none.
+ */
+#define TILES (TOWN_SIZE * TOWN_SIZE)
+#define MAX_LISTED 8
+
+struct puzzle {
+	uint8_t grid[TILES], mirrors[TILES], pieces[TILES];
+	uint32_t paths[TILES];
+};
+
+static struct puzzle last, now;
+static int tracking, tracked_town;
+
+/* FNV-1a over the path's segments and where it stops, never 0. */
+static uint32_t path_hash(const struct path *path)
+{
+	int values[MAX_SEGMENTS * 5 + 4], count = 0, i;
+	uint32_t hash = 2166136261u;
+
+	for (i = 0; i < path->segment_count; i++) {
+		values[count++] = path->segments[i].heading;
+		values[count++] = path->segments[i].from_x;
+		values[count++] = path->segments[i].from_y;
+		values[count++] = path->segments[i].to_x;
+		values[count++] = path->segments[i].to_y;
+	}
+	values[count++] = path->stop_x;
+	values[count++] = path->stop_y;
+	values[count++] = path->stop_inside;
+	values[count++] = path->stop_seen;
+	for (i = 0; i < count; i++) {
+		hash ^= (uint32_t)values[i];
+		hash *= 16777619u;
+	}
+	return hash ? hash : 1;
+}
+
+static void read_puzzle(struct puzzle *puzzle)
+{
+	static struct path path;
+	int x, y, size = town_size();
+
+	memset(puzzle, 0, sizeof(*puzzle));
+	for (x = 0; x < size; x++) {
+		for (y = 0; y < size; y++) {
+			int index = x * TOWN_SIZE + y, terrain = terrain_at(x, y);
+
+			puzzle->grid[index] = GAME_BYTE(TOWN_BEAM_GRID + index);
+			puzzle->mirrors[index] = (uint8_t)mirror_at(x, y);
+			if (terrain >= TERRAIN_BEAM_PROJECTOR && terrain <= TERRAIN_BROKEN_PROJECTOR)
+				puzzle->pieces[index] = (uint8_t)terrain;
+			if (projector(terrain) && town_seen(x, y) && powered(x, y)) {
+				follow(x, y, &path, 0, 0, size - 1, size - 1);
+				puzzle->paths[index] = path_hash(&path);
+			}
+		}
+	}
+}
+
+/* Starts the event the first time something goes into it. */
+static struct json_writer *event(struct json_writer **out)
+{
+	if (!*out)
+		*out = event_begin("beams");
+	return *out;
+}
+
+static void write_mirror_changes(struct json_writer **out)
+{
+	int removed[MAX_LISTED][2], added[MAX_LISTED][2], removed_count = 0, added_count = 0, x, y, i;
+
+	for (x = 0; x < town_size(); x++) {
+		for (y = 0; y < town_size(); y++) {
+			int index = x * TOWN_SIZE + y;
+
+			if (last.mirrors[index] == now.mirrors[index] || !town_seen(x, y))
+				continue;
+			if (last.mirrors[index] && removed_count < MAX_LISTED) {
+				removed[removed_count][0] = x;
+				removed[removed_count++][1] = y;
+			}
+			if (now.mirrors[index] && added_count < MAX_LISTED) {
+				added[added_count][0] = x;
+				added[added_count++][1] = y;
+			}
+		}
+	}
+	/* A push takes a mirror from one tile to another. */
+	if (removed_count == 1 && added_count == 1) {
+		json_key(event(out), "mirror_moved");
+		json_object_begin(*out);
+		write_position(*out, "from", removed[0][0], removed[0][1]);
+		write_position(*out, "to", added[0][0], added[0][1]);
+		json_key(*out, "symbol");
+		json_write_string(*out, mirror_symbol(now.mirrors[added[0][0] * TOWN_SIZE + added[0][1]]));
+		json_object_end(*out);
+		return;
+	}
+	if (removed_count) {
+		json_key(event(out), "mirrors_removed");
+		json_array_begin(*out);
+		for (i = 0; i < removed_count; i++) {
+			json_array_begin(*out);
+			json_write_int(*out, removed[i][0]);
+			json_write_int(*out, removed[i][1]);
+			json_array_end(*out);
+		}
+		json_array_end(*out);
+	}
+	if (added_count) {
+		json_key(event(out), "mirrors_added");
+		json_array_begin(*out);
+		for (i = 0; i < added_count; i++) {
+			json_array_begin(*out);
+			json_write_int(*out, added[i][0]);
+			json_write_int(*out, added[i][1]);
+			json_array_end(*out);
+		}
+		json_array_end(*out);
+	}
+}
+
+/* Pieces that turned into others, as a receiver into an energy source or a projector into a broken one. */
+static void write_piece_changes(struct json_writer **out)
+{
+	int x, y, listed = 0;
+
+	for (x = 0; x < town_size(); x++) {
+		for (y = 0; y < town_size(); y++) {
+			int index = x * TOWN_SIZE + y;
+			char name[GAME_TEXT_SIZE(TYPE_NAME_SIZE)];
+
+			if (last.pieces[index] == now.pieces[index] || !last.pieces[index] || !town_seen(x, y) || listed == MAX_LISTED)
+				continue;
+			if (!listed++) {
+				json_key(event(out), "changed");
+				json_array_begin(*out);
+			}
+			json_object_begin(*out);
+			write_position(*out, "position", x, y);
+			terrain_name(last.pieces[index], name, sizeof(name));
+			json_key(*out, "was");
+			json_write_string(*out, name);
+			terrain_name(terrain_at(x, y), name, sizeof(name));
+			json_key(*out, "now");
+			json_write_string(*out, name);
+			json_object_end(*out);
+		}
+	}
+	if (listed)
+		json_array_end(*out);
+}
+
+/* The beams whose path changed, and the projectors that stopped firing. */
+static void write_path_changes(struct json_writer **out)
+{
+	static struct path path;
+	int x, y, size = town_size(), listed = 0, stopped = 0;
+
+	for (x = 0; x < size; x++) {
+		for (y = 0; y < size; y++) {
+			int index = x * TOWN_SIZE + y;
+
+			if (!now.paths[index] || now.paths[index] == last.paths[index])
+				continue;
+			if (!listed++) {
+				json_key(event(out), "paths");
+				json_array_begin(*out);
+			}
+			follow(x, y, &path, 0, 0, size - 1, size - 1);
+			write_path(*out, x, y, &path);
+		}
+	}
+	if (listed)
+		json_array_end(*out);
+	for (x = 0; x < size; x++) {
+		for (y = 0; y < size; y++) {
+			int index = x * TOWN_SIZE + y;
+
+			if (now.paths[index] || !last.paths[index])
+				continue;
+			if (!stopped++) {
+				json_key(event(out), "stopped");
+				json_array_begin(*out);
+			}
+			json_array_begin(*out);
+			json_write_int(*out, x);
+			json_write_int(*out, y);
+			json_array_end(*out);
+		}
+	}
+	if (stopped)
+		json_array_end(*out);
+}
+
+/* The game's beam, object and terrain layers as last read, so that a turn in which none changed costs three comparisons. */
+static uint8_t raw_grid[TILES], raw_objects[TILES], raw_terrain[TILES];
+
+static int raw_changed(void)
+{
+	const void *grid = (const void *)(uintptr_t)TOWN_BEAM_GRID;
+	const void *objects = (const void *)(uintptr_t)TOWN_OBJECTS;
+	const void *terrain = (const void *)(uintptr_t)TOWN_TERRAIN;
+	int changed = memcmp(grid, raw_grid, TILES) || memcmp(objects, raw_objects, TILES) || memcmp(terrain, raw_terrain, TILES);
+
+	memcpy(raw_grid, grid, TILES);
+	memcpy(raw_objects, objects, TILES);
+	memcpy(raw_terrain, terrain, TILES);
+	return changed;
+}
+
+int record_beams(void)
+{
+	int town = GAME_I16(TOWN_NUMBER);
+	struct json_writer *out = NULL;
+
+	if (!beams_on()) {
+		tracking = 0;
+		return 0;
+	}
+	/* Entering a town with beams isn't news; what changes in it afterwards is. */
+	if (!tracking || town != tracked_town) {
+		raw_changed();
+		read_puzzle(&last);
+		tracking = 1;
+		tracked_town = town;
+		return 0;
+	}
+	if (!raw_changed())
+		return 0;
+	read_puzzle(&now);
+	if (!memcmp(now.grid, last.grid, sizeof(now.grid)) && !memcmp(now.mirrors, last.mirrors, sizeof(now.mirrors)) &&
+		!memcmp(now.pieces, last.pieces, sizeof(now.pieces)))
+		return 0;
+	write_mirror_changes(&out);
+	write_piece_changes(&out);
+	write_path_changes(&out);
+	memcpy(&last, &now, sizeof(last));
+	if (!out)
+		return 0;
+	event_end();
+	return 1;
 }

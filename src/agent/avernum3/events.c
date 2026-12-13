@@ -216,6 +216,7 @@ void record_events(void)
 	recorded |= record_party();
 	recorded |= record_change("dialog", &last_dialog, dialog_member);
 	recorded |= record_change("conversation", &last_conversation, conversation_member);
+	recorded |= record_beams();
 	if (!started || recorded || GetTickCount() - last_snapshot >= SNAPSHOT_INTERVAL) {
 		/* The quests change with what the log or a dialog says, so they are compared only this often. */
 		record_change("quests", &last_quests, quests_member);

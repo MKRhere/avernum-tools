@@ -259,6 +259,7 @@ Other tools answer while a `watch` call waits, and the first call returns at onc
 
 A result's `events` list, in order, the game's message log lines, which tell each attack, hit, spell and find, combat starting and ending, the party entering an area, the dialogs and conversations the game shows, a party member's status changing, the current quests when they change, and the game closing or starting.
 Avernum 5 shows a script's message and a conversation on the same screen, and both come as `dialog`.
+In an Avernum 3 beam puzzle, `beams` tells a mirror moving, a receiver charging or a projector breaking, and the beams whose path changed, with the paths as `map` gives them.
 `now` gives the mode, area and position, each member's health and spell points (energy in Avernum 5), and in combat the acting member and the enemies' names.
 
 A result goes out half a second after an event worth telling at once, such as combat starting or a conversation's next text, so that what follows straight after comes with it.
