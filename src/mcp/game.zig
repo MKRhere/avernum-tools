@@ -1,5 +1,13 @@
 //! What the server needs to know about the game it serves.
 
+const std = @import("std");
+
+/// A description from a template written one sentence per line, with the texts in args at its {[name]s}.
+pub fn text(comptime template: []const u8, args: anytype) []const u8 {
+	@setEvalBranchQuota(1_000_000);
+	return std.fmt.comptimePrint(template, args);
+}
+
 pub const Tool = struct {
 	name: []const u8,
 	kind: Kind,

@@ -21,22 +21,31 @@ const Game = @import("game.zig").Game;
 
 /// The tool's description, with the game's kinds of events and what its now holds.
 pub fn description(comptime kinds: []const u8, comptime state: []const u8) []const u8 {
-	return "Follows a person playing the game: waits until something happens and returns what happened since " ++
-		"the last result. events lists, in order: " ++ kinds ++ " now is the party's state as the result goes " ++
-		"out: " ++ state ++ " While the party walks about with nothing else happening, a result with no events and " ++
-		"only now says where the party is, every few minutes at most. Nothing is returned while the game sits " ++
-		"idle: when wait seconds pass with nothing to report, events is empty and now is left out. The first " ++
-		"call returns at once with now. To keep watching, call watch again straight after each result, with " ++
-		"any comment in the same message as that call, since ending the turn stops the watching. Other tools " ++
-		"answer while a watch call waits.";
+	return @import("game.zig").text(
+		\\Follows a person playing the game: waits until something happens and returns what happened since the last result.
+		\\events lists, in order:
+		\\{[kinds]s}
+		\\now is the party's state as the result goes out: {[state]s}
+		\\While the party walks about with nothing else happening, a result with no events and only now says where the party is, every few minutes at most.
+		\\Nothing is returned while the game sits idle: when wait seconds pass with nothing to report, events is empty and now is left out.
+		\\The first call returns at once with now.
+		\\To keep watching, call watch again straight after each result, with any comment in the same message as that call, since ending the turn stops the watching.
+		\\Other tools answer while a watch call waits.
+	, .{ .kinds = kinds, .state = state });
 }
 
-/// The events that the tool reports in every game, for description.
-pub const log_event = "log (the game's message log lines: each attack, hit, spell, find and message; a fight " ++
-	"comes over several results, each with the lines since the one before)";
-pub const common_events = "mode (combat starting or ending, with the enemies' names), area (the party entering " ++
-	"an area)";
-pub const last_events = "quests (the current quests, when they change) and game (the game closing or starting).";
+/// The events that the tool reports in every game, for description, one to a line.
+pub const log_event =
+	\\log (the game's message log lines: each attack, hit, spell, find and message; a fight comes over several results, each with the lines since the one before),
+;
+pub const common_events =
+	\\mode (combat starting or ending, with the enemies' names),
+	\\area (the party entering an area),
+;
+pub const last_events =
+	\\quests (the current quests, when they change)
+	\\and game (the game closing or starting).
+;
 
 pub const schema = "{\"type\":\"object\",\"properties\":{\"wait\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":3600," ++
 	"\"description\":\"The most seconds to wait for something to happen. Default 50, or the server's " ++
