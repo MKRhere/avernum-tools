@@ -152,9 +152,10 @@ Every action waits until the game is ready for input again and returns the mode,
 
 | Tool | What it does |
 |---|---|
-| `state` | Mode, screen, area, date, the party's light, gold, reputation, the number of current quests, the party (HP, SP, conditions, equipment, pack; with `skills`, also skills with their bonuses and as trained, and abilities), visible creatures with their attitude, items on the ground, and whatever the game is asking: a dialog, conversation, shop, targets, or the spell, ability or potion list with the keys that choose from it. |
+| `state` | Mode, screen, area, date, the party's light, gold, reputation, the number of current quests, the party (HP, SP, conditions, equipment, pack), visible creatures with their attitude, items on the ground, and whatever the game is asking: a dialog, conversation, shop, targets, or the spell, ability or potion list with the keys that choose from it. |
 | `map` | The map around the party as text, and the doors, signs, containers and other features in view. |
 | `quests` | The party's current quests, as the character info screen lists them. |
+| `skills` | One party member's skills under the character screen's headings, each at the level the game uses and as trained, the derived skills that can't be trained, such as Rune Reading, and the abilities. |
 | `spells` | One party member's mage or priest spells, as the character info screen describes them: the level known, whether the member can cast it now, its cost in spell points, what it is aimed at and at how many, the skill needed, when it can be cast, and the description. With `include_uncastable` false, only the spells the member can cast now. |
 | `goto` | Walks to a position in the current town or the loaded outdoor area by the shortest route over explored tiles, opening doors and keeping off hazards, and off event tiles unless the way around is much longer. Stops like `move`, and says how far the position still is. |
 | `move` | Walks one or more steps in a compass direction. Stops when blocked, when a door opens, when the mode or the combat turn changes, when a dialog or screen opens, or when a message appears. |

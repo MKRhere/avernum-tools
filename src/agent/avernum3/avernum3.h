@@ -300,6 +300,12 @@ void item_name(const struct game_item *item, char *name, int size);
 int check_item_name(struct action *action, const struct game_item *item, int slot);
 /* A party member's pack items, with what the open shop pays for each. */
 void write_pack(struct json_writer *out, int pc);
+/*
+ * A party member's skills: the trainable ones under the character screen's
+ * headings, each with its level as the game uses it and the level trained, the
+ * derived skills, and the abilities.
+ */
+void write_skill_list(struct json_writer *out, int pc);
 
 /* inventory.c, shop.c, party.c */
 int inventory_begin(struct action *action, const char *op);

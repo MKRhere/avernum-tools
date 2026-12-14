@@ -461,6 +461,20 @@ enum terrain_special {
 
 /* Skills: 0..3 are Strength, Dexterity, Intelligence and Endurance. */
 #define SKILL_COUNT 30
+/*
+ * Skills 35 to 42 aren't trained: the game derives them from other skills and
+ * items and traits raise them, such as Rune Reading (42). Their names are
+ * string resources 2436 to 2443, after the trainable skills' at 2401.
+ */
+#define FIRST_DERIVED_SKILL 35
+#define DERIVED_SKILL_COUNT 8
+/*
+ * int16_t skill_level(pc, skill): a skill as the game uses it (0x45EBD0): the
+ * level at CREATURE_SKILLS with the bonuses of equipped items and traits and
+ * the penalties of statuses, for any skill up to 49. It changes nothing but a
+ * negative value at +0x10C of the record, which it sets to 0.
+ */
+#define skill_level GAME_FUNCTION(0x45EBD0, int16_t, int, int)
 
 /* Items. */
 #define ITEM_TYPES 0xC69C88u

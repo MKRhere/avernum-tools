@@ -71,6 +71,14 @@ static enum step_result spells_step(struct action *action)
 	return STEP_DONE;
 }
 
+static enum step_result skills_step(struct action *action)
+{
+	json_key(action->out, "pc");
+	json_write_int(action->out, action->values[0]);
+	write_skill_list(action->out, action->values[0]);
+	return STEP_DONE;
+}
+
 static enum step_result map_step(struct action *action)
 {
 	write_map(action->out, action->values[0]);
@@ -1172,6 +1180,13 @@ int action_begin(struct action *action)
 			return 0;
 		}
 		action->step = map_step;
+		return 1;
+	}
+	if (strcmp(op, "skills") == 0) {
+		action->values[0] = request_int(action, "pc", -1);
+		if (!check_pc(action, action->values[0]))
+			return 0;
+		action->step = skills_step;
 		return 1;
 	}
 	if (strcmp(op, "spells") == 0) {

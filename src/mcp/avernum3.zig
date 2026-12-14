@@ -116,8 +116,6 @@ const tools = [_]Tool{
 			"Positions are [x, y]: x grows to the east and y to the south, so north is y - 1; outdoors they are world " ++
 			"coordinates.",
 		.schema = "{\"type\":\"object\",\"properties\":{" ++
-			"\"skills\":{\"type\":\"boolean\",\"description\":\"Also list each party member's skills and abilities. The " ++
-			"spells tool lists spells.\"}," ++
 			"\"log_lines\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":69,\"description\":\"Default 12.\"}}}",
 	},
 	.{
@@ -169,6 +167,20 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "quests" },
 		.description = "Lists the party's current quests, as the character info screen shows them under Current Quests.",
 		.schema = no_arguments,
+	},
+	.{
+		.name = "skills",
+		.kind = .{ .agent = "skills" },
+		.description = "Lists a party member's skills. The trainable ones come under the character screen's headings " ++
+			"(attributes, weaponry, magical, useful and special, where a special skill shows once the member has it), " ++
+			"each with level, as the game uses it with the bonuses of equipped items and traits and the penalties of " ++
+			"statuses, and trained, the level that training raises. derived gives the skills the game works out from " ++
+			"others and that items and traits raise, which can't be trained: Health, Spell Energy, Poison Resistance, " ++
+			"Magic Resistance, Willpower, Resist Elements, Item Lore and Rune Reading. Some count for the whole party, " ++
+			"added up: learning a spell where the game teaches it needs the party's total Rune Reading. Also gives the " ++
+			"unspent skill_points, and abilities, the entries the game's abilities list offers the member, with the " ++
+			"keys that choose them there.",
+		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "},\"required\":[\"pc\"]}",
 	},
 	.{
 		.name = "spells",

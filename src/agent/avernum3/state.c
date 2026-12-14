@@ -301,24 +301,58 @@ void write_conditions(struct json_writer *out, const uint8_t *record)
 		json_object_end(out);
 }
 
-/* The effective levels at CREATURE_SKILLS add bonuses, such as those from the statistics; training raises the levels at CREATURE_BASE_SKILLS. */
-static void write_skills(struct json_writer *out, const uint8_t *record, int offset)
+static const char *const derived_skill_names[DERIVED_SKILL_COUNT] = {
+	"Health", "Spell Energy", "Poison Resistance", "Magic Resistance", "Willpower", "Resist Elements", "Item Lore",
+	"Rune Reading",
+};
+
+/* The groups of trainable skills under the character screen's headings (0x4B6E00). */
+static const struct {
+	const char *name;
+	int first, last;
+} skill_groups[] = {
+	{"attributes", 0, 3}, {"weaponry", 4, 10}, {"magical", 11, 14}, {"useful", 15, 18}, {"special", 19, 29},
+};
+
+void write_skill_list(struct json_writer *out, int pc)
 {
-	int i;
+	const uint8_t *record = creature(pc);
+	size_t group;
+	int skill;
 
-	json_object_begin(out);
-	for (i = 0; i < SKILL_COUNT; i++) {
-		int level = field16(record, offset + 2 * i);
+	json_key(out, "skill_points");
+	json_write_int(out, field16(record, CREATURE_SKILL_POINTS));
+	for (group = 0; group < sizeof(skill_groups) / sizeof(skill_groups[0]); group++) {
+		json_key(out, skill_groups[group].name);
+		json_object_begin(out);
+		for (skill = skill_groups[group].first; skill <= skill_groups[group].last; skill++) {
+			int level = skill_level(pc, skill), trained = field16(record, CREATURE_BASE_SKILLS + 2 * skill);
 
-		if (level) {
-			json_key(out, skill_names[i]);
+			/* The character screen lists a special skill only once the member has it. */
+			if (skill_groups[group].first == 19 && !level && !trained)
+				continue;
+			json_key(out, skill_names[skill]);
+			json_object_begin(out);
+			json_key(out, "level");
 			json_write_int(out, level);
+			json_key(out, "trained");
+			json_write_int(out, trained);
+			json_object_end(out);
 		}
+		json_object_end(out);
+	}
+	json_key(out, "derived");
+	json_object_begin(out);
+	for (skill = 0; skill < DERIVED_SKILL_COUNT; skill++) {
+		json_key(out, derived_skill_names[skill]);
+		json_write_int(out, skill_level(pc, FIRST_DERIVED_SKILL + skill));
 	}
 	json_object_end(out);
+	json_key(out, "abilities");
+	write_abilities(out, pc);
 }
 
-static void write_party_member(struct json_writer *out, int pc, int detail)
+static void write_party_member(struct json_writer *out, int pc)
 {
 	const uint8_t *record = creature(pc);
 	int mode = GAME_I16(MODE);
@@ -357,34 +391,24 @@ static void write_party_member(struct json_writer *out, int pc, int detail)
 		write_position(out, record[CREATURE_POSITION], record[CREATURE_POSITION + 1]);
 	}
 	write_conditions(out, record);
-	if (detail) {
-		json_key(out, "level");
-		json_write_int(out, field16(record, CREATURE_LEVEL));
-		json_key(out, "experience");
-		json_write_int(out, field32(record, CREATURE_EXPERIENCE));
-		json_key(out, "skill_points");
-		json_write_int(out, field16(record, CREATURE_SKILL_POINTS));
-		json_key(out, "weight");
-		write_pounds(out, carried_weight(pc));
-		json_key(out, "weight_max");
-		write_pounds(out, weight_capacity(pc));
-		if (carried_weight(pc) > weight_capacity(pc)) {
-			json_key(out, "overloaded");
-			json_write_bool(out, 1);
-		}
-		json_key(out, "equipped");
-		write_items(out, pc, 0, FIRST_PACK_SLOT - 1);
-		json_key(out, "pack");
-		write_pack(out, pc);
+	json_key(out, "level");
+	json_write_int(out, field16(record, CREATURE_LEVEL));
+	json_key(out, "experience");
+	json_write_int(out, field32(record, CREATURE_EXPERIENCE));
+	json_key(out, "skill_points");
+	json_write_int(out, field16(record, CREATURE_SKILL_POINTS));
+	json_key(out, "weight");
+	write_pounds(out, carried_weight(pc));
+	json_key(out, "weight_max");
+	write_pounds(out, weight_capacity(pc));
+	if (carried_weight(pc) > weight_capacity(pc)) {
+		json_key(out, "overloaded");
+		json_write_bool(out, 1);
 	}
-	if (detail > 1) {
-		json_key(out, "skills");
-		write_skills(out, record, CREATURE_SKILLS);
-		json_key(out, "trained_skills");
-		write_skills(out, record, CREATURE_BASE_SKILLS);
-		json_key(out, "abilities");
-		write_abilities(out, pc);
-	}
+	json_key(out, "equipped");
+	write_items(out, pc, 0, FIRST_PACK_SLOT - 1);
+	json_key(out, "pack");
+	write_pack(out, pc);
 	json_object_end(out);
 }
 
@@ -792,7 +816,6 @@ static void write_light(struct json_writer *out, int mode)
 
 void write_state(struct json_writer *out, const struct json *request)
 {
-	int skills = json_bool(request, json_get(request, 0, "skills"), 0);
 	int mode = GAME_I16(MODE), screen = GAME_I16(SCREEN);
 	int playing = mode == MODE_OUTDOORS || mode == MODE_TOWN || mode == MODE_COMBAT;
 	/* The lists cover what the game's view shows, not a size the caller picks. */
@@ -868,7 +891,7 @@ void write_state(struct json_writer *out, const struct json *request)
 	json_array_begin(out);
 	for (i = 0; i < PARTY_SIZE; i++)
 		if (field16(creature(i), CREATURE_STATUS))
-			write_party_member(out, i, skills ? 2 : 1);
+			write_party_member(out, i);
 	json_array_end(out);
 
 	if (mode == MODE_TOWN || mode == MODE_COMBAT) {

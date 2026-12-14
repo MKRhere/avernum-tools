@@ -754,8 +754,6 @@ void write_spell_list(struct json_writer *out, int pc, int priest, int uncastabl
 #define KNOWN_RECIPES 0xC64836u
 #define RECIPE_SKILL 0x4C86C4u
 #define SKILL_POTION_MAKING 14
-/* The level of a skill with everything that modifies it. Reads only. */
-#define skill_level GAME_FUNCTION(0x45EBD0, int16_t, int, int)
 
 /* Go Berzerk ("Awaken your natural rage") and Divine Aid ("Become a mighty warrior"). */
 int buff_ability(int ability)

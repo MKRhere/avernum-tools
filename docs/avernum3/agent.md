@@ -108,6 +108,14 @@ The word the info screen gives the reputation is string resource 1600 + reputati
 Quest i (1 to 99) is current while the byte at `0xC65F8C + i` is 1, and its text is string resource 600 + i; jobs taken under Work For Hire are 4 records of 12 bytes from `0xC64CD6`, open while the first i16 is above 0.
 The info screen builds its lists in `0x45FA90`.
 
+Skills go up to 49.
+The 30 that can be trained, 0 to 29, are named by string resources 2401 to 2430, and the info screen lists them in the order of the table at `0x4B6E00`, under the headings "Weaponry Skills:", "Magical Skills:", "Useful Skills:" (Tool Use, Nature Lore, First Aid and Luck) and "Special Skills:"; a special skill, 19 to 29, shows only once the member has it.
+Skills 35 to 42 can't be trained: the game derives them from other skills, and items and traits raise them.
+They are Health, Spell Energy, Poison Resistance, Magic Resistance, Willpower, Resist Elements, Item Lore and Rune Reading, named by strings 2436 to 2443 and described by 2485 to 2492, which give each one's base value, such as INT / 2 + PRI / 2 + ARC for Rune Reading.
+`0x45EBD0(pc, skill)` gives a skill as the game uses it: the level at +0x016 with the bonuses of equipped items (`0x442630(pc, skill + 1, 1)`) and traits and the penalties of statuses; besides that, it only sets a negative value at +0x10C of the record to 0.
+`0x446790(skill)` adds it up over the living party members, as when a place that teaches a spell needs the party's total Rune Reading (`0x4A0610`).
+`skills` calls `0x45EBD0` for each skill.
+
 ## 5. Items
 
 An item is 10 bytes: i16 type, x and y on the ground, charges (0 for a single item, otherwise the stack size or the uses left; the game only shows 2 and above), flags (1 identified, 2 not yours, 4 in a container, 8 cursed), a drawing offset, and an i16 enchantment.
