@@ -25,7 +25,8 @@ The core runs requests at that point, and the backend hands the game queued keys
 At the same point, `src/agent/avernum3/events.c` records the events that the `watch` tool reports, by comparing the game's state with what it saw the time before.
 New lines in the message log (`LOG_NEXT`, `0x4CC638`) other than "You switch places." are one event, and so is a change of the mode, the area under the map, the dialog or conversation on screen, a party member's status, the current quests, or a beam puzzle ("Beams" in section 6).
 The dialog, the conversation and the quests are compared as the JSON that `state` writes for them, since their texts change in place.
-The snapshot that goes with the events is the summary that actions return, with the enemies' names in combat; it is written again with each event, and otherwise once a second, as is the comparison of the quests.
+The snapshot that goes with the events is the summary that actions return, with the enemies' names in combat; it is written again with each event, when the turn, the position, the mode, the screen or in combat the acting creature or its action points change, and otherwise once a second.
+The quests are compared with each event and once a second.
 While the game sits waiting in `GetMessageA`, the backend doesn't run, so nothing is recorded.
 
 The backend also replaces one function in the game's code, the wrapper that passes a conversation's text to the drawing code.

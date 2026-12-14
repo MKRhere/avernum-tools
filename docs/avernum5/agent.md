@@ -45,7 +45,7 @@ The loop holds `PeekMessageW` in a register, so replacing that import would have
 Before the core's turn, `src/agent/avernum5/events.zig` records the events that the `watch` tool reports, by comparing the game's state with what it saw before the last frame.
 New lines in the message log are one event, and so is a change of the mode, the area of the party member who moves, the text and options on screen 18, a party member dying or coming back to life, or the quests' states.
 Screen 18 is compared as the JSON that `state` writes for it, since its text changes in place; loading a game from the title screen brings in its party and quests without events.
-The snapshot that goes with the events, with the mode, the screen, the area, the position and the party's health and energy, and the enemies' names in combat, is written again with each event, and otherwise once a second.
+The snapshot that goes with the events, with the mode, the screen, the area, the position and the party's health and energy, and the enemies' names in combat, is written again with each event, when the mode, the screen, the position or in combat the party member who moves change, and otherwise once a second.
 The frames go on while the game sits idle, but with nothing changing, nothing is recorded.
 For `screenshot` the backend reads the offscreen surface that the game draws each frame into (`[0x559294]`), so the picture doesn't depend on the window.
 

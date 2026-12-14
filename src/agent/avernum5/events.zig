@@ -34,6 +34,20 @@ var last_dialog: json.Buffer = .{};
 var current: json.Buffer = .{};
 var last_snapshot: u32 = 0;
 
+/// What the snapshot shows that changes without an event, such as a step: the
+/// mode, the screen, the position and in combat the party member who moves.
+/// The snapshot is written again when one changes, so watch's now doesn't lag
+/// behind an action that has finished.
+const Moment = struct {
+	mode: i16 = 0,
+	screen: i16 = 0,
+	x: i32 = -1,
+	y: i32 = -1,
+	mover: ?usize = null,
+};
+
+var last_moment: Moment = .{};
+
 fn modeName(mode: i16) ?[]const u8 {
 	return switch (mode) {
 		game.mode_title => "title",
@@ -218,6 +232,23 @@ fn recordDialog() bool {
 	return true;
 }
 
+/// Whether the moment changed since the last call.
+fn momentChanged(mode: i16) bool {
+	var moment: Moment = .{ .mode = mode, .screen = game.screen.* };
+
+	if (mode != game.mode_title) {
+		if (centre()) |party| {
+			moment.x = party.x();
+			moment.y = party.y();
+		}
+		if (mode == game.mode_combat)
+			moment.mover = game.mover();
+	}
+	const changed = !std.meta.eql(moment, last_moment);
+	last_moment = moment;
+	return changed;
+}
+
 /// The party's state that the events request returns with the events.
 fn writeSnapshot(mode: i16) void {
 	const out = core.snapshot_begin();
@@ -287,7 +318,8 @@ pub fn record() void {
 	if (recordDialog())
 		recorded = true;
 	last_mode = mode;
-	if (!started or recorded or windows.GetTickCount() -% last_snapshot >= snapshot_interval)
+	const moved = momentChanged(mode);
+	if (!started or recorded or moved or windows.GetTickCount() -% last_snapshot >= snapshot_interval)
 		writeSnapshot(mode);
 	started = true;
 }

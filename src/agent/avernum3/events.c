@@ -18,6 +18,16 @@
 /* How often the snapshot is written again while nothing else is recorded, in milliseconds. */
 #define SNAPSHOT_INTERVAL 1000
 
+/*
+ * What the snapshot shows that changes without an event, such as a step: the
+ * turn, the position, the mode and screen, and in combat the acting creature
+ * and its action points. The snapshot is written again when one changes, so
+ * watch's now doesn't lag behind an action that has finished.
+ */
+struct moment {
+	int turn, x, y, mode, screen, acting, action_points;
+};
+
 static int started;
 static unsigned last_log;
 static int last_mode;
@@ -26,6 +36,7 @@ static int last_status[PARTY_SIZE];
 /* The dialog, conversation and quests as JSON, compared whole, since their texts change in place. */
 static struct buffer last_dialog, last_conversation, last_quests, current;
 static DWORD last_snapshot;
+static struct moment last_moment;
 
 static int playing(int mode)
 {
@@ -194,6 +205,31 @@ static int record_party(void)
 	return recorded;
 }
 
+/* Whether the moment changed since the last call. */
+static int moment_changed(void)
+{
+	struct moment moment;
+	int changed;
+
+	memset(&moment, 0, sizeof(moment));
+	moment.turn = (int)GAME_U32(PARTY_AGE);
+	party_position(&moment.x, &moment.y);
+	moment.mode = GAME_I16(MODE);
+	moment.screen = GAME_I16(SCREEN);
+	if (moment.mode == MODE_COMBAT) {
+		moment.acting = GAME_I16(COMBAT_ACTIVE);
+		if (moment.acting >= 0 && moment.acting < CREATURE_COUNT) {
+			int16_t points;
+
+			memcpy(&points, creature(moment.acting) + CREATURE_ACTION_POINTS, sizeof(points));
+			moment.action_points = points;
+		}
+	}
+	changed = memcmp(&moment, &last_moment, sizeof(moment)) != 0;
+	last_moment = moment;
+	return changed;
+}
+
 static void write_snapshot(void)
 {
 	struct json_writer *out = snapshot_begin();
@@ -207,7 +243,7 @@ static void write_snapshot(void)
 
 void record_events(void)
 {
-	int recorded = 0;
+	int recorded = 0, due, moved;
 
 	if (!started)
 		last_log = log_position();
@@ -217,10 +253,12 @@ void record_events(void)
 	recorded |= record_change("dialog", &last_dialog, dialog_member);
 	recorded |= record_change("conversation", &last_conversation, conversation_member);
 	recorded |= record_beams();
-	if (!started || recorded || GetTickCount() - last_snapshot >= SNAPSHOT_INTERVAL) {
-		/* The quests change with what the log or a dialog says, so they are compared only this often. */
+	moved = moment_changed();
+	due = !started || recorded || GetTickCount() - last_snapshot >= SNAPSHOT_INTERVAL;
+	/* The quests change with what the log or a dialog says, so they are compared only this often. */
+	if (due)
 		record_change("quests", &last_quests, quests_member);
+	if (due || moved)
 		write_snapshot();
-	}
 	started = 1;
 }
