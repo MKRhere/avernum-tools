@@ -114,6 +114,11 @@ static int trapdoor(int id)
 /* The most tiles a special-node rectangle may cover to be marked; larger ones are mostly rooms with an entry message. */
 #define SMALL_TRIGGER_TILES 4
 
+static int small_trigger(int top, int left, int bottom, int right)
+{
+	return right >= left && bottom >= top && (right - left + 1) * (bottom - top + 1) <= SMALL_TRIGGER_TILES;
+}
+
 static int inside_rect(int x, int y, const uint8_t *rect);
 
 /* A rectangle of tiles, inclusive. */
@@ -149,8 +154,7 @@ static int town_trigger_record(int x, int y, struct rect *area)
 		const uint8_t *rect = (const uint8_t *)(uintptr_t)(TOWN_SPECIAL_RECTS + (uint32_t)i * 8);
 		int top = read16(rect, 0), left = read16(rect, 2), bottom = read16(rect, 4), right = read16(rect, 6);
 
-		if (GAME_BYTE(TOWN_SPECIAL_NODES + i) >= TOWN_SPECIAL_UNUSED || right < left || bottom < top ||
-			(right - left + 1) * (bottom - top + 1) > SMALL_TRIGGER_TILES)
+		if (GAME_BYTE(TOWN_SPECIAL_NODES + i) >= TOWN_SPECIAL_UNUSED || !small_trigger(top, left, bottom, right))
 			continue;
 		if (inside_rect(x, y, rect)) {
 			if (area) {
@@ -619,6 +623,36 @@ int town_entrance(int x, int y)
 	return town_entrance_at(x, y);
 }
 
+/*
+ * The window's small special-node rectangle that holds a window position, or
+ * -1; area gets the rectangle in window coordinates. A move into it from
+ * outside it starts a scripted event.
+ */
+static int outdoor_trigger_record(int x, int y, struct rect *area)
+{
+	int slot = (x / 48) * 2 + y / 48, i;
+	const uint8_t *section = window_section(slot);
+	int local_x = x % 48, local_y = y % 48;
+
+	for (i = 0; i < SECTION_SPECIAL_COUNT; i++) {
+		const uint8_t *rect = section + SECTION_SPECIAL_RECTS + i * 8;
+		int top = read16(rect, 0), left = read16(rect, 2), bottom = read16(rect, 4), right = read16(rect, 6);
+
+		if (right <= 0 || !small_trigger(top, left, bottom, right))
+			continue;
+		if (local_x >= left && local_x <= right && local_y >= top && local_y <= bottom) {
+			if (area) {
+				area->top = slot % 2 * 48 + top;
+				area->left = slot / 2 * 48 + left;
+				area->bottom = slot % 2 * 48 + bottom;
+				area->right = slot / 2 * 48 + right;
+			}
+			return slot * SECTION_SPECIAL_COUNT + i;
+		}
+	}
+	return -1;
+}
+
 static int outdoor_group_at(int x, int y)
 {
 	int i;
@@ -659,6 +693,8 @@ static char outdoor_tile(int x, int y)
 			return '~';
 		return '#';
 	}
+	if (outdoor_trigger_record(x, y, NULL) >= 0)
+		return '?';
 	return road(terrain) ? 'r' : '.';
 }
 
@@ -848,7 +884,8 @@ static int town_rect_seen(struct rect area)
 static void write_features(struct json_writer *out, const struct view *view)
 {
 	/* The entrance and event rectangles already listed, by record. */
-	char entrance_listed[4 * SECTION_ENTRANCES] = {0}, event_listed[TOWN_SPECIAL_COUNT] = {0};
+	char entrance_listed[4 * SECTION_ENTRANCES] = {0};
+	char event_listed[TOWN_SPECIAL_COUNT] = {0}, outdoor_event_listed[4 * SECTION_SPECIAL_COUNT] = {0};
 	int row, column;
 
 	json_array_begin(out);
@@ -900,6 +937,21 @@ static void write_features(struct json_writer *out, const struct view *view)
 				}
 				id = GAME_BYTE(OUTDOOR_TERRAIN + wx * OUTDOOR_SIZE + wy);
 				symbol = terrain_symbol(terrain_record(id), floor_record(GAME_BYTE(OUTDOOR_FLOOR + wx * OUTDOOR_SIZE + wy)));
+				record = symbol || outdoor_impassable(wx, wy) ? -1 : outdoor_trigger_record(wx, wy, &area);
+				if (record >= 0) {
+					if (outdoor_event_listed[record])
+						continue;
+					outdoor_event_listed[record] = 1;
+					area.left += view->offset_x;
+					area.right += view->offset_x;
+					area.top += view->offset_y;
+					area.bottom += view->offset_y;
+					write_area_feature_start(out, area, '?', 0);
+					json_key(out, "name");
+					json_write_string(out, "scripted event");
+					json_object_end(out);
+					continue;
+				}
 			} else {
 				id = GAME_BYTE(TOWN_TERRAIN + town_index(x, y));
 				symbol = terrain_symbol(terrain_record(id), floor_record(GAME_BYTE(TOWN_FLOOR + town_index(x, y))));
@@ -1022,7 +1074,7 @@ int route_cost(int x, int y)
 		floor = floor_record(GAME_BYTE(OUTDOOR_FLOOR + x * OUTDOOR_SIZE + y));
 		if (town_entrance_at(x, y) >= 0 || outdoor_group_at(x, y) >= 0 || terrain_symbol(terrain, floor) == 'x')
 			return ROUTE_NEVER;
-		return 1;
+		return outdoor_trigger_record(x, y, NULL) >= 0 ? EVENT_COST : 1;
 	}
 	index = town_index(x, y);
 	terrain = terrain_record(GAME_BYTE(TOWN_TERRAIN + index));

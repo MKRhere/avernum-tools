@@ -350,6 +350,14 @@ enum terrain_special {
 /* Loaded sections, slot = quarter x * 2 + quarter y. */
 #define SECTIONS 0xBF3B78u
 #define SECTION_SIZE 0x203C
+/*
+ * 30 special-node rectangles per section, i16 (top, left, bottom, right) in
+ * the section, used when right is above 0, and their node numbers as i16. A
+ * move from outside a rectangle into it runs its node (0x47F440).
+ */
+#define SECTION_SPECIAL_RECTS 0x1B00
+#define SECTION_SPECIAL_NODES 0x1BF0
+#define SECTION_SPECIAL_COUNT 30
 #define SECTION_TOWN_RECTS 0x1C2C
 #define SECTION_TOWN_NUMBERS 0x1C6C
 /* 8 area rectangles per section; an area counts when its right edge is above 0. */

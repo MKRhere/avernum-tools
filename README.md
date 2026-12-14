@@ -233,7 +233,7 @@ A change of height that can't be walked, such as a ledge or the edge of a raised
 A door in a wall shows as `D`, `L` or `d` on that edge, and `features` gives the tile it belongs to and its side.
 Walls bordering explored ground show even when what lies beyond them is unexplored.
 Roads show as `r`, and water shows as `~` only where nothing solid stands in it.
-In towns, a trapdoor shows as `v`, and `?` marks a tile where walking in starts one of the town's scripted events; both are listed in `features`.
+In towns, a trapdoor shows as `v`; in towns and outdoors, `?` marks a tile where walking in starts a scripted event; both are listed in `features`.
 A town entrance or scripted event covers a rectangle of tiles, all marked on the map, and `features` lists each rectangle once, at its centre, with `area` giving its corners when it covers more than one tile.
 `X` marks the edge of a town or dungeon, where a step leaves it; `goto` keeps off it unless it is the target.
 The `map` tool's description is the legend of all the characters, so a map result doesn't repeat it; `features` names the doors, signs, containers, boats and horses in view.

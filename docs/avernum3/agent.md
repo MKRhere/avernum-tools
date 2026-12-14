@@ -249,6 +249,10 @@ A 96 × 96 window of four 48 × 48 sections: terrain `0xC070D0`, floor `0xC40988
 The party's window position is at `0xC60564` and the window's corner section at `0xC60560`; world coordinates are corner × 48 + position.
 The loaded sections are at `0xBF3B78 + slot × 0x203C`, with 8 town entrance rectangles at +0x1C2C and their town numbers at +0x1C6C.
 The party enters the town when a move ends inside a rectangle (`0x492270`), so every tile the party can step onto in it is an entrance, not only the one drawn as the entrance.
+Each section also has 30 special-node rectangles at +0x1B00 (top, left, bottom, right as i16, used when right is above 0) and their node numbers as i16 at +0x1BF0.
+A move from outside one of the party's section's rectangles into it runs its node (`0x47F440`).
+The Look action on a tile next to the party (`0x482C60`) also runs the node of each of the first 20 rectangles of the party's section that holds the tile; the agent's `look` describes such a tile instead when the game's Look command doesn't offer it.
+The agent marks the rectangles of up to 4 tiles as scripted events, as in towns; it doesn't know which ones have already happened.
 Only the current town's name is in memory.
 Wandering groups are 30 records of `0x34` bytes at `0xC638E4`.
 
