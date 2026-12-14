@@ -47,8 +47,9 @@ static int click_target(int x, int y)
 }
 
 static struct {
-	/* Target position for look, talk and fire. */
+	/* Target position for look, talk and fire, and whether the request gave it as a position rather than a creature. */
 	int x, y;
+	int position_given;
 	/* cast */
 	int priest;
 	int spell;
@@ -82,11 +83,13 @@ static int read_target(struct action *action)
 	int position = json_get(action->request, 0, "position");
 	int index = request_int(action, "creature", -1);
 
+	request.position_given = 0;
 	if (index >= FIRST_TOWN_CREATURE && index < CREATURE_COUNT && GAME_I16((uintptr_t)creature(index) + CREATURE_STATUS) == 1) {
 		request.x = creature(index)[CREATURE_POSITION];
 		request.y = creature(index)[CREATURE_POSITION + 1];
 		return 1;
 	}
+	request.position_given = 1;
 	if (json_type_of(action->request, position) == JSON_ARRAY && action->request->tokens[position].size == 2) {
 		int offset_x, offset_y;
 
@@ -122,6 +125,14 @@ static int ready_for_command(struct action *action)
 
 /* look, talk and fire: press the command key, then the letter the game put on the target. */
 
+/* values[2] after the target was looked up: why the command was left. */
+#define NOT_OFFERED 1
+#define REFUSED 2
+#define DESCRIBE 3
+
+/* The game's description of a location for Look, written to the log (0x4A4DF0): what stands and lies there, and the terrain. */
+#define describe_location GAME_FUNCTION(0x4A4DF0, void, uint32_t)
+
 static enum step_result target_step(struct action *action)
 {
 	int expected = action->values[0];
@@ -143,8 +154,14 @@ static enum step_result target_step(struct action *action)
 		letter = target_letter(request.x, request.y);
 		if (!letter && target_index(request.x, request.y) >= 0 && click_target(request.x, request.y))
 			return STEP_WAIT;
+		/* A tile that Look doesn't offer but the view draws gets the game's description of it all the same. */
+		if (!letter && expected == SCREEN_LOOK && request.position_given && tile_in_view(request.x, request.y)) {
+			action->values[2] = DESCRIBE;
+			queue_key_name("escape");
+			return STEP_WAIT;
+		}
 		if (!letter) {
-			action->values[2] = 1;
+			action->values[2] = NOT_OFFERED;
 			json_key(action->out, "offered");
 			write_targets(action->out);
 			queue_key_name("escape");
@@ -157,15 +174,36 @@ static enum step_result target_step(struct action *action)
 	case 2:
 		/* Still asking for a target: the game refused this one, for example for want of ammunition. */
 		if (!action->values[2] && GAME_I16(SCREEN) == expected && top_dialog() < 0) {
-			action->values[2] = 2;
+			action->values[2] = REFUSED;
 			queue_key_name("escape");
 			return STEP_WAIT;
 		}
+		if (action->values[2] == DESCRIBE && GAME_I16(SCREEN) == SCREEN_NORMAL) {
+			int town = town_entrance(request.x, request.y);
+
+			describe_location((uint32_t)request.x | (uint32_t)request.y << 8);
+			json_key(action->out, "described");
+			json_write_bool(action->out, 1);
+			/* The game's description names only the terrain, so an entrance is told as map tells it. */
+			if (town >= 0) {
+				char name[GAME_TEXT_SIZE(64)];
+
+				json_key(action->out, "town_entrance");
+				json_write_bool(action->out, 1);
+				json_key(action->out, "town");
+				json_write_int(action->out, town);
+				if (town_name(town, name, sizeof(name))) {
+					json_key(action->out, "town_name");
+					json_write_string(action->out, name);
+				}
+			}
+		}
 		/* fall through */
 	default:
-		if (action->values[2] == 1)
-			fail(action, "that isn't one of the targets the game offered; the game only takes those (creatures, items and notable spaces in sight and range), not open ground or water");
-		else if (action->values[2] == 2)
+		if (action->values[2] == NOT_OFFERED)
+			fail(action, "that isn't one of the targets the game offered, and the view doesn't draw that tile now; the "
+				"game only takes the targets it offers, on tiles within 8 that the party can see into");
+		else if (action->values[2] == REFUSED)
 			fail(action, "the game didn't take the target: it may be out of range or out of sight, or, for a missile, "
 				"there may be no ammunition. The log gives the game's reason when it shows one; \"Action canceled.\" is the agent leaving targeting");
 		break;

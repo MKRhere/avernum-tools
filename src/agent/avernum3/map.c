@@ -533,6 +533,13 @@ static int town_entrance_at(int x, int y)
 	return -1;
 }
 
+int town_entrance(int x, int y)
+{
+	if (GAME_I16(MODE) != MODE_OUTDOORS || !outdoor_inside(x, y))
+		return -1;
+	return town_entrance_at(x, y);
+}
+
 static int outdoor_group_at(int x, int y)
 {
 	int i;
@@ -780,10 +787,16 @@ static void write_features(struct json_writer *out, const struct view *view)
 			terrain_name(id, name, sizeof(name));
 			/* An entrance rectangle can take in tiles around the entrance itself, such as one with a wall on a side. */
 			if (town >= 0) {
+				char town_text[GAME_TEXT_SIZE(64)];
+
 				json_key(out, "name");
 				json_write_string(out, "town entrance");
 				json_key(out, "town");
 				json_write_int(out, town);
+				if (town_name(town, town_text, sizeof(town_text))) {
+					json_key(out, "town_name");
+					json_write_string(out, town_text);
+				}
 			}
 			if (name[0]) {
 				json_key(out, town >= 0 ? "terrain" : "name");
@@ -1201,6 +1214,16 @@ int view_reach(void)
 	if (!GAME_I16(LARGE_VIEW))
 		return 8;
 	return GAME_I16(MODE) == MODE_OUTDOORS ? 10 : 9;
+}
+
+int tile_in_view(int x, int y)
+{
+	int party_x, party_y, offset_x, offset_y;
+
+	party_position(&party_x, &party_y);
+	map_offset(&offset_x, &offset_y);
+	return abs(x - (party_x - offset_x)) <= view_reach() && abs(y - (party_y - offset_y)) <= view_reach() &&
+		tile_sight(x, y) > 1;
 }
 
 static int group_in_sight(int i)

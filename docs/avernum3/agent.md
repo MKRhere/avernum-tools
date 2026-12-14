@@ -306,6 +306,15 @@ Byte +62 alone marks Fence, Pile of Wood, Pillar, Huge Pillar, Shining Altar, Po
 No other terrain is a Look target, so tables, beds and most furniture are offered only with items on them, and a town or dungeon on the outdoor map isn't offered at all.
 
 Looking at a target (`0x4924B7`) writes its description to the log (`0x4A4DF0`).
+`0x4A4DF0(location)` describes any location: "You look at this space and see:", then the party or a group, creatures, items ("Many items" past a few), webs, crates, barrels, barriers, blood stains, slime, bones and rubble, and the terrain.
+For a position that the game doesn't offer, `look` leaves Look mode and calls it itself when the view draws the tile (within its reach, sight value above 1).
+Its text names only the terrain, so outdoors `look` adds the town whose entrance rectangle takes in the tile, as `map` draws `T`, with its name.
+
+The game keeps a town's strings, string 0 its name, only while the party is in it, so `towns.c` reads other towns' names from the data files where the loader `0x425F80` finds them.
+The folder is the text at `0xC8AEEC`, such as `C:\GOG Games\Avernum 3\Data\`; towns 0 to 199 are in `Town.dat`, and the rest in `Avernum3.dat` as town − 200.
+The file starts with a header of `0xDBEA` bytes, whose numbers are big-endian (`0x42B750` swaps them): byte 6 + n is town n's size class (0, 1 or 2 for 64, 48 or 32 tiles across), the i16s from +0xCE are five sizes for each town, and the 200 i16s from +0x89E sizes that come before the towns.
+Town n starts at `0xDBEA` + `0xE7E0` + the 200 sizes + the five sizes of each town before it.
+There a record of `0x18F2` bytes holds the lengths of the town's 140 strings from +0x920; the terrain follows, `0x4000`, `0x2400` or `0x1000` bytes by size class, and then the strings.
 When the target is next to the centre or a living party member stands within one tile of it (`0x45D950`), the game then also uses it (`0x483010`, `0x482C60`), and in combat says "Can't search during combat." instead.
 Using clears a web ("You clear the webs."), searches a crate, barrel or container (`0x444FE0`), reads a sign (`0x41DF00`), and changes a switch's terrain (`0x454970`), which closes an open door or gate.
 

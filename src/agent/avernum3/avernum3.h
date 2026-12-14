@@ -250,6 +250,12 @@ int is_enemy(int index);
 void write_sight(struct json_writer *out, int index);
 /* How far the game's view reaches from the party, by its view size setting. */
 int view_reach(void);
+/* Whether the view draws a tile now, in town positions or outdoor window positions: within its reach, with a sight value above 1. */
+int tile_in_view(int x, int y);
+/* Outdoors, the town whose entrance takes in a window position, as map's T, or -1. */
+int town_entrance(int x, int y);
+/* towns.c: a town's name, read from the game's data file once and kept; returns 0 if it can't be read. */
+int town_name(int town, char *name, int size);
 /* The value slot where move and goto keep ignore_enemies. */
 #define IGNORE_ENEMIES 15
 /* The value slot where move and goto keep leave_adjacent_enemy. */

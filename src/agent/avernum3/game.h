@@ -609,6 +609,9 @@ _Static_assert(sizeof(struct game_item) == 12, "an item is passed as three dword
 #define TALK_NODE_IDENTIFY 16
 /* Pointer to the town strings, 256 bytes each. */
 #define TOWN_STRINGS 0xC5CA88u
+/* The data folder, in the system's code page and ending in a backslash, that the game puts in front of its data files' names. */
+#define DATA_FOLDER 0xC8AEECu
+#define DATA_FOLDER_SIZE 256
 
 /*
  * Targets of look, talk, fire and spells: 50 (x, y) pairs, x = 0xFF for none.

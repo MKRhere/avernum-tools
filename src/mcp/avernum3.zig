@@ -139,7 +139,8 @@ const tools = [_]Tool{
 			"open door; : and = a ledge, whose higher side can't be reached from the lower, while walking off the " ++
 			"higher side asks whether to jump; + where walls meet. A door's entry in features gives the tile it " ++
 			"belongs to and its side.\n" ++
-			"features names the doors, signs, containers, boats, horses, town entrances and scripted events in view.\n" ++
+			"features names the doors, signs, containers, boats, horses, town entrances (with town_name) and scripted " ++
+			"events in view.\n" ++
 			"In a town with beam puzzles, beams has block_steps where the game doesn't let anyone walk into a beam: " ++
 			"there move and push don't step into one (stopped: beam ahead) and goto goes around, though a beam " ++
 			"that a pushed mirror turns onto the party still hurts until it steps out. beams lists the pieces in " ++
@@ -312,10 +313,14 @@ const tools = [_]Tool{
 			"on the ground, or a crate, barrel, web, magic barrier or ╱ mirror (not a ╲ one). Anywhere: a container " ++
 			"(box, desk, dresser, bookshelf, sacks, pots, cart, sarcophagus, body, beehive oven), a sign or obelisk, " ++
 			"an open door or fence gate, or a fence, pile of wood, pillar, altar, potted plant, statue, cauldron, pot " ++
-			"of coals or watchtower. Outdoors: the party's own tile and wandering groups. Nothing else can be looked " ++
-			"at: not open ground, walls, water, tables, beds or other furniture, nor towns and dungeons on the " ++
-			"outdoor map; a tile that is explored but out of sight now isn't offered either. A refused target " ++
-			"returns the targets the game offered. On a target next to a party member, outside combat, Look also " ++
+			"of coals or watchtower. Outdoors: the party's own tile and wandering groups. Nothing else is offered: " ++
+			"not open ground, walls, water, tables, beds or other furniture, nor towns and dungeons on the outdoor " ++
+			"map. For a position the game doesn't offer, look gives the game's own description of the tile instead " ++
+			"(described: true), the same lines Look writes, if the view draws the tile now: what stands and lies " ++
+			"there, such as a party member, blood stains, bones or rubble, and its terrain. Outdoors, a tile of a " ++
+			"town or dungeon entrance also has town_entrance, town_name and town, the town's number, as map's " ++
+			"features give them, since the game's text names only the terrain. For a tile out of view " ++
+			"it is refused, with the targets the game offered. On a target next to a party member, outside combat, Look also " ++
 			"uses it as the game does: it searches a container, crate or barrel, reads a sign, clears a web, and " ++
 			"closes an open door or gate.",
 		.schema = "{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\",\"description\":\"Creature id " ++
