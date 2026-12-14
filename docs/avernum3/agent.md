@@ -290,6 +290,25 @@ A letter key clicks the target's tile through the click handler `0x491680(x, y, 
 A click in these modes only counts inside the tile of an entry (`0x492420`), so open ground and water can't be looked at, and the entries after the 26th can only be clicked.
 In town, a click in a corner of the view scrolls it instead (`0x4973F0`).
 
+`0x482650(kind, range)` builds the list in rings of growing distance (`0x44F550`, rounded) from the centre, the acting member in combat, the party outdoors and otherwise the active member, out to the range: 8 for Look.
+It only takes tiles on the map (`0x44F830`) whose sight value (`0x44FA00`) is above 2.
+The sight value is cached at `0xC46B68` (x × 96 + y); in town `0x44FA70` sets it to 3 when a living party member sees into the tile with light on it (`0x44FCF0` with need_light 1), 2 when one only sees its edge, and 1 otherwise, so an explored tile out of sight now isn't offered.
+For Look (kind 1), a tile is a target when it has:
+
+- in town and combat, a creature (`0x453DE0`) that isn't a party member or of kind 24, items on the ground (bit 0x20 of the tile flags, `0x452E60`), or an object of the layer's bits 0x04 to 0x80 (`0x424330`): magic barriers, webs, crates, barrels and the 0x80 mirrors, but not the 0x02 ones;
+- anywhere, a terrain whose record has byte +61 or +62 set, or special 11, 12 or 17;
+- outdoors, the party's own position or a wandering group's (`OUTDOOR_GROUPS`, `0xC638E4`, active when the first byte is 1, with the position at +0x30).
+
+Among the game's own terrains (0 to 239), byte +61 and special 17 mark the open doors (69 to 72, 85 to 88), and special 17 alone the Fence Gate (132).
+Special 11 marks the containers: Box (133, 134) alone, and with +62 Body, Desk, Dresser, Bookshelf, Beehive Oven, Pile of Sacks, Pots, Cart and Sarcophagus.
+Special 12 marks the Signs (148 to 150) and the Obelisk (151).
+Byte +62 alone marks Fence, Pile of Wood, Pillar, Huge Pillar, Shining Altar, Potted Plant, Statue, Empty Cauldron, Pot of Coals, Watchtower and Cauldron of Goo.
+No other terrain is a Look target, so tables, beds and most furniture are offered only with items on them, and a town or dungeon on the outdoor map isn't offered at all.
+
+Looking at a target (`0x4924B7`) writes its description to the log (`0x4A4DF0`).
+When the target is next to the centre or a living party member stands within one tile of it (`0x45D950`), the game then also uses it (`0x483010`, `0x482C60`), and in combat says "Can't search during combat." instead.
+Using clears a web ("You clear the webs."), searches a crate, barrel or container (`0x444FE0`), reads a sign (`0x41DF00`), and changes a switch's terrain (`0x454970`), which closes an open door or gate.
+
 The message log is a ring of 70 lines of `0x48` bytes at `0xC3EC48`; the game writes the line `[0x4CC638]` next.
 
 The lists scroll with five scrollbar controls, children of the main window: the message log `[0xC5C780]`, the inventory `[0xC5C524]`, the shop `[0xC66E0C]`, and the Character Info screen's list in the middle `[0xC69FC0]` and list at the lower right `[0xC67E84]`.

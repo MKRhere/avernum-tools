@@ -304,8 +304,20 @@ const tools = [_]Tool{
 	.{
 		.name = "look",
 		.kind = .{ .agent = "look" },
-		.description = "Looks at a creature or a tile, as the game's Look command. Next to a container this searches it; " ++
-			"next to a sign it reads it; next to an open door it closes it. The description goes to the log.",
+		.description = "Looks at a creature or a tile with the game's Look command; the description goes to the log. It " ++
+			"doesn't search for anything: to find a place or an object, such as a tower to the north or something " ++
+			"missed in a corner, read map and automap. The " ++
+			"game only takes the targets it offers: tiles within 8 that a party member can see into right now, with " ++
+			"light on them, which hold one of these. In town and combat: a creature that isn't a party member, items " ++
+			"on the ground, or a crate, barrel, web, magic barrier or ╱ mirror (not a ╲ one). Anywhere: a container " ++
+			"(box, desk, dresser, bookshelf, sacks, pots, cart, sarcophagus, body, beehive oven), a sign or obelisk, " ++
+			"an open door or fence gate, or a fence, pile of wood, pillar, altar, potted plant, statue, cauldron, pot " ++
+			"of coals or watchtower. Outdoors: the party's own tile and wandering groups. Nothing else can be looked " ++
+			"at: not open ground, walls, water, tables, beds or other furniture, nor towns and dungeons on the " ++
+			"outdoor map; a tile that is explored but out of sight now isn't offered either. A refused target " ++
+			"returns the targets the game offered. On a target next to a party member, outside combat, Look also " ++
+			"uses it as the game does: it searches a container, crate or barrel, reads a sign, clears a web, and " ++
+			"closes an open door or gate.",
 		.schema = "{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\",\"description\":\"Creature id " ++
 			"from the state.\"},\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},\"minItems\":2," ++
 			"\"maxItems\":2}}}",
