@@ -304,10 +304,12 @@ Special 11 marks the containers: Box (133, 134) alone, and with +62 Body, Desk, 
 Special 12 marks the Signs (148 to 150) and the Obelisk (151).
 Byte +62 alone marks Fence, Pile of Wood, Pillar, Huge Pillar, Shining Altar, Potted Plant, Statue, Empty Cauldron, Pot of Coals, Watchtower and Cauldron of Goo.
 No other terrain is a Look target, so tables, beds and most furniture are offered only with items on them, and a town or dungeon on the outdoor map isn't offered at all.
+Outdoors the terrain flags count as in town, so a sign by a road is offered; next to the Portal Fortress the game offered the party's tile, a sign and a wandering group, and none of the fortress's entrance tiles.
+Kind 1 runs only the branch from `0x482932` to `0x482A2E` (the jump table at `0x4C7710`); there is no check for boats or horses.
 
 Looking at a target (`0x4924B7`) writes its description to the log (`0x4A4DF0`).
 `0x4A4DF0(location)` describes any location: "You look at this space and see:", then the party or a group, creatures, items ("Many items" past a few), webs, crates, barrels, barriers, blood stains, slime, bones and rubble, and the terrain.
-For a position that the game doesn't offer, `look` leaves Look mode and calls it itself when the view draws the tile (within its reach, sight value above 1).
+For a position or creature that the game doesn't offer, `look` leaves Look mode and calls it itself when the view draws the tile (within its reach, sight value above 1).
 Its text names only the terrain, so outdoors `look` adds the town whose entrance rectangle takes in the tile, as `map` draws `T`, with its name.
 
 The game keeps a town's strings, string 0 its name, only while the party is in it, so `towns.c` reads other towns' names from the data files where the loader `0x425F80` finds them.

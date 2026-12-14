@@ -305,24 +305,20 @@ const tools = [_]Tool{
 	.{
 		.name = "look",
 		.kind = .{ .agent = "look" },
-		.description = "Looks at a creature or a tile with the game's Look command; the description goes to the log. It " ++
-			"doesn't search for anything: to find a place or an object, such as a tower to the north or something " ++
-			"missed in a corner, read map and automap. The " ++
-			"game only takes the targets it offers: tiles within 8 that a party member can see into right now, with " ++
-			"light on them, which hold one of these. In town and combat: a creature that isn't a party member, items " ++
-			"on the ground, or a crate, barrel, web, magic barrier or ╱ mirror (not a ╲ one). Anywhere: a container " ++
-			"(box, desk, dresser, bookshelf, sacks, pots, cart, sarcophagus, body, beehive oven), a sign or obelisk, " ++
-			"an open door or fence gate, or a fence, pile of wood, pillar, altar, potted plant, statue, cauldron, pot " ++
-			"of coals or watchtower. Outdoors: the party's own tile and wandering groups. Nothing else is offered: " ++
-			"not open ground, walls, water, tables, beds or other furniture, nor towns and dungeons on the outdoor " ++
-			"map. For a position the game doesn't offer, look gives the game's own description of the tile instead " ++
-			"(described: true), the same lines Look writes, if the view draws the tile now: what stands and lies " ++
-			"there, such as a party member, blood stains, bones or rubble, and its terrain. Outdoors, a tile of a " ++
-			"town or dungeon entrance also has town_entrance, town_name and town, the town's number, as map's " ++
-			"features give them, since the game's text names only the terrain. For a tile out of view " ++
-			"it is refused, with the targets the game offered. On a target next to a party member, outside combat, Look also " ++
-			"uses it as the game does: it searches a container, crate or barrel, reads a sign, clears a web, and " ++
-			"closes an open door or gate.",
+		.description = "Writes to the log what is on a tile: \"You look at this space and see:\", then any creatures, " ++
+			"party members, items, crates, webs, blood stains, bones or rubble, and the terrain. Takes a creature id " ++
+			"from the state or a position, on a tile the view draws now. Outdoors, a tile of a town or dungeon " ++
+			"entrance also returns town_entrance, town_name and town (the town's number). It doesn't search: to find " ++
+			"a place or an object, read map and automap.\n" ++
+			"Tiles that the game's Look command accepts go through that command; for other tiles the result has " ++
+			"described: true. Look accepts tiles within 8 that a party member can see into, with light on them, " ++
+			"holding a sign or obelisk, a container (box, desk, dresser, bookshelf, sacks, pots, cart, sarcophagus, " ++
+			"body, beehive oven), an open door or fence gate, or a fence, pile of wood, pillar, altar, potted plant, " ++
+			"statue, cauldron, pot of coals or watchtower; in town and combat also a creature that isn't a party " ++
+			"member, items on the ground, or a crate, barrel, web, magic barrier or ╱ mirror (not ╲); outdoors also " ++
+			"the party's own tile or a wandering group. On such a tile next to a party member, outside combat, Look " ++
+			"also searches a container, crate or barrel, reads a sign, clears a web, or closes an open door or gate. " ++
+			"A sign further away isn't read.",
 		.schema = "{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\",\"description\":\"Creature id " ++
 			"from the state.\"},\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},\"minItems\":2," ++
 			"\"maxItems\":2}}}",

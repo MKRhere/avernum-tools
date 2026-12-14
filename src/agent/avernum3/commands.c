@@ -47,9 +47,8 @@ static int click_target(int x, int y)
 }
 
 static struct {
-	/* Target position for look, talk and fire, and whether the request gave it as a position rather than a creature. */
+	/* Target position for look, talk and fire. */
 	int x, y;
-	int position_given;
 	/* cast */
 	int priest;
 	int spell;
@@ -83,13 +82,11 @@ static int read_target(struct action *action)
 	int position = json_get(action->request, 0, "position");
 	int index = request_int(action, "creature", -1);
 
-	request.position_given = 0;
 	if (index >= FIRST_TOWN_CREATURE && index < CREATURE_COUNT && GAME_I16((uintptr_t)creature(index) + CREATURE_STATUS) == 1) {
 		request.x = creature(index)[CREATURE_POSITION];
 		request.y = creature(index)[CREATURE_POSITION + 1];
 		return 1;
 	}
-	request.position_given = 1;
 	if (json_type_of(action->request, position) == JSON_ARRAY && action->request->tokens[position].size == 2) {
 		int offset_x, offset_y;
 
@@ -155,7 +152,7 @@ static enum step_result target_step(struct action *action)
 		if (!letter && target_index(request.x, request.y) >= 0 && click_target(request.x, request.y))
 			return STEP_WAIT;
 		/* A tile that Look doesn't offer but the view draws gets the game's description of it all the same. */
-		if (!letter && expected == SCREEN_LOOK && request.position_given && tile_in_view(request.x, request.y)) {
+		if (!letter && expected == SCREEN_LOOK && tile_in_view(request.x, request.y)) {
 			action->values[2] = DESCRIBE;
 			queue_key_name("escape");
 			return STEP_WAIT;
