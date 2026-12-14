@@ -81,7 +81,7 @@ static enum step_result skills_step(struct action *action)
 
 static enum step_result map_step(struct action *action)
 {
-	write_map(action->out, action->values[0]);
+	write_map(action->out, action->values[0], action->values[1]);
 	return STEP_DONE;
 }
 
@@ -1179,6 +1179,7 @@ int action_begin(struct action *action)
 			fail(action, "radius must be between 1 and 20");
 			return 0;
 		}
+		action->values[1] = json_bool(action->request, request_member(action, "include_far_sight"), 0);
 		action->step = map_step;
 		return 1;
 	}

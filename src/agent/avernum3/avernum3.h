@@ -230,8 +230,8 @@ int creature_visible(int index);
 /* Whether the party has explored a tile of the town or combat map. */
 int town_seen(int x, int y);
 const char *attitude_name(int index);
-/* The map tool's result: the party's position, the map's rows and the features in view. */
-void write_map(struct json_writer *out, int radius);
+/* The map tool's result: the party's position, the map's rows and the features in view; with far_sight, the ground only Far Sight revealed too. */
+void write_map(struct json_writer *out, int radius, int far_sight);
 /* In town mode, the explored member: the town's walkable tiles and how many the party has seen. */
 void write_exploration(struct json_writer *out);
 void write_outdoor_groups(struct json_writer *out);

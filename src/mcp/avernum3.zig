@@ -124,12 +124,15 @@ const tools = [_]Tool{
 			\\Each tile is one character, and the character between two tiles says what separates them.
 			\\The map stops at the edges of the town or of the loaded outdoor area, and creatures show only while the party can see them.
 			\\
-			\\Tiles: 0 to 3 party members; @ the party outdoors; E hostile creature; A allied creature; N other creature; G wandering group; T town or dungeon entrance; b boat and h horses (walk onto them to use them); ! switch or lever; C container (look at it to search); S sign (look at it to read); ^ slope or stairs; v trapdoor (walking onto it opens it); X edge of the town or dungeon (walking onto it leaves); ? scripted event, which may already have happened; B magic barrier; w web; c crate and o barrel (both pushable); ╱ and ╲ mirrors, which turn a beam as their slant does on this map; P beam projector; Q energy source; R energy receiver; I, _ and % a beam running north-south, east-west or both, which hurts whoever stands in it each turn; f spell field; x damaging ground; * items on the ground; ~ water; # impassable (wall, rock, boulder, darkness or pit); r road; . open ground; , unexplored.
+			\\Tiles: 0 to 3 party members; @ the party outdoors; E hostile creature; A allied creature; N other creature; G wandering group; T town or dungeon entrance; b boat and h horses (walk onto them to use them); ! switch or lever; C container (look at it to search); S sign (look at it to read); ^ slope or stairs; v trapdoor (walking onto it opens it); X edge of the town or dungeon (walking onto it leaves); ? scripted event, which may already have happened; B magic barrier; w web; c crate and o barrel (both pushable); ╱ and ╲ mirrors, which turn a beam as their slant does on this map; P beam projector; Q energy source; R energy receiver; I, _ and % a beam running north-south, east-west or both, which hurts whoever stands in it each turn; f spell field; x damaging ground; * items on the ground; ~ water; # impassable (wall, rock, boulder, darkness or pit); r road; . open ground; , unexplored; ; open ground that only Far Sight revealed, which the map draws with include_far_sight.
 			\\
 			\\Between tiles: | and - a wall or fence; D closed door (walk through it to open it); L locked door; d open door; : and = a ledge, whose higher side can't be reached from the lower, while walking off the higher side asks whether to jump; + where walls meet.
 			\\A door's entry in features gives the tile it belongs to and its side.
 			\\
 			\\features names the doors, signs, containers, boats, horses, town entrances (with town_name) and scripted events in view.
+			\\
+			\\In a town, the map draws only what the party has seen; with include_far_sight it also draws the ground that only Far Sight revealed, with its walls and terrain, its open ground as ;, and its features marked far_sight, though no items or spell fields there, since the party hasn't seen them.
+			\\goto and frontiers count that ground as explored either way.
 			\\
 			\\In a town with beam puzzles, beams has block_steps where the game doesn't let anyone walk into a beam: there move and push don't step into one (stopped: beam ahead) and goto goes around, though a beam that a pushed mirror turns onto the party still hurts until it steps out.
 			\\beams lists the pieces in view, each with its position and name: a projector's facing, and powered when an energy source stands on one of its four sides; a mirror's slant and pushable.
@@ -145,7 +148,9 @@ const tools = [_]Tool{
 		, .{ .frontiers_meaning = frontiers_meaning }),
 		.schema = "{\"type\":\"object\",\"properties\":{\"radius\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":20," ++
 			"\"description\":\"How many tiles around the party. Default: as far as the game's view reaches, 8, or 9 in " ++
-			"town and 10 outdoors with the larger view.\"}}}",
+			"town and 10 outdoors with the larger view.\"}," ++
+			"\"include_far_sight\":{\"type\":\"boolean\",\"description\":\"In a town, also draw the ground that only " ++
+			"Far Sight revealed. Default false.\"}}}",
 	},
 	.{
 		.name = "quests",

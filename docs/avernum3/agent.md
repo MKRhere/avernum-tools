@@ -160,6 +160,8 @@ A step onto another party member's tile switches the two ("You switch places."),
 A wall stands on a tile's edge, so the party sees a wall tile from the wall's side as seen but not seen fully, although the tile is ground to walk on from its other sides.
 Routes and frontiers walk only on tiles seen fully (`route_seen`): taking seen as explored let frontiers walk out past the Tower of Magi's gate along the outer wall's tiles, whose outer side nobody had seen, and list the unexplored ground beyond them all round the tower.
 The map, the explored count and everything else still take seen tiles as explored.
+The Far Sight spell (`0x412F80` outdoors, `0x413082` in town) marks the tiles around its target seen fully and never seen (`0x413142`), so a tile with 0x80 and not 0x40 is ground that only Far Sight revealed.
+Routes and frontiers count it as explored; `map` draws it only with `include_far_sight`, with its open ground as `;` and without the items or spell fields on it.
 
 Every ordinary step that the move code makes gives free attacks (`0x47F970`), in town mode and in combat, to party members and creatures alike, and to each party member who follows the leader.
 Before the mover leaves its tile, each creature that meets all of these attacks it with the melee attack routine `0x40A770(attacker, target)`:

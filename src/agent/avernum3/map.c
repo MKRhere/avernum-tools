@@ -22,6 +22,8 @@
 #define LINE_SIZE (8 + 4 * MAX_TILES + 2)
 /* Not a blank, which reads the same as the spacing between tiles and as nothing being there. */
 #define UNEXPLORED ','
+/* Open ground that Far Sight revealed and the party hasn't seen, with include_far_sight. */
+#define FAR_SIGHT_GROUND ';'
 
 /* Directions as the game numbers them: 0 north, 2 west, 4 south, 6 east. */
 enum {
@@ -323,6 +325,26 @@ static int town_seen_fully(int x, int y)
 	return town_inside(x, y) && (GAME_BYTE(TOWN_FLAGS + town_index(x, y)) & TOWN_FLAG_SEEN_FULLY);
 }
 
+/* Whether only Far Sight revealed a town tile: the spell marks tiles seen fully and never seen (0x413142), as sight doesn't. */
+static int far_sight_only(int x, int y)
+{
+	int flags;
+
+	if (!town_inside(x, y) || GAME_I16(MODE) == MODE_OUTDOORS || (GAME_I16(MODE) == MODE_COMBAT && !GAME_I16(COMBAT_IN_TOWN)))
+		return 0;
+	flags = GAME_BYTE(TOWN_FLAGS + town_index(x, y));
+	return (flags & TOWN_FLAG_SEEN_FULLY) && !(flags & TOWN_FLAG_SEEN);
+}
+
+/* Set while write_map draws the ground that only Far Sight revealed (include_far_sight). */
+static int draw_far_sight;
+
+/* Whether the map draws a town tile: one the party has seen, and with include_far_sight one Far Sight revealed. */
+static int town_drawn(int x, int y)
+{
+	return town_seen(x, y) || (draw_far_sight && far_sight_only(x, y));
+}
+
 static int town_impassable(int x, int y)
 {
 	int mask = GAME_BYTE(TOWN_MOVEMENT + town_index(x, y));
@@ -336,8 +358,8 @@ static int town_wall(int x, int y, int side)
 	int nx = x + (side == SIDE_EAST) - (side == SIDE_WEST);
 	int ny = y + (side == SIDE_SOUTH) - (side == SIDE_NORTH);
 
-	int here = town_seen(x, y) && !town_impassable(x, y);
-	int there = town_seen(nx, ny) && !town_impassable(nx, ny);
+	int here = town_drawn(x, y) && !town_impassable(x, y);
+	int there = town_drawn(nx, ny) && !town_impassable(nx, ny);
 
 	/* A wall on the side of an explored tile shows even when the tile beyond it is unexplored. */
 	return (here && (GAME_BYTE(TOWN_MOVEMENT + town_index(x, y)) & 1 << side)) ||
@@ -353,7 +375,7 @@ static int town_wall_in_view(int x, int y)
 		return 0;
 	for (dx = -1; dx <= 1; dx++)
 		for (dy = -1; dy <= 1; dy++)
-			if ((dx || dy) && town_seen(x + dx, y + dy) && !town_impassable(x + dx, y + dy))
+			if ((dx || dy) && town_drawn(x + dx, y + dy) && !town_impassable(x + dx, y + dy))
 				return 1;
 	return 0;
 }
@@ -428,7 +450,7 @@ static char town_tile(int x, int y)
 	int objects, fields;
 	char symbol;
 
-	if (!town_seen(x, y))
+	if (!town_drawn(x, y))
 		return town_wall_in_view(x, y) ? '#' : UNEXPLORED;
 	for (i = 0; i < PARTY_SIZE; i++) {
 		const uint8_t *record = creature(i);
@@ -468,13 +490,14 @@ static char town_tile(int x, int y)
 		return 'o';
 	if (beam_symbol(x, y))
 		return beam_symbol(x, y);
-	if (fields & 0xF6)
+	/* Spell fields and items come and go, and the party has never seen what lies on ground Far Sight revealed. */
+	if ((fields & 0xF6) && town_seen(x, y))
 		return 'f';
 	if (symbol)
 		return symbol;
 	if (town_exit(x, y) && !town_impassable(x, y))
 		return 'X';
-	if (GAME_BYTE(TOWN_FLAGS + index) & TOWN_FLAG_ITEMS)
+	if ((GAME_BYTE(TOWN_FLAGS + index) & TOWN_FLAG_ITEMS) && town_seen(x, y))
 		return '*';
 	if (town_impassable(x, y)) {
 		int special = read16(terrain, TERRAIN_SPECIAL);
@@ -486,6 +509,8 @@ static char town_tile(int x, int y)
 	}
 	if (town_trigger(x, y))
 		return '?';
+	if (far_sight_only(x, y))
+		return FAR_SIGHT_GROUND;
 	return road(terrain) ? 'r' : '.';
 }
 
@@ -631,7 +656,7 @@ static enum edge edge(const struct view *view, int x, int y, int side)
 		ny -= view->offset_y;
 		if (!outdoor_seen(x, y) || !outdoor_seen(nx, ny) || outdoor_impassable(x, y) || outdoor_impassable(nx, ny))
 			return EDGE_NONE;
-	} else if (!town_seen(x, y) || !town_seen(nx, ny) || town_impassable(x, y) || town_impassable(nx, ny)) {
+	} else if (!town_drawn(x, y) || !town_drawn(nx, ny) || town_impassable(x, y) || town_impassable(nx, ny)) {
 		return EDGE_NONE;
 	}
 	from = (uint32_t)x | (uint32_t)y << 8;
@@ -647,7 +672,7 @@ static const uint8_t *seen_terrain(const struct view *view, int x, int y)
 		y -= view->offset_y;
 		return outdoor_seen(x, y) ? outdoor_terrain(x, y) : NULL;
 	}
-	return town_seen(x, y) ? terrain_record(GAME_BYTE(TOWN_TERRAIN + town_index(x, y))) : NULL;
+	return town_drawn(x, y) ? terrain_record(GAME_BYTE(TOWN_TERRAIN + town_index(x, y))) : NULL;
 }
 
 /* What the map draws between a tile and its neighbour on one side: a door in a wall, a wall, a ledge or nothing. */
@@ -741,6 +766,10 @@ static void write_feature_start(struct json_writer *out, int x, int y, char symb
 	json_array_end(out);
 	json_key(out, "symbol");
 	json_write_string_n(out, &symbol, 1);
+	if (far_sight_only(x, y)) {
+		json_key(out, "far_sight");
+		json_write_bool(out, 1);
+	}
 }
 
 /* Notable tiles in view, with the names the game gives their terrain. */
@@ -756,7 +785,7 @@ static void write_features(struct json_writer *out, const struct view *view)
 			int id, town = -1;
 			char symbol, name[GAME_TEXT_SIZE(TYPE_NAME_SIZE)];
 
-			if (view->outdoors ? !outdoor_seen(wx, wy) : !town_seen(x, y))
+			if (view->outdoors ? !outdoor_seen(wx, wy) : !town_drawn(x, y))
 				continue;
 			symbol = vehicle_symbol(wx, wy);
 			if (symbol) {
@@ -820,13 +849,14 @@ static void write_features(struct json_writer *out, const struct view *view)
 	json_array_end(out);
 }
 
-void write_map(struct json_writer *out, int radius)
+void write_map(struct json_writer *out, int radius, int far_sight)
 {
 	struct view view;
 	int x, y, size, right, bottom;
 
 	if (radius > MAX_RADIUS)
 		radius = MAX_RADIUS;
+	draw_far_sight = far_sight;
 	party_position(&x, &y);
 	view.outdoors = GAME_I16(MODE) == MODE_OUTDOORS;
 	view.offset_x = view.outdoors ? (int8_t)GAME_BYTE(OUTDOOR_CORNER) * 48 : 0;
@@ -851,6 +881,7 @@ void write_map(struct json_writer *out, int radius)
 	json_array_end(out);
 	json_key(out, "features");
 	write_features(out, &view);
+	draw_far_sight = 0;
 	if (!view.outdoors)
 		write_beams(out, view.left, view.top, right, bottom);
 	write_exploration(out);
