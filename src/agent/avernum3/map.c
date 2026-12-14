@@ -116,6 +116,11 @@ static int trapdoor(int id)
 
 static int inside_rect(int x, int y, const uint8_t *rect);
 
+/* A rectangle of tiles, inclusive. */
+struct rect {
+	int top, left, bottom, right;
+};
+
 /*
  * Whether walking onto a town tile leaves the town, as the click handler
  * decides after a step (0x4921EC): the tile is out of town but not on the
@@ -132,14 +137,14 @@ static int town_exit(int x, int y)
 	return x <= left || x >= right || y <= top || y >= bottom;
 }
 
-/* Whether walking onto a town tile starts a scripted event: the tile is in a small special-node rectangle in use. */
-static int town_trigger(int x, int y)
+/* The small special-node rectangle in use that holds a town tile, or -1; area gets the rectangle. Walking onto the tile starts a scripted event. */
+static int town_trigger_record(int x, int y, struct rect *area)
 {
 	int i;
 
 	/* An outdoor combat arena has no special nodes of its own. */
 	if (GAME_I16(MODE) == MODE_OUTDOORS || (GAME_I16(MODE) == MODE_COMBAT && !GAME_I16(COMBAT_IN_TOWN)))
-		return 0;
+		return -1;
 	for (i = 0; i < TOWN_SPECIAL_COUNT; i++) {
 		const uint8_t *rect = (const uint8_t *)(uintptr_t)(TOWN_SPECIAL_RECTS + (uint32_t)i * 8);
 		int top = read16(rect, 0), left = read16(rect, 2), bottom = read16(rect, 4), right = read16(rect, 6);
@@ -147,10 +152,22 @@ static int town_trigger(int x, int y)
 		if (GAME_BYTE(TOWN_SPECIAL_NODES + i) >= TOWN_SPECIAL_UNUSED || right < left || bottom < top ||
 			(right - left + 1) * (bottom - top + 1) > SMALL_TRIGGER_TILES)
 			continue;
-		if (inside_rect(x, y, rect))
-			return 1;
+		if (inside_rect(x, y, rect)) {
+			if (area) {
+				area->top = top;
+				area->left = left;
+				area->bottom = bottom;
+				area->right = right;
+			}
+			return i;
+		}
 	}
-	return 0;
+	return -1;
+}
+
+static int town_trigger(int x, int y)
+{
+	return town_trigger_record(x, y, NULL) >= 0;
 }
 
 /* What to add to the game's own coordinates to get the ones the state reports: the window's corner outdoors, 0 elsewhere. */
@@ -553,21 +570,46 @@ static int outdoor_wall(int x, int y, int side)
 	return outdoor_terrain(x, y)[TERRAIN_BLOCKS + side / 2] || outdoor_terrain(nx, ny)[TERRAIN_BLOCKS + (side + 4) % 8 / 2];
 }
 
-/* The town whose entrance rectangle holds a window position, or -1. The game enters it when a move ends there. */
-static int town_entrance_at(int x, int y)
+/* Town entrance records in each of the window's four sections. */
+#define SECTION_ENTRANCES 8
+
+static const uint8_t *window_section(int slot)
+{
+	return (const uint8_t *)(uintptr_t)(SECTIONS + (uint32_t)slot * SECTION_SIZE);
+}
+
+/* The window's town entrance record whose rectangle holds a window position, or -1; area gets the rectangle in window coordinates. */
+static int entrance_record(int x, int y, struct rect *area)
 {
 	int slot = (x / 48) * 2 + y / 48, i;
-	const uint8_t *section = (const uint8_t *)(uintptr_t)(SECTIONS + (uint32_t)slot * SECTION_SIZE);
+	const uint8_t *section = window_section(slot);
 	int local_x = x % 48, local_y = y % 48;
 
-	for (i = 0; i < 8; i++) {
+	for (i = 0; i < SECTION_ENTRANCES; i++) {
 		const uint8_t *rect = section + SECTION_TOWN_RECTS + i * 8;
 		int top = read16(rect, 0), left = read16(rect, 2), bottom = read16(rect, 4), right = read16(rect, 6);
 
-		if (right > 0 && local_x >= left && local_x <= right && local_y >= top && local_y <= bottom)
-			return read16(section, SECTION_TOWN_NUMBERS + i * 2);
+		if (right > 0 && local_x >= left && local_x <= right && local_y >= top && local_y <= bottom) {
+			if (area) {
+				area->top = slot % 2 * 48 + top;
+				area->left = slot / 2 * 48 + left;
+				area->bottom = slot % 2 * 48 + bottom;
+				area->right = slot / 2 * 48 + right;
+			}
+			return slot * SECTION_ENTRANCES + i;
+		}
 	}
 	return -1;
+}
+
+/* The town whose entrance rectangle holds a window position, or -1. The game enters it when a move ends there. */
+static int town_entrance_at(int x, int y)
+{
+	int record = entrance_record(x, y, NULL);
+
+	if (record < 0)
+		return -1;
+	return read16(window_section(record / SECTION_ENTRANCES), SECTION_TOWN_NUMBERS + record % SECTION_ENTRANCES * 2);
 }
 
 int town_entrance(int x, int y)
@@ -756,25 +798,57 @@ static void write_rows(struct json_writer *out, const struct view *view)
 	}
 }
 
-static void write_feature_start(struct json_writer *out, int x, int y, char symbol)
+static void write_position(struct json_writer *out, int x, int y)
 {
-	json_object_begin(out);
-	json_key(out, "position");
 	json_array_begin(out);
 	json_write_int(out, x);
 	json_write_int(out, y);
 	json_array_end(out);
+}
+
+static void write_feature_start(struct json_writer *out, int x, int y, char symbol, int far_sight)
+{
+	json_object_begin(out);
+	json_key(out, "position");
+	write_position(out, x, y);
 	json_key(out, "symbol");
 	json_write_string_n(out, &symbol, 1);
-	if (far_sight_only(x, y)) {
+	if (far_sight) {
 		json_key(out, "far_sight");
 		json_write_bool(out, 1);
 	}
 }
 
+/* A rectangle of tiles that works as one, such as a town entrance, is listed once, at its centre, with its corners when it covers more than one tile. */
+static void write_area_feature_start(struct json_writer *out, struct rect area, char symbol, int far_sight)
+{
+	write_feature_start(out, (area.left + area.right) / 2, (area.top + area.bottom) / 2, symbol, far_sight);
+	if (area.left == area.right && area.top == area.bottom)
+		return;
+	json_key(out, "area");
+	json_array_begin(out);
+	write_position(out, area.left, area.top);
+	write_position(out, area.right, area.bottom);
+	json_array_end(out);
+}
+
+/* Whether the party has seen any tile of a town rectangle, rather than only Far Sight. */
+static int town_rect_seen(struct rect area)
+{
+	int x, y;
+
+	for (y = area.top; y <= area.bottom; y++)
+		for (x = area.left; x <= area.right; x++)
+			if (town_seen(x, y))
+				return 1;
+	return 0;
+}
+
 /* Notable tiles in view, with the names the game gives their terrain. */
 static void write_features(struct json_writer *out, const struct view *view)
 {
+	/* The entrance and event rectangles already listed, by record. */
+	char entrance_listed[4 * SECTION_ENTRANCES] = {0}, event_listed[TOWN_SPECIAL_COUNT] = {0};
 	int row, column;
 
 	json_array_begin(out);
@@ -782,14 +856,15 @@ static void write_features(struct json_writer *out, const struct view *view)
 		for (column = 0; column < view->columns; column++) {
 			int x = view->left + column, y = view->top + row;
 			int wx = x - view->offset_x, wy = y - view->offset_y;
-			int id, town = -1;
+			int id, record;
+			struct rect area;
 			char symbol, name[GAME_TEXT_SIZE(TYPE_NAME_SIZE)];
 
 			if (view->outdoors ? !outdoor_seen(wx, wy) : !town_drawn(x, y))
 				continue;
 			symbol = vehicle_symbol(wx, wy);
 			if (symbol) {
-				write_feature_start(out, x, y, symbol);
+				write_feature_start(out, x, y, symbol, far_sight_only(x, y));
 				json_key(out, "name");
 				json_write_string(out, symbol == 'b' ? "boat" : "horses");
 				if (vehicle_not_yours(symbol, wx, wy)) {
@@ -799,17 +874,43 @@ static void write_features(struct json_writer *out, const struct view *view)
 				json_object_end(out);
 			}
 			if (view->outdoors) {
+				record = entrance_record(wx, wy, &area);
+				if (record >= 0) {
+					int town = town_entrance_at(wx, wy);
+					char town_text[GAME_TEXT_SIZE(64)];
+
+					if (entrance_listed[record])
+						continue;
+					entrance_listed[record] = 1;
+					area.left += view->offset_x;
+					area.right += view->offset_x;
+					area.top += view->offset_y;
+					area.bottom += view->offset_y;
+					write_area_feature_start(out, area, 'T', 0);
+					json_key(out, "name");
+					json_write_string(out, "town entrance");
+					json_key(out, "town");
+					json_write_int(out, town);
+					if (town_name(town, town_text, sizeof(town_text))) {
+						json_key(out, "town_name");
+						json_write_string(out, town_text);
+					}
+					json_object_end(out);
+					continue;
+				}
 				id = GAME_BYTE(OUTDOOR_TERRAIN + wx * OUTDOOR_SIZE + wy);
-				town = town_entrance_at(wx, wy);
-				symbol = town >= 0 ? 'T' :
-					terrain_symbol(terrain_record(id), floor_record(GAME_BYTE(OUTDOOR_FLOOR + wx * OUTDOOR_SIZE + wy)));
+				symbol = terrain_symbol(terrain_record(id), floor_record(GAME_BYTE(OUTDOOR_FLOOR + wx * OUTDOOR_SIZE + wy)));
 			} else {
 				id = GAME_BYTE(TOWN_TERRAIN + town_index(x, y));
 				symbol = terrain_symbol(terrain_record(id), floor_record(GAME_BYTE(TOWN_FLOOR + town_index(x, y))));
 				if (!symbol && trapdoor(id))
 					symbol = 'v';
-				if (!symbol && town_trigger(x, y)) {
-					write_feature_start(out, x, y, '?');
+				record = symbol ? -1 : town_trigger_record(x, y, &area);
+				if (record >= 0) {
+					if (event_listed[record])
+						continue;
+					event_listed[record] = 1;
+					write_area_feature_start(out, area, '?', !town_rect_seen(area));
 					json_key(out, "name");
 					json_write_string(out, "scripted event");
 					json_object_end(out);
@@ -818,7 +919,7 @@ static void write_features(struct json_writer *out, const struct view *view)
 			}
 			if (!symbol || symbol == '^' || symbol == 'x')
 				continue;
-			write_feature_start(out, x, y, symbol);
+			write_feature_start(out, x, y, symbol, far_sight_only(x, y));
 			if (door_side(terrain_record(id)) >= 0) {
 				static const char *const sides[] = {"north", "west", "south", "east"};
 
@@ -826,21 +927,8 @@ static void write_features(struct json_writer *out, const struct view *view)
 				json_write_string(out, sides[door_side(terrain_record(id)) / 2]);
 			}
 			terrain_name(id, name, sizeof(name));
-			/* An entrance rectangle can take in tiles around the entrance itself, such as one with a wall on a side. */
-			if (town >= 0) {
-				char town_text[GAME_TEXT_SIZE(64)];
-
-				json_key(out, "name");
-				json_write_string(out, "town entrance");
-				json_key(out, "town");
-				json_write_int(out, town);
-				if (town_name(town, town_text, sizeof(town_text))) {
-					json_key(out, "town_name");
-					json_write_string(out, town_text);
-				}
-			}
 			if (name[0]) {
-				json_key(out, town >= 0 ? "terrain" : "name");
+				json_key(out, "name");
 				json_write_string(out, name);
 			}
 			json_object_end(out);

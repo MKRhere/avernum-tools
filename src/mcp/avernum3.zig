@@ -130,6 +130,8 @@ const tools = [_]Tool{
 			\\A door's entry in features gives the tile it belongs to and its side.
 			\\
 			\\features names the doors, signs, containers, boats, horses, town entrances (with town_name) and scripted events in view.
+			\\A town entrance or scripted event covers a rectangle of tiles, all drawn as T or ?, and stepping onto any of them enters the town or starts the event.
+			\\features lists each rectangle once, at its centre, with area giving its top left and bottom right corners when it covers more than one tile.
 			\\
 			\\In a town, the map draws only what the party has seen; with include_far_sight it also draws the ground that only Far Sight revealed, with its walls and terrain, its open ground as ;, and its features marked far_sight, though no items or spell fields there, since the party hasn't seen them.
 			\\goto and frontiers count that ground as explored either way.
