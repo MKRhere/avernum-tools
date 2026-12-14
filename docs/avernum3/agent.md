@@ -143,7 +143,7 @@ While it tests a table, counter, bed or altar (terrain special 32), it clears th
 | `0xC039E0` | floor |
 | `0xC0B100` | movement mask: bit d set means side d blocks movement (0 north, 2 west, 4 south, 6 east, odd bits the corners); `0xFF` impassable |
 | `0xC57320` | sight mask, laid out like the movement mask |
-| `0xBFBC68` | 0x20 items here, 0x40 seen |
+| `0xBFBC68` | 0x20 items here, 0x40 seen, 0x80 seen fully |
 | `0xC3DC30` | barriers, webs, crates, barrels, mirrors |
 | `0xC430F0` | spell fields |
 | `0xC049E0` | heights |
@@ -156,6 +156,10 @@ The move code (`0x47F440`) asks first, then says "You fall." and deals damage by
 In town mode the party walks in a line: each living party member steps onto the tile of the living member before it.
 A step onto another party member's tile switches the two ("You switch places."), and nobody else moves.
 `0x44F940(x | y << 8)` tells whether the party can see a tile, and `0x44F9A0` whether it can see the creatures on it; "Sight and light" in section 6 describes both.
+`0x453370` marks the tiles within 5 of the view's centre as they come into view: seen (0x40, `0x4240F0(x, y, 0)`) where `0x44F940` holds, a sight value of 2 or more, and seen fully (0x80) where `0x44F9A0` holds, a sight value of 3, so a party member saw into the tile and not only its edge.
+A wall stands on a tile's edge, so the party sees a wall tile from the wall's side as seen but not seen fully, although the tile is ground to walk on from its other sides.
+Routes and frontiers walk only on tiles seen fully (`route_seen`): taking seen as explored let frontiers walk out past the Tower of Magi's gate along the outer wall's tiles, whose outer side nobody had seen, and list the unexplored ground beyond them all round the tower.
+The map, the explored count and everything else still take seen tiles as explored.
 
 Every ordinary step that the move code makes gives free attacks (`0x47F970`), in town mode and in combat, to party members and creatures alike, and to each party member who follows the leader.
 Before the mover leaves its tile, each creature that meets all of these attacks it with the melee attack routine `0x40A770(attacker, target)`:

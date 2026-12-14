@@ -32,6 +32,7 @@ const slot_property = "\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":
 const frontiers_meaning =
 	\\In town and outdoors, frontiers lists up to 20 spots where explored ground meets unexplored ground that a step can reach, nearest first by walking distance over explored ground: in each stretch of such ground, the tile nearest its middle that goto can walk to.
 	\\A stretch the party can't walk to isn't listed.
+	\\In a town, explored ground is ground a party member has seen into: a wall stands on a tile's edge, so the tile behind a wall face the party has only seen from one side is unexplored, though the map draws it.
 	\\A closed door counts as a way through, since goto opens it on the way, so the tile in front of a closed door with unexplored ground behind it can be a frontier; a locked door doesn't count.
 	\\An empty list means no explored ground the party can walk to borders open unexplored ground.
 ;

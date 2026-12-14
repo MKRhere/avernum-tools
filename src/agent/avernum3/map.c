@@ -311,6 +311,18 @@ int town_seen(int x, int y)
 	return town_inside(x, y) && (GAME_BYTE(TOWN_FLAGS + town_index(x, y)) & TOWN_FLAG_SEEN);
 }
 
+/*
+ * Whether a party member has seen into a town tile, not only its edge. Routes
+ * and frontiers walk only on such tiles: a wall is on a tile's edge, so the
+ * tile behind a wall face the party has seen is ground it hasn't.
+ */
+static int town_seen_fully(int x, int y)
+{
+	if (GAME_I16(MODE) == MODE_COMBAT && !GAME_I16(COMBAT_IN_TOWN))
+		return town_inside(x, y);
+	return town_inside(x, y) && (GAME_BYTE(TOWN_FLAGS + town_index(x, y)) & TOWN_FLAG_SEEN_FULLY);
+}
+
 static int town_impassable(int x, int y)
 {
 	int mask = GAME_BYTE(TOWN_MOVEMENT + town_index(x, y));
@@ -854,7 +866,7 @@ int route_size(void)
 
 int route_seen(int x, int y)
 {
-	return GAME_I16(MODE) == MODE_OUTDOORS ? outdoor_seen(x, y) : town_seen(x, y);
+	return GAME_I16(MODE) == MODE_OUTDOORS ? outdoor_seen(x, y) : town_seen_fully(x, y);
 }
 
 int route_walkable(int x, int y)

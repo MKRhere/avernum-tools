@@ -207,10 +207,15 @@
 #define TOWN_SIZE_COUNT 5
 /* Movement mask: bit d set means side d of the tile blocks movement; 0xFF is impassable. */
 #define TOWN_MOVEMENT 0xC0B100u
-/* Bits 0x10 a creature, 0x20 items, 0x40 seen, 0x80 seen fully. */
+/*
+ * Bits 0x10 a creature, 0x20 items, 0x40 seen, 0x80 seen fully. A party member
+ * has seen a tile's edge (sight value 2) or into it (3), with light either way
+ * (0x453370); a wall seen from one side is seen but not seen fully.
+ */
 #define TOWN_FLAGS 0xBFBC68u
 #define TOWN_FLAG_ITEMS 0x20
 #define TOWN_FLAG_SEEN 0x40
+#define TOWN_FLAG_SEEN_FULLY 0x80
 /* Objects: 0x01 monster barrier, 0x02 and 0x80 mirrors, 0x04 and 0x08 magic barriers, 0x10 web, 0x20 crate, 0x40 barrel. */
 #define TOWN_OBJECTS 0xC3DC30u
 /* The pushable mirrors, which turn a beam as / and \ do on a map with north at the top. */

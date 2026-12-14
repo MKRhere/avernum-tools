@@ -526,7 +526,9 @@ int goto_begin(struct action *action)
 		return 0;
 	}
 	if (!route_seen(x - offset_x, y - offset_y)) {
-		fail(action, "the party hasn't explored that position");
+		fail(action, mode == MODE_TOWN && town_seen(x, y) ?
+			"the party has seen only the edge of that position, such as a wall's face, not the ground on it" :
+			"the party hasn't explored that position");
 		return 0;
 	}
 	/* The route keeps off objects, so only the last step could push one. */
