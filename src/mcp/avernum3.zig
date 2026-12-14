@@ -308,8 +308,8 @@ const tools = [_]Tool{
 		.description = "Writes to the log what is on a tile: \"You look at this space and see:\", then any creatures, " ++
 			"party members, items, crates, webs, blood stains, bones or rubble, and the terrain. Takes a creature id " ++
 			"from the state or a position, on a tile the view draws now. Outdoors, a tile of a town or dungeon " ++
-			"entrance also returns town_entrance, town_name and town (the town's number). It doesn't search: to find " ++
-			"a place or an object, read map and automap.\n" ++
+			"entrance also returns town_entrance, town_name and town (the town's number). It only reports the tile " ++
+			"it is given: to find where a place or an object is, read map and automap.\n" ++
 			"Tiles that the game's Look command accepts go through that command; for other tiles the result has " ++
 			"described: true. Look accepts tiles within 8 that a party member can see into, with light on them, " ++
 			"holding a sign or obelisk, a container (box, desk, dresser, bookshelf, sacks, pots, cart, sarcophagus, " ++
