@@ -311,6 +311,17 @@ enum terrain_special {
 #define TOWN_SPECIAL_COUNT 60
 #define TOWN_SPECIAL_UNUSED 250
 
+/*
+ * One-time flags of special nodes, 30 bytes for each town and for each
+ * outdoor section, counted as town 200 + section. The node runners
+ * (0x47EC60 in town, 0x46DC00 and 0x4729D0 outdoors) do nothing for a node
+ * below 10 whose flag is set; in town node 0 has no flag.
+ */
+#define NODE_DONE 0xC5CA9Eu
+#define NODE_DONE_SIZE 30
+#define NODE_DONE_FLAGS 10
+#define NODE_DONE_SECTIONS 200
+
 /* The "Road" terrains in the terrain table; 218 to 221, "Hill with Road", are slopes. */
 #define FIRST_ROAD 13
 #define LAST_ROAD 23
@@ -344,6 +355,8 @@ enum terrain_special {
 #define OUTDOOR_POSITION 0xC60564u
 #define OUTDOOR_SECTION_POSITION 0xC60566u
 #define OUTDOOR_SIZE 96
+/* Sections are numbered y * 9 + x across the world (0x483301). */
+#define OUTDOOR_SECTIONS_WIDE 9
 #define OUTDOOR_TERRAIN 0xC070D0u
 #define OUTDOOR_FLOOR 0xC40988u
 #define OUTDOOR_EXPLORED 0xC19B70u

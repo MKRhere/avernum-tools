@@ -235,6 +235,7 @@ Walls bordering explored ground show even when what lies beyond them is unexplor
 Roads show as `r`, and water shows as `~` only where nothing solid stands in it.
 In towns, a trapdoor shows as `v`; in towns and outdoors, `?` marks a tile where walking in starts a scripted event; both are listed in `features`.
 A town entrance or scripted event covers a rectangle of tiles, all marked on the map, and `features` lists each rectangle once, at its centre, with `area` giving its corners when it covers more than one tile.
+The map leaves out an event that the game has marked done, which it doesn't run again, and `goto` no longer keeps off it.
 `X` marks the edge of a town or dungeon, where a step leaves it; `goto` keeps off it unless it is the target.
 The `map` tool's description is the legend of all the characters, so a map result doesn't repeat it; `features` names the doors, signs, containers, boats and horses in view.
 The state says `in_boat` or `on_horseback` while the party is using one.

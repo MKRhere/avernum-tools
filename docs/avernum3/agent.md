@@ -252,7 +252,11 @@ The party enters the town when a move ends inside a rectangle (`0x492270`), so e
 Each section also has 30 special-node rectangles at +0x1B00 (top, left, bottom, right as i16, used when right is above 0) and their node numbers as i16 at +0x1BF0.
 A move from outside one of the party's section's rectangles into it runs its node (`0x47F440`).
 The Look action on a tile next to the party (`0x482C60`) also runs the node of each of the first 20 rectangles of the party's section that holds the tile; the agent's `look` describes such a tile instead when the game's Look command doesn't offer it.
-The agent marks the rectangles of up to 4 tiles as scripted events, as in towns; it doesn't know which ones have already happened.
+The agent marks the rectangles of up to 4 tiles as scripted events, as in towns.
+
+Special nodes below 10 have one-time flags, 30 bytes for each town at `0xC5CA9E + town × 30`, and for each outdoor section as town 200 + section, where sections are numbered y × 9 + x across the world.
+The node runners do nothing for a node whose flag is set: `0x47EC60` in town for nodes 1 to 9, with the current town from `0xC64A78`, and `0x46DC00` (sections below 45) and `0x4729D0` outdoors for nodes 0 to 9.
+The map, `features` and routes leave out an event whose node has its flag set.
 Only the current town's name is in memory.
 Wandering groups are 30 records of `0x34` bytes at `0xC638E4`.
 

@@ -119,6 +119,12 @@ static int small_trigger(int top, int left, int bottom, int right)
 	return right >= left && bottom >= top && (right - left + 1) * (bottom - top + 1) <= SMALL_TRIGGER_TILES;
 }
 
+/* Whether the one-time flag of a node below NODE_DONE_FLAGS is set, after which the game doesn't run the node again. */
+static int node_done(int place, int node)
+{
+	return node >= 0 && node < NODE_DONE_FLAGS && GAME_BYTE(NODE_DONE + (uint32_t)(place * NODE_DONE_SIZE + node)) != 0;
+}
+
 static int inside_rect(int x, int y, const uint8_t *rect);
 
 /* A rectangle of tiles, inclusive. */
@@ -153,8 +159,10 @@ static int town_trigger_record(int x, int y, struct rect *area)
 	for (i = 0; i < TOWN_SPECIAL_COUNT; i++) {
 		const uint8_t *rect = (const uint8_t *)(uintptr_t)(TOWN_SPECIAL_RECTS + (uint32_t)i * 8);
 		int top = read16(rect, 0), left = read16(rect, 2), bottom = read16(rect, 4), right = read16(rect, 6);
+		int node = GAME_BYTE(TOWN_SPECIAL_NODES + i);
 
-		if (GAME_BYTE(TOWN_SPECIAL_NODES + i) >= TOWN_SPECIAL_UNUSED || !small_trigger(top, left, bottom, right))
+		if (node >= TOWN_SPECIAL_UNUSED || !small_trigger(top, left, bottom, right) ||
+			(node > 0 && node_done(GAME_I16(TOWN_NUMBER), node)))
 			continue;
 		if (inside_rect(x, y, rect)) {
 			if (area) {
@@ -633,12 +641,15 @@ static int outdoor_trigger_record(int x, int y, struct rect *area)
 	int slot = (x / 48) * 2 + y / 48, i;
 	const uint8_t *section = window_section(slot);
 	int local_x = x % 48, local_y = y % 48;
+	int number = ((int8_t)GAME_BYTE(OUTDOOR_CORNER + 1) + slot % 2) * OUTDOOR_SECTIONS_WIDE +
+		(int8_t)GAME_BYTE(OUTDOOR_CORNER) + slot / 2;
 
 	for (i = 0; i < SECTION_SPECIAL_COUNT; i++) {
 		const uint8_t *rect = section + SECTION_SPECIAL_RECTS + i * 8;
 		int top = read16(rect, 0), left = read16(rect, 2), bottom = read16(rect, 4), right = read16(rect, 6);
 
-		if (right <= 0 || !small_trigger(top, left, bottom, right))
+		if (right <= 0 || !small_trigger(top, left, bottom, right) ||
+			node_done(NODE_DONE_SECTIONS + number, read16(section, SECTION_SPECIAL_NODES + i * 2)))
 			continue;
 		if (local_x >= left && local_x <= right && local_y >= top && local_y <= bottom) {
 			if (area) {
