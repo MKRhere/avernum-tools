@@ -57,6 +57,13 @@ int beam_at(int x, int y)
 	return beam_on_level(x, y, GAME_BYTE(TOWN_HEIGHTS + x * TOWN_SIZE + y));
 }
 
+int beam_blocks(int x, int y)
+{
+	/* The game's step check (0x453850): with the setting at 2, a beam on a tile's level blocks it unless a pushable mirror stands there. */
+	return GAME_I16(TOWN_BEAMS) == 2 && beam_at(x, y) &&
+		!(GAME_BYTE(TOWN_OBJECTS + x * TOWN_SIZE + y) & (OBJECT_MIRROR_SLASH | OBJECT_MIRROR_BACKSLASH));
+}
+
 int mirror_at(int x, int y)
 {
 	int objects, terrain;
@@ -332,6 +339,10 @@ void write_beams(struct json_writer *out, int left, int top, int right, int bott
 		return;
 	json_key(out, "beams");
 	json_object_begin(out);
+	if (GAME_I16(TOWN_BEAMS) == 2) {
+		json_key(out, "block_steps");
+		json_write_bool(out, 1);
+	}
 	write_pieces(out, left, top, right, bottom);
 	write_paths(out, left, top, right, bottom);
 	json_object_end(out);

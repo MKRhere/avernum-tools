@@ -67,7 +67,8 @@ const ignore_enemies_property = "\"ignore_enemies\":{\"type\":\"boolean\",\"desc
 
 /// The steps that move and goto don't take without accept_damaging_terrain.
 const harmful_step = "onto ground that hurts (x on the map, such as lava, an icy or zap floor, or swamp), into a spell " ++
-	"field that hurts (f on the map), into a beam (I, _ or % on the map) or, outside combat, off a ledge into a fall";
+	"field that hurts (f on the map), into a beam (I, _ or % on the map) in a town where beams don't block steps, " ++
+	"or, outside combat, off a ledge into a fall";
 
 const harmful_step_safe = "In town the party walks in a line, each member stepping onto the tile of the one ahead, " ++
 	"so the steps of the members behind the leader count too. Hovering feet on any party member makes such ground " ++
@@ -141,7 +142,10 @@ const tools = [_]Tool{
 			"higher side asks whether to jump; + where walls meet. A door's entry in features gives the tile it " ++
 			"belongs to and its side.\n" ++
 			"features names the doors, signs, containers, boats, horses, town entrances and scripted events in view.\n" ++
-			"In a town with beam puzzles, beams lists the pieces in view, each with its position and name: a " ++
+			"In a town with beam puzzles, beams has block_steps where the game doesn't let anyone walk into a beam: " ++
+			"there move and push don't step into one (stopped: beam ahead) and goto goes around, though a beam " ++
+			"that a pushed mirror turns onto the party still hurts until it steps out. beams lists the pieces in " ++
+			"view, each with its position and name: a " ++
 			"projector's facing, and powered when an energy source stands on one of its four sides; a mirror's " ++
 			"slant and pushable. paths gives the beams that run over explored tiles in the view, each from a powered " ++
 			"projector (starts: unexplored when the party hasn't seen it) as segments with their heading. The " ++
@@ -196,7 +200,8 @@ const tools = [_]Tool{
 			"the reason, and a walk under way stops before one (stopped: damaging terrain ahead). " ++ harmful_step_safe ++ " " ++
 			free_attack_step ++ " It doesn't walk into a crate, barrel or mirror, which would push it: such a first step is " ++
 			"refused, and a walk under way stops before one (stopped: crate ahead, barrel ahead or mirror ahead); use " ++
-			"push. Returns the number of steps taken, why it stopped, the enemies (" ++ enemies_meaning ++ ", or outdoors the " ++
+			"push. In the same way it doesn't walk into a beam where beams block steps (stopped: beam ahead). " ++
+			"Returns the number of steps taken, why it stopped, the enemies (" ++ enemies_meaning ++ ", or outdoors the " ++
 			"wandering groups the view shows; left out when there are none), in town explored as the map tool gives it, " ++
 			"frontiers as the state gives them, the new position and the new message log lines.",
 		.schema = "{\"type\":\"object\",\"properties\":{" ++
@@ -211,7 +216,8 @@ const tools = [_]Tool{
 		.description = "Pushes the crate, barrel or mirror next to the party in a compass direction one tile on. After a " ++
 			"crate or barrel the party steps into the tile it left; after a mirror the party stays where it was, as " ++
 			"in the game. times repeats the push on the same object, and before each push of a mirror after the " ++
-			"first, the party steps into the tile the mirror left, which a beam may now run through. The object goes " ++
+			"first, the party steps into the tile the mirror left, which a beam may now run through (stopped: beam " ++
+			"ahead where beams block steps). The object goes " ++
 			"straight on unless something " ++
 			"blocks the tile beyond: then the game puts it on a free tile next to it, chosen at random, or on the " ++
 			"party's tile, and push stops (stopped: blocked beyond). It refuses to push an object into water or a " ++

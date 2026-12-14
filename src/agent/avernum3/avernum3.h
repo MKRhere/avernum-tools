@@ -208,6 +208,8 @@ void terrain_name(int id, char *name, int size);
 int beams_on(void);
 /* The beam that affects a tile: 0, BEAM_NORTH_SOUTH, BEAM_EAST_WEST, or both. */
 int beam_at(int x, int y);
+/* Whether the game refuses a step onto a tile for its beam, as in towns where TOWN_BEAMS is 2. Standing in one still hurts. */
+int beam_blocks(int x, int y);
 /* The mirror on a tile, '/' or '\\', fixed or pushable, or 0. */
 int mirror_at(int x, int y);
 /* How the map writes a mirror, as UTF-8: ╱ for '/' and ╲ for '\\'. */

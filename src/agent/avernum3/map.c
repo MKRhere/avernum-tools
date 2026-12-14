@@ -977,7 +977,8 @@ int tile_harm(int x, int y, char *text, int size)
 	}
 	if (outdoors)
 		return 0;
-	if (beam_at(x, y)) {
+	/* Where beams block steps, walking into one isn't possible, so it isn't harm that a flag could accept. */
+	if (beam_at(x, y) && GAME_I16(TOWN_BEAMS) != 2) {
 		snprintf(text, size, "a beam at [%d, %d], which hurts whoever stands in it each turn", shown_x, shown_y);
 		return 1;
 	}

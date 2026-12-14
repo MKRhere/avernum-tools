@@ -250,6 +250,7 @@ Some dungeons hold beam puzzles.
 A beam projector, `P`, fires a beam the way it faces while an energy source, `Q`, stands on one of its sides; mirrors, `╱` and `╲`, turn the beam as their slant does on the map, and some can be pushed.
 A beam that reaches an energy receiver, `R`, turns it into an energy source, and one that reaches another projector breaks it.
 The map draws a beam as `I`, `_` or `%`, running north–south, east–west or both, and `move` and `goto` keep out of beams, which hurt whoever stands in them each turn.
+In some towns, such as the Concealed Tunnel, the game doesn't let anyone walk into a beam at all, and the map's `beams` says `block_steps`; a beam that a pushed mirror turns onto the party still hurts there until it steps out.
 In such a town, the map's `beams` lists the pieces in view and the paths of the beams that run through it, from the game's own record of where they run: each path's segments and headings, and where the beam stops.
 A beam keeps to its projector's height, so over stairs or ground at another height it hurts no one and the map doesn't draw it, but its path goes on.
 A path lists explored tiles only, and gives a projector the party hasn't seen as unexplored.

@@ -207,7 +207,8 @@ It draws the mirrors as the box drawing diagonals `╱` and `╲`, since JSON wo
 For `watch`, `record_beams` (`src/agent/avernum3/beams.c`) keeps a copy of the beam, object and terrain layers, and when one of them changes, compares the puzzle with the last one it saw: the mirrors, the pieces, and a hash of each powered projector's path.
 On tiles the party has seen, the beams event gives a mirror that moved, or the mirrors removed and added; the pieces that turned into others; the paths that changed; and the projectors that stopped firing.
 Entering a town with beams isn't an event; changes after that are.
-`move` and `goto` count a tile with a beam as ground that hurts.
+With the setting at 2, the game's step check (`0x453850`, from `0x453BC0`) also blocks a step onto a tile with a beam on its level, unless a pushable mirror stands there; a beam turned onto a creature still hurts it until it steps out.
+`move` and `goto` count a tile with a beam as ground that hurts where the setting is 1, and as blocked where it is 2: `move` and `push` don't step into it, and `goto`'s route already keeps to the game's step check.
 
 ### Pushing
 

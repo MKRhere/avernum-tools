@@ -375,6 +375,15 @@ static enum step_result move_step(struct action *action)
 		}
 		if (object)
 			stopped = object == OBJECT_CRATE ? "crate ahead" : object == OBJECT_BARREL ? "barrel ahead" : "mirror ahead";
+		if (!stopped && beam_blocks(ahead_x, ahead_y)) {
+			if (action->stage == 0) {
+				snprintf(action->text, sizeof(action->text), "the beam at [%d, %d] blocks the step: in this town the game "
+					"doesn't let anyone walk into a beam", ahead_x, ahead_y);
+				fail(action, action->text);
+				return STEP_DONE;
+			}
+			stopped = "beam ahead";
+		}
 	}
 	if (!stopped && action->stage < action->limit && !action->values[ACCEPT_DAMAGING_TERRAIN]) {
 		char harm[256];
@@ -604,6 +613,10 @@ static const char *push_blocker(struct action *action, int x, int y, int follow,
 		/* After a mirror the party stays put, and the step that follows has its own check. */
 		if (object != OBJECT_CRATE && object != OBJECT_BARREL)
 			return NULL;
+	}
+	if (follow && beam_blocks(x + dx, y + dy)) {
+		snprintf(text, size, "the beam at [%d, %d] blocks the step after the mirror", x + dx, y + dy);
+		return "beam ahead";
 	}
 	if (walk_harm(x, y, dx, dy, harm, sizeof(harm))) {
 		snprintf(text, size, "the party would follow the %s: %s", pushable_name(follow ? action->values[6] : object), harm);
