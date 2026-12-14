@@ -143,8 +143,11 @@ const tools = [_]Tool{
 			"features names the doors, signs, containers, boats, horses, town entrances and scripted events in view.\n" ++
 			"In a town with beam puzzles, beams lists the pieces in view, each with its position and name: a " ++
 			"projector's facing, and powered when an energy source stands on one of its four sides; a mirror's " ++
-			"slant and pushable. paths gives the beams that run through the view, each from a powered projector as " ++
-			"segments with their heading, ending where the beam stops: stops_at, the first tile past it, with " ++
+			"slant and pushable. paths gives the beams that run over explored tiles in the view, each from a powered " ++
+			"projector (starts: unexplored when the party hasn't seen it) as segments with their heading. The " ++
+			"segments cover explored tiles only, so a gap between two of them is unexplored ground. A beam keeps to " ++
+			"its projector's height; over stairs or ground at another height it hurts no one, and the rows don't " ++
+			"draw it there. Each path ends where the beam stops: stops_at, the first tile past it, with " ++
 			"stops_on naming a piece or impassable terrain there (on open ground, a wall on the edge between the " ++
 			"tiles stops it), or stops unexplored or at the edge of the town. A beam that reaches an energy " ++
 			"receiver turns it into an energy source, which powers the projectors beside it; a beam that reaches a " ++

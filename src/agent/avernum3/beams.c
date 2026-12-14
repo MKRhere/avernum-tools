@@ -41,17 +41,20 @@ int beams_on(void)
 	return (mode == MODE_TOWN || (mode == MODE_COMBAT && GAME_I16(COMBAT_IN_TOWN))) && GAME_I16(TOWN_BEAMS) != 0;
 }
 
+/* The beam the game's grid holds on a tile for a beam at a height, which it writes as height × 10 plus the beam's axes. */
+static int beam_on_level(int x, int y, int level)
+{
+	int value = GAME_BYTE(TOWN_BEAM_GRID + x * TOWN_SIZE + y);
+
+	return value && value / 10 == level ? value % 10 : 0;
+}
+
 int beam_at(int x, int y)
 {
-	int index = x * TOWN_SIZE + y, value;
-
 	if (!beams_on() || !inside(x, y))
 		return 0;
-	value = GAME_BYTE(TOWN_BEAM_GRID + index);
 	/* The game's own test: a beam affects a tile on its level only (0x49E950). */
-	if (!value || value / 10 != GAME_BYTE(TOWN_HEIGHTS + index))
-		return 0;
-	return value % 10;
+	return beam_on_level(x, y, GAME_BYTE(TOWN_HEIGHTS + x * TOWN_SIZE + y));
 }
 
 int mirror_at(int x, int y)
@@ -140,13 +143,14 @@ struct segment {
 	int from_x, from_y, to_x, to_y;
 };
 
-/* A projector's beam, followed through the game's grid of beams. */
+/* A projector's beam, followed through the game's grid of beams, with segments over the tiles the party has seen. */
 struct path {
+	int projector_seen;
 	int segment_count;
 	struct segment segments[MAX_SEGMENTS];
 	/* The first tile past the beam, and whether the party has seen it. */
 	int stop_x, stop_y, stop_inside, stop_seen;
-	/* Whether any tile of it, the projector's included, lies in the rectangle asked for. */
+	/* Whether any tile of it that the party has seen, the projector's included, lies in the rectangle asked for. */
 	int in_view;
 };
 
@@ -158,35 +162,42 @@ static int in_rectangle(int x, int y, int left, int top, int right, int bottom)
 static void follow(int x, int y, struct path *path, int left, int top, int right, int bottom)
 {
 	int heading = (terrain_at(x, y) - TERRAIN_BEAM_PROJECTOR) * 2, steps;
+	/* A beam keeps to its projector's height, also over stairs and ground at other heights (0x49E1B0). */
+	int level = GAME_BYTE(TOWN_HEIGHTS + x * TOWN_SIZE + y);
 	struct segment *segment = NULL;
 
 	memset(path, 0, sizeof(*path));
-	path->in_view = in_rectangle(x, y, left, top, right, bottom);
+	path->projector_seen = town_seen(x, y);
+	path->in_view = path->projector_seen && in_rectangle(x, y, left, top, right, bottom);
 	for (steps = 0; steps < MAX_PATH_STEPS; steps++) {
 		int nx = x + step_x[heading], ny = y + step_y[heading];
 		int axis = heading == 0 || heading == 4 ? BEAM_NORTH_SOUTH : BEAM_EAST_WEST;
-		int beam = inside(nx, ny) ? beam_at(nx, ny) : 0;
+		int beam = inside(nx, ny) ? beam_on_level(nx, ny, level) : 0;
 		int mirror = inside(nx, ny) ? mirror_at(nx, ny) : 0;
 
 		path->stop_x = nx;
 		path->stop_y = ny;
 		path->stop_inside = inside(nx, ny);
 		path->stop_seen = path->stop_inside && town_seen(nx, ny);
-		/* A tile that the party hasn't seen ends what the path tells. */
-		if (!path->stop_seen || !beam || (!mirror && !(beam & axis)))
+		if (!beam || (!mirror && !(beam & axis)))
 			return;
-		if (!segment || segment->heading != heading) {
-			if (path->segment_count == MAX_SEGMENTS)
-				return;
-			segment = &path->segments[path->segment_count++];
-			segment->heading = heading;
-			segment->from_x = nx;
-			segment->from_y = ny;
+		/* The beam goes on over tiles the party hasn't seen, which the segments leave out. */
+		if (!path->stop_seen) {
+			segment = NULL;
+		} else {
+			if (!segment || segment->heading != heading) {
+				if (path->segment_count == MAX_SEGMENTS)
+					return;
+				segment = &path->segments[path->segment_count++];
+				segment->heading = heading;
+				segment->from_x = nx;
+				segment->from_y = ny;
+			}
+			segment->to_x = nx;
+			segment->to_y = ny;
+			if (in_rectangle(nx, ny, left, top, right, bottom))
+				path->in_view = 1;
 		}
-		segment->to_x = nx;
-		segment->to_y = ny;
-		if (in_rectangle(nx, ny, left, top, right, bottom))
-			path->in_view = 1;
 		x = nx;
 		y = ny;
 		if (mirror == '/')
@@ -254,7 +265,12 @@ static void write_path(struct json_writer *out, int x, int y, const struct path 
 	int i;
 
 	json_object_begin(out);
-	write_position(out, "projector", x, y);
+	if (path->projector_seen) {
+		write_position(out, "projector", x, y);
+	} else {
+		json_key(out, "starts");
+		json_write_string(out, "unexplored");
+	}
 	json_key(out, "segments");
 	json_array_begin(out);
 	for (i = 0; i < path->segment_count; i++) {
@@ -290,7 +306,7 @@ static void write_path(struct json_writer *out, int x, int y, const struct path 
 	json_object_end(out);
 }
 
-/* The beams that run through the rectangle, from the powered projectors the party has seen. */
+/* The beams that run over tiles the party has seen in the rectangle, wherever their projectors are. */
 static void write_paths(struct json_writer *out, int left, int top, int right, int bottom)
 {
 	static struct path path;
@@ -300,7 +316,7 @@ static void write_paths(struct json_writer *out, int left, int top, int right, i
 	json_array_begin(out);
 	for (x = 0; x < town_size(); x++) {
 		for (y = 0; y < town_size(); y++) {
-			if (!projector(terrain_at(x, y)) || !town_seen(x, y) || !powered(x, y))
+			if (!projector(terrain_at(x, y)) || !powered(x, y))
 				continue;
 			follow(x, y, &path, left, top, right, bottom);
 			if (path.in_view)
@@ -323,8 +339,8 @@ void write_beams(struct json_writer *out, int left, int top, int right, int bott
 
 /*
  * The beams event, for watch. The state of the puzzle as record_beams last
- * saw it: the beam grid, the mirrors, the pieces, and for each projector the
- * party has seen a hash of its beam's path, 0 for none.
+ * saw it: the beam grid, the mirrors, the pieces, and for each projector whose
+ * beam map lists a hash of its beam's path, 0 for none.
  */
 #define TILES (TOWN_SIZE * TOWN_SIZE)
 #define MAX_LISTED 8
@@ -375,9 +391,10 @@ static void read_puzzle(struct puzzle *puzzle)
 			puzzle->mirrors[index] = (uint8_t)mirror_at(x, y);
 			if (terrain >= TERRAIN_BEAM_PROJECTOR && terrain <= TERRAIN_BROKEN_PROJECTOR)
 				puzzle->pieces[index] = (uint8_t)terrain;
-			if (projector(terrain) && town_seen(x, y) && powered(x, y)) {
+			if (projector(terrain) && powered(x, y)) {
 				follow(x, y, &path, 0, 0, size - 1, size - 1);
-				puzzle->paths[index] = path_hash(&path);
+				if (path.in_view)
+					puzzle->paths[index] = path_hash(&path);
 			}
 		}
 	}
@@ -503,7 +520,8 @@ static void write_path_changes(struct json_writer **out)
 		for (y = 0; y < size; y++) {
 			int index = x * TOWN_SIZE + y;
 
-			if (now.paths[index] || !last.paths[index])
+			/* A projector the party hasn't seen keeps its position to itself. */
+			if (now.paths[index] || !last.paths[index] || !town_seen(x, y))
 				continue;
 			if (!stopped++) {
 				json_key(event(out), "stopped");

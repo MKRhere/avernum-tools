@@ -198,7 +198,9 @@ It stops where `0x49EA30` says it can't go on, or at the next tile when that is 
 The tracer starts again until a pass changes nothing, since a new energy source can power more projectors.
 Called with 1, as at the end of a turn (`0x414B20`), it then hurts each creature standing in a beam on its tile's height (`0x410E10`); `0x49E950`, called when a creature has acted (`0x498BC5`), does the same for one tile.
 
-`map` draws the pieces and the beams from the beam layer and the tile's height, the game's own test, and follows each powered projector's beam through the layer, turning at mirrors, until the next tile holds no beam heading its way; the tile past the end is where the beam stopped.
+`map` draws the pieces and the beams from the beam layer and the tile's height, the game's own test, and follows each powered projector's beam through the layer at the projector's height, turning at mirrors, until the next tile holds no beam heading its way; the tile past the end is where the beam stopped.
+Following the beam at the tile's height instead would end it at stairs, or anywhere the ground changes height under it.
+The path goes on through tiles the party hasn't seen, which its segments leave out, and `map` lists it when a tile of it that the party has seen, or its projector once seen, is in view.
 It draws the mirrors as the box drawing diagonals `╱` and `╲`, since JSON would write `\` as `\\` and shift the rest of the row.
 
 For `watch`, `record_beams` (`src/agent/avernum3/beams.c`) keeps a copy of the beam, object and terrain layers, and when one of them changes, compares the puzzle with the last one it saw: the mirrors, the pieces, and a hash of each powered projector's path.
