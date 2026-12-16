@@ -219,7 +219,7 @@ static int record_party(void)
 	return recorded;
 }
 
-/* How many of a kind of item a member holds: a stack counts its charges, anything else 1 each. */
+/* How many of a kind of item a member holds: its charges, as the state gives them for a stack or a wand, or else 1 each. */
 static int quantity(const struct game_item *items, int type)
 {
 	int slot, total = 0;
@@ -266,7 +266,10 @@ static void write_items_gained(struct json_writer *out, struct game_item (*from)
 			json_write_int(out, pc);
 			json_key(out, "name");
 			json_write_string(out, name);
-			if (gained > 1) {
+			if (to[pc][slot].charges) {
+				json_key(out, "charges");
+				json_write_int(out, gained);
+			} else if (gained > 1) {
 				json_key(out, "count");
 				json_write_int(out, gained);
 			}
