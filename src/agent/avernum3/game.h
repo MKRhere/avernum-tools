@@ -660,6 +660,13 @@ _Static_assert(sizeof(struct game_item) == 12, "an item is passed as three dword
 #define GET_ITEMS_SCROLL_MAX 16
 
 /* Shops. */
+/*
+ * char[]: the line the shop window shows, which 0x464A00 copies each outcome
+ * of a purchase into, such as "Not enough cash." or "You can't buy this skill
+ * above level 5 here."; the game writes these nowhere else.
+ */
+#define SHOP_MESSAGE 0xC59DF8u
+#define SHOP_MESSAGE_SIZE 128
 #define SHOP_TYPE 0xC8AE90u
 #define SHOP_TITLE 0xC38B00u
 /* i16[30]: the entries on offer, -1 for none; and their prices. */

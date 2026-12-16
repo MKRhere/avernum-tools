@@ -44,8 +44,27 @@ int item_sellable(const struct game_item *item)
 		!(item->flags & ITEM_CURSED);
 }
 
+/* The shop's line about the last purchase, for the result. */
+static char message[GAME_TEXT_SIZE(SHOP_MESSAGE_SIZE)];
+
+static void write_gold(struct json_writer *out)
+{
+	json_key(out, "gold");
+	json_write_int(out, GAME_I16(GOLD));
+}
+
+static void write_purchase(struct json_writer *out)
+{
+	if (message[0]) {
+		json_key(out, "message");
+		json_write_string(out, message);
+	}
+	write_gold(out);
+}
+
 static void write_seller_pack(struct json_writer *out)
 {
+	write_gold(out);
 	json_key(out, "pc");
 	json_write_int(out, request.pc);
 	json_key(out, "pack");
@@ -61,9 +80,15 @@ static void show_shopper(int pc)
 	}
 }
 
+/*
+ * Every purchase that goes through takes gold, and every refusal leaves it, so
+ * the gold tells which happened; the shop's line says why.
+ */
 static void run_buy(void)
 {
-	int code, cost, level;
+	int code, cost, level, before = GAME_I16(GOLD), paid;
+	char note[GAME_TEXT_SIZE(SHOP_MESSAGE_SIZE) + 96];
+	uint8_t first;
 
 	show_shopper(request.pc);
 	code = GAME_I16(SHOP_ENTRIES + 2 * request.entry);
@@ -73,39 +98,53 @@ static void run_buy(void)
 		return;
 	}
 	level = shop_spell_level(GAME_I16(ACTIVE_PC), code);
+	/* Cleared first, so that a line the same as the last one still counts as this purchase's. */
+	first = GAME_BYTE(SHOP_MESSAGE);
+	GAME_BYTE(SHOP_MESSAGE) = 0;
 	shop_buy(code, request.entry, cost);
-	/* The game says how a spell purchase went only in the shop window. */
+	message[0] = '\0';
+	if (GAME_BYTE(SHOP_MESSAGE))
+		text_from_game((const char *)(uintptr_t)SHOP_MESSAGE, SHOP_MESSAGE_SIZE, message, sizeof(message));
+	else
+		GAME_BYTE(SHOP_MESSAGE) = first;
+	paid = before - GAME_I16(GOLD);
+	if (paid <= 0) {
+		snprintf(note, sizeof(note), "the shop didn't sell it: %s", message[0] ? message : "it gave no reason");
+		call_failed(note);
+		return;
+	}
 	if (level >= 0) {
-		char name[64], note[128];
-		int now = shop_spell_level(GAME_I16(ACTIVE_PC), code);
+		char name[64];
 
 		spell_name(code >= 900, code % 100, name, sizeof(name));
-		if (now > level) {
-			snprintf(note, sizeof(note), "learned %s at level %d", name, now);
-			call_note(note);
-		} else if (GAME_I16(GOLD) < cost) {
-			call_failed("not enough gold");
-		} else {
-			snprintf(note, sizeof(note), "the shop didn't sell %s; the shopper still knows it at level %d", name, now);
-			call_failed(note);
-		}
+		snprintf(note, sizeof(note), "paid %d gold; learned %s at level %d", paid, name,
+			shop_spell_level(GAME_I16(ACTIVE_PC), code));
+	} else {
+		snprintf(note, sizeof(note), "paid %d gold", paid);
 	}
+	call_note(note);
+	call_write(write_purchase);
 }
 
 static void run_sell(void)
 {
 	uint8_t *slot = item_slot(request.pc, request.slot);
 	struct game_item item = load_item(slot);
-	int gold, before = GAME_I16(GOLD);
-	char name[GAME_TEXT_SIZE(ITEM_TYPE_NAME_SIZE)], note[160];
+	int gold, before = GAME_I16(GOLD), price;
+	char name[GAME_TEXT_SIZE(ITEM_TYPE_NAME_SIZE)], note[224];
 
 	show_shopper(request.pc);
 	play_sound(-0x27);
-	gold = before + sell_price(item);
+	price = sell_price(item);
+	gold = before + price;
 	GAME_I16(GOLD) = (int16_t)(gold > MAX_GOLD ? MAX_GOLD : gold < 0 ? 0 : gold);
 	/* The game shows the sale only in the shop window, so the result carries it. */
 	item_name(&item, name, sizeof(name));
-	snprintf(note, sizeof(note), "sold %s for %d gold", name, GAME_I16(GOLD) - before);
+	if (GAME_I16(GOLD) - before < price)
+		snprintf(note, sizeof(note), "sold %s for %d gold; the other %d of its price of %d was lost, since a party can't have more than %d gold",
+			name, GAME_I16(GOLD) - before, price - (GAME_I16(GOLD) - before), price, MAX_GOLD);
+	else
+		snprintf(note, sizeof(note), "sold %s for %d gold", name, price);
 	call_note(note);
 	shop_take_item(item.type);
 	take_item(request.pc, request.slot, 0);
@@ -223,6 +262,15 @@ int shop_begin(struct action *action, const char *op)
 	}
 	if (item.type == ITEM_ORB_OF_THRALNI) {
 		fail(action, "the Orb of Thralni is a quest item, so the agent doesn't sell it");
+		return 0;
+	}
+	/* The game would take the item and pay nothing. */
+	if (GAME_I16(GOLD) >= MAX_GOLD && sell_price(item) > 0) {
+		char text[128];
+
+		snprintf(text, sizeof(text), "the party already has %d gold, the most a party can have, so the shop would pay nothing for it",
+			MAX_GOLD);
+		fail(action, text);
 		return 0;
 	}
 	return begin_game_call(action, run_sell);

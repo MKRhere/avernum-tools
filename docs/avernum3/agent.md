@@ -420,4 +420,8 @@ Spells go up to level 3.
 `0x417300` raises a spell from level 0 to 1 or from 1 to 2, and at level 2 or above it refuses with a message in the shop window only; the list (`0x418200`) prices such a spell at 0, and the shop shows "Can't learn spell better here." (`0x463870`).
 The agent doesn't apply this rule itself: `buy` reports the level the shopper has after the game's routine returns.
 
+`0x417300` gives every outcome of a purchase through `0x464A00(text)`, which copies the text into `0xC59DF8` and draws it as the shop window's line: "You purchase an item.", "Can't carry any more items.", "Not enough cash.", "Item is too heavy.", "You own too many of this.", "You can't buy this skill above level 5 here.", "You pay the healer." and the like.
+`buy` clears the first byte of that text before calling the routine, reads it back afterwards, and takes a purchase as made when the party's gold went down.
+Selling adds the price to the gold and caps it at 15,000, as the inventory's click handler does, so at the cap the shop takes the item and pays nothing; `sell` refuses then.
+
 After an action that takes time, the game's click handler runs the tail at `0x491C3D`, which the agent repeats in `after_action`.

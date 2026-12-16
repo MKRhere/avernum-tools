@@ -483,7 +483,8 @@ const tools = [_]Tool{
 		.description =
 			\\Buys an entry from the open shop (items, spells, recipes, training or healing).
 			\\The state lists the entries with their prices when a shop is open; a spell entry also has the level the shopper knows the spell at.
-			\\After buying a spell, the result says which level the shopper learned, or that the shop didn't sell it.
+			\\The result says how much gold was paid, with the shop's own line (message) and the party's gold afterwards, and for a spell which level the shopper learned.
+			\\When the shop refuses, for example for a skill above the level it teaches, buy fails with the shop's line as the reason.
 		,
 		.schema = "{\"type\":\"object\",\"properties\":{\"entry\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":29}," ++
 			"\"pc\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3,\"description\":\"Who buys. Default: the " ++
@@ -495,7 +496,8 @@ const tools = [_]Tool{
 		.description =
 			\\Sells an identified, uncursed item from a pack to the open shop, if the shop buys items.
 			\\The state gives each pack item's sell_price while such a shop is open; the price is for the whole stack.
-			\\The result has the seller's pack after the sale, because the items after the sold one move up a slot.
+			\\The result has the party's gold and the seller's pack after the sale, because the items after the sold one move up a slot.
+			\\A party can't have more than 15,000 gold: sell is refused when the party already has that much, and when a sale goes over it, the result says how much of the price was lost.
 			\\Refused for the Orb of Thralni, a quest item.
 		,
 		.schema = item_arguments,

@@ -220,8 +220,10 @@ The item actions, `equip`, `unequip`, `give`, `drop`, `use_item`, `sell` and `id
 `give` and `drop` take a `count` to move part of a stack, leaving the rest in the slot.
 Outside combat, `cast`, `use_item` and `press` refuse buffs, whose effects wear off as time passes: the spells Haste, Arcane Shield, War Blessing and Radiant Shield, the abilities Go Berzerk and Divine Aid, and the Strength, Haste, Invulnerability and Resistance Potions and Elixirs, Protection Brew, Heroic Brew, Bliss Elixir and Rogue's Elixir.
 Each party member has the `weight` they carry and their `weight_max`, in pounds, with `overloaded` when the weight is over the limit; each item has its `weight`, the whole stack's for a stack.
-While a shop that buys items is open, each pack item has the `sell_price` the shop pays for its whole stack, or `sellable: false`, and `sell` returns the seller's pack after the sale.
+While a shop that buys items is open, each pack item has the `sell_price` the shop pays for its whole stack, or `sellable: false`, and `sell` returns the party's gold and the seller's pack after the sale.
+A party can't have more than 15,000 gold, so `sell` refuses a sale when the party already has that much, and says how much of the price was lost when a sale goes over it.
 A spell entry in a shop has the level the shopper knows the spell at, `known_level`, and `buy` says which level a spell purchase gave.
+The game shows how a purchase went only in the shop window, so `buy` returns that line as `message`, with the gold paid and the party's gold afterwards, and fails with the line as the reason when the shop refuses.
 
 ### Avernum 3's map
 
