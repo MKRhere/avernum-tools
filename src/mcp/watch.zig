@@ -49,7 +49,10 @@ pub const last_events =
 
 pub const schema = "{\"type\":\"object\",\"properties\":{\"wait\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":3600," ++
 	"\"description\":\"The most seconds to wait for something to happen. Default 50, or the server's " ++
-	"AVERNUM_WATCH_WAIT environment variable. A client that allows long tool calls can wait longer.\"}}}";
+	"AVERNUM_WATCH_WAIT environment variable. A client that allows long tool calls can wait longer.\"}," ++
+	"\"skip_pending\":{\"type\":\"boolean\",\"description\":\"Leaves out what happened before this call. " ++
+	"Pass true when this session has played through the other tools since its last watch result: " ++
+	"their results already told what happened.\"}}}";
 
 pub const poll_interval = 250;
 /// How long the game stays quiet after an event worth telling at once before
@@ -79,6 +82,8 @@ var call_wait: u32 = 0;
 /// The agent's load, and the number of the next event to ask it for; null before the server has heard from it.
 var agent_load: ?f64 = null;
 var next_event: i64 = 0;
+/// Whether the next fetch starts from where the agent's events stand, as the first does, for a call with skip_pending.
+var skipping = false;
 /// Whether the game was running at the last poll, or null before the first poll.
 var running: ?bool = null;
 
@@ -130,6 +135,15 @@ pub fn begin(message: *const json.Json, id: []const u8, arguments: c_int) void {
 	call_start = windows.GetTickCount();
 	call_wait = waitTime(message, arguments);
 	waiting = true;
+	if (message.boolean(message.get(arguments, "skip_pending"), 0) != 0) {
+		// Events left from a cancelled call go too; main.zig polls straight after this, so the skip ends where the call starts.
+		events.clear();
+		event_count = 0;
+		line_count = 0;
+		missed = 0;
+		urgent = false;
+		skipping = true;
+	}
 }
 
 /// Drops the waiting call if the client cancelled it; its events wait for the next call.
@@ -251,7 +265,7 @@ fn fetch(game: *const Game, time: u32) bool {
 
 		request.clear();
 		request.append("{\"op\":\"events\"");
-		if (agent_load != null) {
+		if (agent_load != null and !skipping) {
 			request.append(",\"since\":");
 			request.append(std.fmt.bufPrint(&number, "{d}", .{next_event}) catch unreachable);
 		}
@@ -293,10 +307,11 @@ fn fetch(game: *const Game, time: u32) bool {
 			if (message.get(now_token, "position") >= 0)
 				position.append(rawValue(&message, message.get(now_token, "position")));
 		}
-		if (agent_load == null) {
+		if (agent_load == null or skipping) {
 			// The first answer only says where the agent's events stand; the call starts from there.
 			agent_load = load;
 			next_event = next;
+			skipping = false;
 			return true;
 		}
 		if (agent_load.? != load) {

@@ -274,6 +274,7 @@ When the tile beyond is blocked, the game puts the object on a random free tile 
 With `watch`, a model follows a person playing Avernum 3 or 5 instead of playing itself, in any MCP client.
 A call waits until something happens and returns what happened since the last result; the model calls it again after each result, and writes any comment in the same message as that call, since ending its turn stops the watching.
 Other tools answer while a `watch` call waits, and the first call returns at once with where the party is.
+Between two calls, the events wait in the game, so a model that played through the other tools in between gets its own play again in the next result, unless it passes `skip_pending`, which leaves out what happened before the call.
 
 A result's `events` list, in order, the game's message log lines, which tell each attack, hit, spell and find, combat starting and ending, the party entering an area, the dialogs and conversations the game shows, a party member's status changing, the current quests when they change, and the game closing or starting.
 Avernum 5 shows a script's message and a conversation on the same screen, and both come as `dialog`.
