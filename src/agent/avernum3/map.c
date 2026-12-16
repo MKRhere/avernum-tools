@@ -728,6 +728,27 @@ static int outdoor_group_at(int x, int y)
 	return -1;
 }
 
+/*
+ * Whether a window position is on one of the 8 tiles around a wandering group.
+ * After each of the party's actions outdoors, the game starts the encounter of
+ * every group within one tile (0x40E8F0, 0x44F650), and a group the party left
+ * peacefully stays where it is, so each step beside it starts the encounter
+ * again.
+ */
+static int beside_group(int x, int y)
+{
+	int i;
+
+	for (i = 0; i < OUTDOOR_GROUP_COUNT; i++) {
+		uint32_t group = OUTDOOR_GROUPS + (uint32_t)i * OUTDOOR_GROUP_SIZE;
+		int dx = GAME_BYTE(group + 0x30) - x, dy = GAME_BYTE(group + 0x31) - y;
+
+		if (GAME_BYTE(group) && dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1 && (dx || dy))
+			return 1;
+	}
+	return 0;
+}
+
 static char outdoor_tile(int x, int y)
 {
 	const uint8_t *terrain, *floor;
@@ -1202,11 +1223,20 @@ static int enters_event(int from_x, int from_y, int x, int y)
 	return 0;
 }
 
+/* What a step that ends beside a wandering group outdoors costs a route, in steps, as for an event. */
+#define ENCOUNTER_COST 30
+
 int route_step_cost(int from_x, int from_y, int x, int y)
 {
 	int cost = route_cost(x, y);
 
-	return cost == ROUTE_NEVER ? ROUTE_NEVER : cost + (enters_event(from_x, from_y, x, y) ? EVENT_COST : 0);
+	if (cost == ROUTE_NEVER)
+		return ROUTE_NEVER;
+	if (enters_event(from_x, from_y, x, y))
+		cost += EVENT_COST;
+	if (GAME_I16(MODE) == MODE_OUTDOORS && beside_group(x, y))
+		cost += ENCOUNTER_COST;
+	return cost;
 }
 
 /*

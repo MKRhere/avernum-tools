@@ -4,7 +4,8 @@
  *
  * Before each step the agent plans the shortest route again, so creatures that
  * moved and doors that opened are taken into account. The route keeps off
- * scripted events where a short detour avoids them. A step is legal when the
+ * scripted events, and outdoors the tiles beside wandering groups, where a
+ * short detour avoids them. A step is legal when the
  * game's own move check allows it (step_blocked, ignoring creatures, and
  * height_step); a closed door counts as open, since walking into it opens it.
  * The walk stops as move does: when the mode changes, a dialog or screen opens,

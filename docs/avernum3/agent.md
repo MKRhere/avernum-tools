@@ -282,7 +282,10 @@ Most nodes from 10 to 99 are things the party can use again: in Lorelei the whee
 
 The map, `features` and routes leave out an event whose node has its flag set, and a description that has shown.
 Only the current town's name is in memory.
-Wandering groups are 30 records of `0x34` bytes at `0xC638E4`.
+Wandering groups are 30 records of `0x34` bytes at `0xC638E4`: +0 active, +2 heading, +4 four monster types, +0xC four counts, +0x26 contact from afar, +0x2A behaviour, +0x30 the window position.
+After each of the party's actions outdoors, the click handler calls `0x40E8F0` (`0x491DC1`), which starts the encounter of a group within one tile of the party (`0x44F650`), or within 8 tiles (`0x44F550`) when +0x26 is 1 or more: a fight, or the group's own dialog, as the giant lizards by the Portal Fortress have.
+A group whose dialog the party leaves stays where it is, so every step beside it starts the encounter again; routes keep off the 8 tiles around each group (`route_step_cost`).
+`0x45E020` moves the groups by their behaviour % 10: 0 steps toward the party, 1 stays, 2 mostly keeps its heading, and 3 moves in a way not read here.
 
 ### Boats and horses
 

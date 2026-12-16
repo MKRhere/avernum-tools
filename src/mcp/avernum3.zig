@@ -238,6 +238,7 @@ const tools = [_]Tool{
 		.description = text(
 			\\Walks the party to a position in the current town, or in the loaded outdoor area, by the shortest route over tiles it has explored, opening closed doors on the way.
 			\\It keeps off damaging ground, spell fields, objects, trapdoors, creatures, the town's edge (X on the map, which leaves the town) and, outdoors, town entrances and wandering groups, unless the position is one of them; it never jumps off a ledge.
+			\\Outdoors it also keeps off the 8 tiles around a wandering group, where the game starts the group's encounter after every step, unless the position is one of them or the way around is about 30 steps longer; a group that moves can still reach the party.
 			\\A position with a crate, barrel or mirror is refused, since walking into it would push it; use push.
 			\\A position on ground that hurts or in a spell field that hurts needs accept_damaging_terrain, and so do members walking behind the leader on such ground: without it, the walk stops before that step (stopped: damaging terrain ahead), or is refused with the reason when it is the first.
 			\\{[harmful_step_safe]s}
