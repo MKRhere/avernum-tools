@@ -130,21 +130,16 @@ static void run_sell(void)
 {
 	uint8_t *slot = item_slot(request.pc, request.slot);
 	struct game_item item = load_item(slot);
-	int gold, before = GAME_I16(GOLD), price;
-	char name[GAME_TEXT_SIZE(ITEM_TYPE_NAME_SIZE)], note[224];
+	int gold, before = GAME_I16(GOLD);
+	char name[GAME_TEXT_SIZE(ITEM_TYPE_NAME_SIZE)], note[160];
 
 	show_shopper(request.pc);
 	play_sound(-0x27);
-	price = sell_price(item);
-	gold = before + price;
+	gold = before + sell_price(item);
 	GAME_I16(GOLD) = (int16_t)(gold > MAX_GOLD ? MAX_GOLD : gold < 0 ? 0 : gold);
 	/* The game shows the sale only in the shop window, so the result carries it. */
 	item_name(&item, name, sizeof(name));
-	if (GAME_I16(GOLD) - before < price)
-		snprintf(note, sizeof(note), "sold %s for %d gold; the other %d of its price of %d was lost, since a party can't have more than %d gold",
-			name, GAME_I16(GOLD) - before, price - (GAME_I16(GOLD) - before), price, MAX_GOLD);
-	else
-		snprintf(note, sizeof(note), "sold %s for %d gold", name, price);
+	snprintf(note, sizeof(note), "sold %s for %d gold", name, GAME_I16(GOLD) - before);
 	call_note(note);
 	shop_take_item(item.type);
 	take_item(request.pc, request.slot, 0);
@@ -264,12 +259,12 @@ int shop_begin(struct action *action, const char *op)
 		fail(action, "the Orb of Thralni is a quest item, so the agent doesn't sell it");
 		return 0;
 	}
-	/* The game would take the item and pay nothing. */
-	if (GAME_I16(GOLD) >= MAX_GOLD && sell_price(item) > 0) {
-		char text[128];
+	/* Gold over the limit is lost, so such a sale would pay less than the item's price. */
+	if (GAME_I16(GOLD) + sell_price(item) > MAX_GOLD) {
+		char text[192];
 
-		snprintf(text, sizeof(text), "the party already has %d gold, the most a party can have, so the shop would pay nothing for it",
-			MAX_GOLD);
+		snprintf(text, sizeof(text), "the party has %d gold and a party can't have more than %d, so selling it for %d would lose %d",
+			GAME_I16(GOLD), MAX_GOLD, sell_price(item), GAME_I16(GOLD) + sell_price(item) - MAX_GOLD);
 		fail(action, text);
 		return 0;
 	}
