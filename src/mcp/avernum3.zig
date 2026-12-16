@@ -236,7 +236,8 @@ const tools = [_]Tool{
 		.name = "goto",
 		.kind = .{ .agent = "goto" },
 		.description = text(
-			\\Walks the party to a position in the current town, or in the loaded outdoor area, by the shortest route over tiles it has explored, opening closed doors on the way.
+			\\Walks the party to a position in the current town, or anywhere in the outdoor world, by the shortest route over tiles it has explored, opening closed doors on the way.
+			\\Outdoors the game keeps only a 96 by 96 area around the party loaded, and loads the sections ahead once the party is within 9 tiles of its edge; for a position beyond it, or not yet explored, goto heads for the explored ground nearest the position and goes on as more loads, with distance_left giving the straight distance meanwhile, and stops with stopped: no closer route where the explored ground comes no nearer.
 			\\It keeps off damaging ground, spell fields, objects, trapdoors, creatures, the town's edge (X on the map, which leaves the town) and, outdoors, town entrances and wandering groups, unless the position is one of them; it never jumps off a ledge.
 			\\Outdoors it also keeps off the 8 tiles around a wandering group, where the game starts the group's encounter after every step, unless the position is one of them or the way around is about 30 steps longer; a group that moves can still reach the party.
 			\\A position with a crate, barrel or mirror is refused, since walking into it would push it; use push.

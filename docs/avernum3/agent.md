@@ -252,6 +252,9 @@ After a mirror it leaves the party where the game does, since a beam may now run
 ### Outdoors
 
 A 96 × 96 window of four 48 × 48 sections: terrain `0xC070D0`, floor `0xC40988`, explored `0xC19B70`, indexed x × 96 + y.
+The world is 9 sections wide and 10 high.
+After each step, the outdoor move code (`0x497340`) moves the window one section west, east, north or south (`0x428410`, `0x428AD0`, `0x4290B0`, `0x429690`) when the party's window position is below 9 or above 86 on that axis and the window's corner, 0 to 7 across and 0 to 8 down, isn't at the world's edge.
+So `goto` takes a position anywhere in the world: while it is beyond the window or unexplored, each step heads for the explored tile the party can reach that is nearest it (`far_goal`), and the window moves on as the party nears its edge.
 The party's window position is at `0xC60564` and the window's corner section at `0xC60560`; world coordinates are corner × 48 + position.
 The loaded sections are at `0xBF3B78 + slot × 0x203C`, with 8 town entrance rectangles at +0x1C2C and their town numbers at +0x1C6C.
 The party enters the town when a move ends inside a rectangle (`0x492270`), so every tile the party can step onto in it is an entrance, not only the one drawn as the entrance.

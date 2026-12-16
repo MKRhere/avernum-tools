@@ -1,6 +1,6 @@
 /*
- * goto: walks the party to a position in the current town or the loaded
- * outdoor area, over tiles it has explored.
+ * goto: walks the party to a position in the current town or the outdoor
+ * world, over tiles it has explored.
  *
  * Before each step the agent plans the shortest route again, so creatures that
  * moved and doors that opened are taken into account. The route keeps off
@@ -267,6 +267,50 @@ static void plan_route_steps(int x, int y)
 	}
 }
 
+/* The distance between two positions in steps on open ground: diagonal steps count as one. */
+static int straight_distance(int x, int y, int to_x, int to_y)
+{
+	int dx = to_x > x ? to_x - x : x - to_x, dy = to_y > y ? to_y - y : y - to_y;
+
+	return dx > dy ? dx : dy;
+}
+
+/*
+ * Where goto heads for a target outside the loaded outdoor area, or not yet
+ * explored in it: the explored tile the party can reach that is nearest the
+ * target, fewest steps first among equals. On the way the game loads the
+ * sections ahead once the party is within 9 tiles of the area's edge, and the
+ * next step looks again. Returns 0 when no tile is nearer than the party's own.
+ */
+static int far_goal(int x, int y, int target_x, int target_y, int *goal_x, int *goal_y)
+{
+	int size = route_size(), best = -1, best_distance = straight_distance(x, y, target_x, target_y), tile;
+
+	plan_route_steps(x, y);
+	for (tile = 0; tile < size * size; tile++) {
+		int distance;
+
+		if (route_steps[tile] <= 0)
+			continue;
+		distance = straight_distance(tile / size, tile % size, target_x, target_y);
+		if (distance < best_distance || (distance == best_distance && best >= 0 && route_steps[tile] < route_steps[best])) {
+			best = tile;
+			best_distance = distance;
+		}
+	}
+	if (best < 0)
+		return 0;
+	*goal_x = best / size;
+	*goal_y = best % size;
+	return 1;
+}
+
+/* Whether a target, in route positions, is in the loaded area and explored, so goto can plan its route to it. */
+static int target_in_reach(int x, int y)
+{
+	return x >= 0 && y >= 0 && x < route_size() && y < route_size() && route_seen(x, y);
+}
+
 /* Whether a tile is explored ground the party can stand on, next to unexplored ground that a step from it can reach. */
 static int on_frontier(int x, int y)
 {
@@ -430,10 +474,20 @@ static enum step_result goto_step(struct action *action)
 	if (!stopped && action->stage >= action->limit)
 		stopped = "step limit";
 	if (!stopped) {
+		int goal_x, goal_y;
+
 		map_offset(&offset_x, &offset_y);
-		remaining = plan(x - offset_x, y - offset_y, action->values[0] - offset_x, action->values[1] - offset_y, &dx, &dy);
-		if (remaining < 0)
-			stopped = "no route";
+		goal_x = action->values[0] - offset_x;
+		goal_y = action->values[1] - offset_y;
+		/* Outdoors a target beyond the loaded area, or not yet explored in it, is approached over the nearest explored ground. */
+		if (GAME_I16(MODE) == MODE_OUTDOORS && !target_in_reach(goal_x, goal_y) &&
+			!far_goal(x - offset_x, y - offset_y, goal_x, goal_y, &goal_x, &goal_y))
+			stopped = "no closer route";
+		if (!stopped) {
+			remaining = plan(x - offset_x, y - offset_y, goal_x, goal_y, &dx, &dy);
+			if (remaining < 0)
+				stopped = "no route";
+		}
 	}
 	/*
 	 * The route keeps the leader off ground that hurts and spell fields, so only
@@ -483,10 +537,16 @@ static enum step_result goto_step(struct action *action)
 	if (strcmp(stopped, "arrived") != 0 && strcmp(stopped, "no route") != 0 && top_dialog() < 0 &&
 		GAME_I16(MODE) == action->values[4]) {
 		map_offset(&offset_x, &offset_y);
-		remaining = plan(x - offset_x, y - offset_y, action->values[0] - offset_x, action->values[1] - offset_y, &dx, &dy);
-		if (remaining > 0) {
-			json_key(action->out, "steps_left");
-			json_write_int(action->out, remaining);
+		if (target_in_reach(action->values[0] - offset_x, action->values[1] - offset_y)) {
+			remaining = plan(x - offset_x, y - offset_y, action->values[0] - offset_x, action->values[1] - offset_y, &dx, &dy);
+			if (remaining > 0) {
+				json_key(action->out, "steps_left");
+				json_write_int(action->out, remaining);
+			}
+		} else {
+			/* A route beyond the loaded area or over unexplored ground can't be counted, so the straight distance is given. */
+			json_key(action->out, "distance_left");
+			json_write_int(action->out, straight_distance(x, y, action->values[0], action->values[1]));
 		}
 	}
 	if (GAME_I16(MODE) != MODE_COMBAT)
@@ -500,7 +560,7 @@ static enum step_result goto_step(struct action *action)
 int goto_begin(struct action *action)
 {
 	int position = json_get(action->request, 0, "position");
-	int mode = GAME_I16(MODE), x, y, offset_x, offset_y;
+	int mode = GAME_I16(MODE), x, y, offset_x, offset_y, loaded;
 
 	if (mode != MODE_OUTDOORS && mode != MODE_TOWN) {
 		fail(action, mode == MODE_COMBAT ? "goto doesn't work in combat; use move" : "no game is in progress");
@@ -521,12 +581,17 @@ int goto_begin(struct action *action)
 	x = json_int(action->request, json_element(action->request, position, 0), -1);
 	y = json_int(action->request, json_element(action->request, position, 1), -1);
 	map_offset(&offset_x, &offset_y);
-	if (x - offset_x < 0 || y - offset_y < 0 || x - offset_x >= route_size() || y - offset_y >= route_size()) {
-		fail(action, mode == MODE_OUTDOORS ? "the position is outside the loaded outdoor area; go closer first" :
-			"the position is outside the town");
+	loaded = x - offset_x >= 0 && y - offset_y >= 0 && x - offset_x < route_size() && y - offset_y < route_size();
+	/* Outdoors a position beyond the loaded area is approached as the game loads the sections on the way. */
+	if (mode == MODE_OUTDOORS && (x < 0 || y < 0 || x >= OUTDOOR_SECTIONS_WIDE * 48 || y >= OUTDOOR_SECTIONS_HIGH * 48)) {
+		fail(action, "the position is outside the world");
 		return 0;
 	}
-	if (!route_seen(x - offset_x, y - offset_y)) {
+	if (mode == MODE_TOWN && !loaded) {
+		fail(action, "the position is outside the town");
+		return 0;
+	}
+	if (loaded && !route_seen(x - offset_x, y - offset_y)) {
 		fail(action, mode == MODE_TOWN && town_seen(x, y) ?
 			"the party has seen only the edge of that position, such as a wall's face, not the ground on it" :
 			"the party hasn't explored that position");
@@ -567,10 +632,11 @@ int goto_begin(struct action *action)
 	action->values[LEAVE_ADJACENT_ENEMY] =
 		json_bool(action->request, json_get(action->request, 0, "leave_adjacent_enemy"), 0);
 	if (action->values[LEAVE_ADJACENT_ENEMY]) {
-		int party_x, party_y;
+		int party_x, party_y, goal_x = x - offset_x, goal_y = y - offset_y;
 
 		party_position(&party_x, &party_y);
-		if (!free_attack_on_route(party_x - offset_x, party_y - offset_y, x - offset_x, y - offset_y, action->limit)) {
+		if ((!loaded && !far_goal(party_x - offset_x, party_y - offset_y, goal_x, goal_y, &goal_x, &goal_y)) ||
+			!free_attack_on_route(party_x - offset_x, party_y - offset_y, goal_x, goal_y, action->limit)) {
 			fail(action, "leave_adjacent_enemy is only for a walk with a step that gives an enemy a free attack, and the "
 				"route has none, so leave it out");
 			return 0;
