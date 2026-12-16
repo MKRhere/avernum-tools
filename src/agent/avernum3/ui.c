@@ -747,7 +747,12 @@ void write_spell_list(struct json_writer *out, int pc, int priest, int uncastabl
 /* Whether an entry is offered to a party member; it also records abilities that traits give, as the game's list does. */
 #define ability_available GAME_FUNCTION(0x47DA60, uint8_t, int, int)
 
-/* The potion recipes (Make a Potion): 17, named by string 7501 + r with the effect at 7518 + r. */
+/*
+ * The potion recipes (Make a Potion): 17, named by string 7501 + r with the
+ * effect at 7518 + r. A shop's entry 500 + r sells recipe r under the same name
+ * (0x469070 reads string list 25, item r + 1, which 0x4A5F60 makes string
+ * 25 * 300 + r + 1).
+ */
 #define RECIPE_COUNT 17
 #define RECIPE_NAMES 7501
 #define RECIPE_EFFECTS 7518
@@ -785,6 +790,15 @@ void write_abilities(struct json_writer *out, int pc)
 		json_object_end(out);
 	}
 	json_array_end(out);
+}
+
+int recipe_name(int recipe, char *name, int size)
+{
+	if (recipe < 0 || recipe >= RECIPE_COUNT) {
+		name[0] = '\0';
+		return 0;
+	}
+	return game_string(RECIPE_NAMES + recipe, name, size);
 }
 
 void write_recipes(struct json_writer *out, int pc)

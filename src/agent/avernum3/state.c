@@ -521,9 +521,14 @@ void write_shop_entry_name(struct json_writer *out, int code)
 		write_item_name(out, code, 1);
 		return;
 	}
-	if (code >= 500 && code < 600)
-		snprintf(name, sizeof(name), "potion recipe %d", code - 500);
-	else if (code >= 600 && code < 700)
+	if (code >= 500 && code < 600) {
+		char recipe[48];
+
+		if (recipe_name(code - 500, recipe, sizeof(recipe)))
+			snprintf(name, sizeof(name), "recipe: %s", recipe);
+		else
+			snprintf(name, sizeof(name), "potion recipe %d", code - 500);
+	} else if (code >= 600 && code < 700)
 		snprintf(name, sizeof(name), "training: %s", skill_name(code - 600) ? skill_name(code - 600) : "?");
 	else if (code >= 700 && code < 708)
 		snprintf(name, sizeof(name), "%s", healer_services[code - 700]);

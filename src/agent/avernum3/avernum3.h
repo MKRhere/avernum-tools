@@ -135,6 +135,8 @@ void ability_name(int ability, char *name, int size);
 /* The abilities list and the potion recipes a party member is offered, with the keys that choose them. */
 void write_abilities(struct json_writer *out, int pc);
 void write_recipes(struct json_writer *out, int pc);
+/* The name of potion recipe r, which a shop sells as entry 500 + r; returns 0 when there is no such recipe. */
+int recipe_name(int recipe, char *name, int size);
 /* The open spell list: the spells the party member can cast, with the keys that choose them. */
 void write_spell_menu(struct json_writer *out, int pc, int priest);
 /*
