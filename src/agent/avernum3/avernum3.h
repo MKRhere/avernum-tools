@@ -45,6 +45,16 @@ void answer_file_dialog(const char *path);
 /* Whether the path passed to answer_file_dialog is still waiting for a dialog. */
 int file_dialog_answer_pending(void);
 
+/* Where the game's input came from: the agent's queue, which the tools fill, or the player. */
+enum {
+	INPUT_FROM_TOOLS = 1,
+	INPUT_FROM_PLAYER = 2,
+};
+/* The sources of the input the game took since the last call, which this clears; record_events calls it once per check. */
+int take_input_sources(void);
+/* The source of the message the game is handling, or 0 for one that isn't input, such as a timer. */
+int current_message_source(void);
+
 /* The window that gets keys: the top open game dialog, or the main window. */
 HWND key_window(void);
 HWND main_window(void);
@@ -92,6 +102,8 @@ int command_begin(struct action *action, const char *op);
 
 /* events.c: records what changed since the last call, for the events request; called when the game waits for input. */
 void record_events(void);
+/* Starts an event, with by: whether the changes followed the tools' input, the player's, or both. */
+struct json_writer *begin_event(const char *kind);
 /* The dialog button with this number in the dialog on top was picked; called as the game takes it. */
 void note_dialog_choice(int number);
 /* Conversation option number, with this text, was picked; called as the game takes it. */

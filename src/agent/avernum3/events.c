@@ -112,6 +112,31 @@ static void quests_member(struct json_writer *out)
 		write_quests(out);
 }
 
+/* Where the input that the current check follows came from (INPUT_FROM_ bits), taken as each check starts. */
+static int check_sources;
+
+/*
+ * by: tools when the changes followed input from the agent's tools, player
+ * when they followed the player's keys and clicks, both when the two came
+ * together, and nothing when they followed neither, such as a timer.
+ */
+static void write_by(struct json_writer *out, int sources)
+{
+	if (!sources)
+		return;
+	json_key(out, "by");
+	json_write_string(out, sources == (INPUT_FROM_TOOLS | INPUT_FROM_PLAYER) ? "both" :
+		sources == INPUT_FROM_TOOLS ? "tools" : "player");
+}
+
+struct json_writer *begin_event(const char *kind)
+{
+	struct json_writer *out = event_begin(kind);
+
+	write_by(out, check_sources);
+	return out;
+}
+
 /*
  * A choice, recorded as the game takes it (backend.c): before the dialog
  * closes or the conversation's next node shows, which record_events finds
@@ -125,7 +150,9 @@ void note_dialog_choice(int number)
 	/* A key or click that hits a text or picture rather than a button picks nothing. */
 	if (item < 0)
 		return;
+	/* Recorded while the game handles the key or click itself, whose source is known. */
 	out = event_begin("chose");
+	write_by(out, current_message_source());
 	json_key(out, "button");
 	json_write_int(out, number);
 	json_key(out, "label");
@@ -137,6 +164,7 @@ void note_talk_choice(int option, const char *text)
 {
 	struct json_writer *out = event_begin("chose");
 
+	write_by(out, current_message_source());
 	json_key(out, "option");
 	json_write_int(out, option);
 	json_key(out, "text");
@@ -171,7 +199,7 @@ static int record_change(const char *kind, struct buffer *last, void (*write)(st
 	buffer_append(last, current.data, current.length);
 	if (!changed || !started || current.length <= 2)
 		return 0;
-	write(event_begin(kind));
+	write(begin_event(kind));
 	event_end();
 	return 1;
 }
@@ -188,7 +216,7 @@ static int record_log(void)
 		if (!length || log_line_routine(text))
 			continue;
 		if (!out) {
-			out = event_begin("log");
+			out = begin_event("log");
 			json_key(out, "lines");
 			json_array_begin(out);
 		}
@@ -210,7 +238,7 @@ static int record_mode_and_area(void)
 	if (playing(mode))
 		area_name(area, sizeof(area));
 	if (started && mode != last_mode) {
-		struct json_writer *out = event_begin("mode");
+		struct json_writer *out = begin_event("mode");
 
 		write_mode(out, mode);
 		if (mode == MODE_COMBAT)
@@ -219,7 +247,7 @@ static int record_mode_and_area(void)
 		recorded = 1;
 	}
 	if (started && area[0] && strcmp(area, last_area) != 0) {
-		struct json_writer *out = event_begin("area");
+		struct json_writer *out = begin_event("area");
 
 		json_key(out, "area");
 		json_write_string(out, area);
@@ -245,7 +273,7 @@ static int record_conversation_end(void)
 	talking = screen == SCREEN_TALK || (talking && screen == SCREEN_SHOP);
 	if (!ended)
 		return 0;
-	event_begin("conversation_ended");
+	begin_event("conversation_ended");
 	event_end();
 	return 1;
 }
@@ -259,7 +287,7 @@ static int record_party(void)
 
 		/* A member that joins or leaves, as when a game is loaded, isn't news. */
 		if (started && status != last_status[pc] && status != 0 && last_status[pc] != 0) {
-			struct json_writer *out = event_begin("party");
+			struct json_writer *out = begin_event("party");
 
 			json_key(out, "name");
 			write_game_text(out, (const char *)creature(pc) + CREATURE_NAME, CREATURE_NAME_SIZE);
@@ -359,7 +387,7 @@ static int record_trade(void)
 		struct json_writer *out = NULL;
 
 		if (gold < last_gold) {
-			out = event_begin("purchase");
+			out = begin_event("purchase");
 			json_key(out, "paid");
 			json_write_int(out, last_gold - gold);
 			if (message[0]) {
@@ -368,12 +396,12 @@ static int record_trade(void)
 			}
 			write_items_gained(out, last_items, items);
 		} else if (gold > last_gold) {
-			out = event_begin("sale");
+			out = begin_event("sale");
 			json_key(out, "price");
 			json_write_int(out, gold - last_gold);
 			write_items_gained(out, items, last_items);
 		} else if (message[0] && strcmp(message, last_shop_message) != 0) {
-			out = event_begin("shop_message");
+			out = begin_event("shop_message");
 			json_key(out, "message");
 			json_write_string(out, message);
 		}
@@ -563,7 +591,7 @@ static int record_inventory(int sold)
 	if (!given_count && !equipped_count && !unequipped_count && !used_count && !dropped_count)
 		return 0;
 	{
-		struct json_writer *out = event_begin("inventory");
+		struct json_writer *out = begin_event("inventory");
 
 		write_moves(out, "used", used, used_count, 0, last_items);
 		write_moves(out, "given", given, given_count, 1, items);
@@ -590,7 +618,7 @@ static int find_entry(const struct shop_entry *entries, int code)
 static struct json_writer *shop_change(struct json_writer **out)
 {
 	if (!*out)
-		*out = event_begin("shop_changed");
+		*out = begin_event("shop_changed");
 	return *out;
 }
 
@@ -617,7 +645,7 @@ static int record_shop(void)
 		}
 	}
 	if (started && open && (!last_shop_open || strcmp(title, last_shop_title) != 0)) {
-		out = event_begin("shop");
+		out = begin_event("shop");
 		json_key(out, "shop");
 		write_shop(out);
 	} else if (started && open) {
@@ -714,6 +742,7 @@ void record_events(void)
 
 	if (!started)
 		last_log = log_position();
+	check_sources = take_input_sources();
 	recorded |= record_log();
 	recorded |= record_mode_and_area();
 	recorded |= record_party();

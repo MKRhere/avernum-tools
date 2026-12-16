@@ -87,6 +87,8 @@ var events: json.Buffer = .{};
 var event_count: usize = 0;
 var lines: [max_lines]json.Buffer = @splat(.{});
 var line_count: usize = 0;
+/// The by of those lines, as JSON, or empty for a game that doesn't tell it; lines with another by start a new log event.
+var lines_by: json.Buffer = .{};
 var missed: i64 = 0;
 /// Whether an event worth telling at once waits.
 var urgent = false;
@@ -160,6 +162,10 @@ fn closeLines() void {
 	out.objectBegin();
 	out.key("kind");
 	out.string("log");
+	if (lines_by.items().len > 0) {
+		out.key("by");
+		out.raw(lines_by.items());
+	}
 	out.key("lines");
 	out.arrayBegin();
 	const first = line_count -| max_lines;
@@ -211,7 +217,14 @@ fn takeEvents(message: *const json.Json, list: c_int, time: u32) void {
 
 		if (message.equals(message.get(event, "kind"), "log")) {
 			const event_lines = message.get(event, "lines");
+			const by = message.get(event, "by");
+			const source = if (by >= 0) rawValue(message, by) else "";
 			var line: c_int = 0;
+
+			if (line_count > 0 and !std.mem.eql(u8, source, lines_by.items()))
+				closeLines();
+			lines_by.clear();
+			lines_by.append(source);
 			while (message.element(event_lines, line) >= 0) : (line += 1)
 				addLine(rawValue(message, message.element(event_lines, line)), time);
 		} else {

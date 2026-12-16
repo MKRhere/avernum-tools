@@ -41,6 +41,16 @@ static void restore_hooks(void);
 /* How many calls of the GetMessageA hook are running; a dialog opened from the hook enters it again. */
 static volatile LONG hook_depth;
 
+/* Where the game's input came from, INPUT_FROM_ bits: gathered until the next check, and for the message being handled. */
+static int sources_since_check, message_from;
+/*
+ * Whether the last input was the tools' key press. The game's TranslateMessage
+ * makes a WM_CHAR of a WM_KEYDOWN, such as Escape's, and posts it to the game's
+ * own queue, where it would look like the player's; the agent hands over input
+ * only when that queue is empty, so the character comes next.
+ */
+static int tools_key_down;
+
 static struct input {
 	HWND window;
 	/* 0 for a call of function. */
@@ -427,6 +437,10 @@ static enum take_result take_input(MSG *message)
 	input = &inputs[input_first];
 	input_first = (input_first + 1) % MAX_INPUT;
 	input_count--;
+	/* Before a call runs, since a dialog it opens is checked inside it. */
+	sources_since_check |= INPUT_FROM_TOOLS;
+	message_from = INPUT_FROM_TOOLS;
+	tools_key_down = !input->function && input->message == WM_KEYDOWN;
 
 	if (input->function) {
 		void (*function)(void *) = input->function;
@@ -491,6 +505,43 @@ static int queue_has_messages(void)
 	return PeekMessageA(&message, NULL, 0, 0, PM_NOREMOVE | PM_NOYIELD);
 }
 
+/*
+ * Where the game's input came from: the agent's queue, which the tools fill,
+ * or the player. The agent gives the game input only when its message queue
+ * is empty, one message or call at a time, and record_events runs each time
+ * the queue is empty, so each check sees what followed the input since the
+ * one before. sources_since_check gathers the sources until the next check
+ * takes them; message_from is the source of the message the game is handling.
+ * The game also takes a key or click off the queue in 0x438B00, only to learn
+ * that one came to cut something short, and in 0x454E10 to throw them away;
+ * neither passes this hook.
+ */
+int take_input_sources(void)
+{
+	int sources = sources_since_check;
+
+	sources_since_check = 0;
+	return sources;
+}
+
+int current_message_source(void)
+{
+	return message_from;
+}
+
+/* Keys and mouse buttons, which act; mouse moves and timers don't. */
+static int player_input(UINT message)
+{
+	switch (message) {
+	case WM_KEYDOWN: case WM_SYSKEYDOWN: case WM_CHAR:
+	case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_RBUTTONDOWN: case WM_RBUTTONUP:
+	case WM_MBUTTONDOWN: case WM_MBUTTONUP: case WM_LBUTTONDBLCLK: case WM_RBUTTONDBLCLK: case WM_MOUSEWHEEL:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
 /* Where the game called GetMessageA from, in the hook call that is running. */
 static uintptr_t caller;
 
@@ -544,6 +595,14 @@ static BOOL WINAPI hooked_GetMessageA(MSG *message, HWND window, UINT first, UIN
 		result = real_get_message(message, window, first, last);
 		if (result > 0 && !message->hwnd && message->message == wake_message)
 			continue;
+		if (result > 0 && message->message == WM_CHAR && tools_key_down)
+			message_from = INPUT_FROM_TOOLS;
+		else
+			message_from = result > 0 && player_input(message->message) ? INPUT_FROM_PLAYER : 0;
+		/* A key that makes no character, such as an arrow, leaves the flag set until the player's own key. */
+		if (message_from)
+			tools_key_down = 0;
+		sources_since_check |= message_from;
 		InterlockedDecrement(&hook_depth);
 		return result;
 	}

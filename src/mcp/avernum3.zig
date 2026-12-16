@@ -599,6 +599,8 @@ const tools = [_]Tool{
 			\\party (a party member's status changing, such as dying),
 			\\beams (in a beam puzzle, on tiles the party has seen: mirror_moved, from and to, or mirrors_removed and mirrors_added; changed, pieces that turned into others, such as a receiver charged into an energy source or a broken projector; paths, the beams whose path changed, as map gives them; and stopped, the projectors that no longer fire),
 			\\{[last_events]s}
+			\\An event has by: tools when it followed input from these tools (this session's calls, or another client's), player when it followed the player's keys and clicks, and both when the two came in together; an event that followed neither, such as one a timer brought, has no by.
+			\\What follows an input counts as its: a monster that attacks after the party's step comes with that step's by.
 		, .{ .log_event = watch.log_event, .common_events = watch.common_events, .last_events = watch.last_events }),
 			\\mode, area, position, each member's health and spell points, the party's gold, and in combat the acting member and the enemies' names.
 		),
