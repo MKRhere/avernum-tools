@@ -92,6 +92,10 @@ int command_begin(struct action *action, const char *op);
 
 /* events.c: records what changed since the last call, for the events request; called when the game waits for input. */
 void record_events(void);
+/* The dialog button with this number in the dialog on top was picked; called as the game takes it. */
+void note_dialog_choice(int number);
+/* Conversation option number, with this text, was picked; called as the game takes it. */
+void note_talk_choice(int option, const char *text);
 
 /* ui.c */
 int game_string(int id, char *text, int size);
@@ -109,6 +113,8 @@ void write_dialog_button_label(struct json_writer *out, int item);
 void write_dialog(struct json_writer *out);
 /* The text of conversation option i into text; returns 0 if the option isn't shown. */
 int talk_option(int i, char *text, int size);
+/* The conversation option whose rectangle holds a point, as the game tests it, or -1. */
+int talk_option_at(int x, int y);
 void write_conversation(struct json_writer *out);
 int targeting(void);
 /* The letter that targets a map position, or 0. */

@@ -112,6 +112,38 @@ static void quests_member(struct json_writer *out)
 		write_quests(out);
 }
 
+/*
+ * A choice, recorded as the game takes it (backend.c): before the dialog
+ * closes or the conversation's next node shows, which record_events finds
+ * only later, so the choice comes before what it led to.
+ */
+void note_dialog_choice(int number)
+{
+	int slot = top_dialog(), item = slot >= 0 ? dialog_button(slot, number) : -1;
+	struct json_writer *out;
+
+	/* A key or click that hits a text or picture rather than a button picks nothing. */
+	if (item < 0)
+		return;
+	out = event_begin("chose");
+	json_key(out, "button");
+	json_write_int(out, number);
+	json_key(out, "label");
+	write_dialog_button_label(out, item);
+	event_end();
+}
+
+void note_talk_choice(int option, const char *text)
+{
+	struct json_writer *out = event_begin("chose");
+
+	json_key(out, "option");
+	json_write_int(out, option);
+	json_key(out, "text");
+	json_write_string(out, text);
+	event_end();
+}
+
 /* Writes the members that write writes into buffer, as an object. */
 static void capture(struct buffer *buffer, void (*write)(struct json_writer *out))
 {
@@ -197,6 +229,25 @@ static int record_mode_and_area(void)
 	last_mode = mode;
 	strcpy(last_area, area);
 	return recorded;
+}
+
+/*
+ * The end of a conversation: the screen leaves it for anything but a shop,
+ * which a conversation opens and comes back to when the shop closes. Escape,
+ * the end button and an option that ends it all close it this way.
+ */
+static int record_conversation_end(void)
+{
+	static int talking;
+	int screen = GAME_I16(SCREEN), ended;
+
+	ended = started && talking && screen != SCREEN_TALK && screen != SCREEN_SHOP;
+	talking = screen == SCREEN_TALK || (talking && screen == SCREEN_SHOP);
+	if (!ended)
+		return 0;
+	event_begin("conversation_ended");
+	event_end();
+	return 1;
 }
 
 static int record_party(void)
@@ -668,6 +719,7 @@ void record_events(void)
 	recorded |= record_party();
 	recorded |= record_change("dialog", &last_dialog, dialog_member);
 	recorded |= record_change("conversation", &last_conversation, conversation_member);
+	recorded |= record_conversation_end();
 	for (pc = 0; pc < PARTY_SIZE; pc++)
 		for (slot = 0; slot < CREATURE_ITEM_COUNT; slot++)
 			items[pc][slot] = load_item(item_slot(pc, slot));

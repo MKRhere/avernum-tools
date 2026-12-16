@@ -304,6 +304,13 @@ The keys `1` to `8` choose an option and Escape ends the conversation.
 The node handler `0x419070` draws the two texts and the options through `0x464E30`, which only passes them on to `0x464E60(text 1, text 2, options, 0, 0)`.
 A text built in code, such as gold handed out or a refusal, has the id −1 and lives only in the handler's stack, so the agent replaces `0x464E30` with a jump to a copy of its own.
 
+For `watch`'s `chose`, the agent redirects the calls that find what a key or click picks, and records the pick before the game acts on it (`backend.c`):
+
+- The dialog engine's input handler `0x498F10` finds the item a key, a character or a click hits with `0x421390`, `0x421530` and `0x4212A0` (calls at `0x499689`, `0x4996A7`, `0x4996D9` and `0x499712`), which return the dialog's template, or −1, and write the item's number in the dialog, the `number` the state gives a button, through their last argument.
+- Every conversation option is picked through `0x41DAD0(x, y, …)`, which tests the point against each option's rectangle at `0xC56320` with `PtInRect` and runs the option's node: from the click handler (`0x491869`), which takes 235 off a click's y in the conversation area `[0xC0A4D0]`, and from the key handler (`0x495F97`, `0x495FD7`), which turns the keys `1` to `8` into a point in that option.
+
+Each redirected call checks that its site still calls the game's function before changing it, and the agent puts the calls back when it unloads; a wrapper on the stack keeps the agent loaded like the `GetMessageA` hook does, since the game may open a dialog inside the call it wraps.
+
 Look, talk, missiles and spells list their targets as 50 x, y pairs at `0xC67DE4` (window positions outdoors), and put the letter `a` + i on entry i of the first 26.
 A letter key clicks the target's tile through the click handler `0x491680(x, y, 0, -1, 0, 0)`: `0x431640` gives the tile's rectangle in the view, and the click lands at its left + 0x17, top + 0x18.
 A click in these modes only counts inside the tile of an entry (`0x492420`), so open ground and water can't be looked at, and the entries after the 26th can only be clicked.

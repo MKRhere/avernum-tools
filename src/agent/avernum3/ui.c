@@ -329,6 +329,21 @@ static void write_talk_text(struct json_writer *out, int id, int second)
 		json_write_string(out, text);
 }
 
+int talk_option_at(int x, int y)
+{
+	int i;
+
+	/* As 0x41DAD0 tests them, with PtInRect (0x4A6570): right and bottom are outside. */
+	for (i = 0; i < 8; i++) {
+		RECT rect;
+
+		memcpy(&rect, (const void *)(uintptr_t)(TALK_OPTION_RECTS + i * sizeof(RECT)), sizeof(rect));
+		if (rect.right > 0 && x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom)
+			return i;
+	}
+	return -1;
+}
+
 int talk_option(int i, char *text, int size)
 {
 	int personality = GAME_I16(TALK_PERSONALITY);

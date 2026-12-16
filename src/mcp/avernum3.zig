@@ -588,6 +588,8 @@ const tools = [_]Tool{
 			\\{[log_event]s}
 			\\{[common_events]s}
 			\\dialog and conversation (what the game shows, with its text and options, as state gives them),
+			\\chose (a dialog button or conversation option picked, by the player or by choose: button and label, or option and text; it comes before what it led to),
+			\\conversation_ended (the conversation closing, by an option, the end button or escape),
 			\\shop (a shop opening, with its title, shopper and entries as state gives them),
 			\\shop_changed (what changed in the open shop: another shopper; gone, the entries no longer offered, such as one that sold out; added, new entries; changed, entries whose price or name changed),
 			\\purchase (gold spent while a shop is open: paid, the shop's line as message, the items that came into a pack with the pc that got them, and the gold left),

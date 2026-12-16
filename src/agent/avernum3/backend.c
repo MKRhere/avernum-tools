@@ -117,6 +117,153 @@ static void unpatch_talk_draw(void)
 	talk_patch = 0;
 }
 
+/*
+ * Calls in the game redirected to the agent, so that watch learns which
+ * dialog button or conversation option was picked, by the player or by
+ * choose. Each wrapper calls the game's own function, which does everything
+ * it did before, and tells events.c what was picked.
+ *
+ * The dialog engine's input handler (0x498F10) finds the item a key, a
+ * character or a click hits with 0x421390, 0x421530 and 0x4212A0, which
+ * return the dialog's template, or -1 for none, and write the item's number
+ * in the dialog through their last argument. The conversation's option clicks
+ * (0x491869, from the click handler) and option keys (0x495F97 and 0x495FD7,
+ * from the key handler, which turns a key into a point in its option) all go
+ * through 0x41DAD0(x, y, ...), which tests the point against each option's
+ * rectangle.
+ */
+#define dialog_key_item GAME_FUNCTION(0x421390, int, int, int, int, int16_t *)
+#define dialog_char_item GAME_FUNCTION(0x421530, int, int, int, int, int16_t *)
+#define dialog_click_item GAME_FUNCTION(0x4212A0, int, int, int, int, int, int, int16_t *)
+#define talk_click GAME_FUNCTION(0x41DAD0, int, int, int, int, int)
+
+/*
+ * A wrapper on the stack keeps the agent loaded, as a call of the GetMessageA
+ * hook does, since the game may open a dialog inside the call it wraps, and
+ * an unload asked for meanwhile finishes when the last of them returns.
+ */
+static void enter_wrapper(void)
+{
+	InterlockedIncrement(&hook_depth);
+}
+
+static void leave_wrapper(void)
+{
+	if (InterlockedDecrement(&hook_depth) == 0 && agent_unloading())
+		agent_released();
+}
+
+static int __cdecl hooked_dialog_key_item(int window, int key, int c, int16_t *item)
+{
+	int dialog;
+
+	enter_wrapper();
+	dialog = dialog_key_item(window, key, c, item);
+	if ((int16_t)dialog >= 0)
+		note_dialog_choice(*item);
+	leave_wrapper();
+	return dialog;
+}
+
+static int __cdecl hooked_dialog_char_item(int window, int character, int c, int16_t *item)
+{
+	int dialog;
+
+	enter_wrapper();
+	dialog = dialog_char_item(window, character, c, item);
+	if ((int16_t)dialog >= 0)
+		note_dialog_choice(*item);
+	leave_wrapper();
+	return dialog;
+}
+
+static int __cdecl hooked_dialog_click_item(int window, int x, int y, int flags, int e, int16_t *item)
+{
+	int dialog;
+
+	enter_wrapper();
+	dialog = dialog_click_item(window, x, y, flags, e, item);
+	if ((int16_t)dialog >= 0)
+		note_dialog_choice(*item);
+	leave_wrapper();
+	return dialog;
+}
+
+static int __cdecl hooked_talk_click(int x, int y, int c, int d)
+{
+	int option = GAME_I16(SCREEN) == SCREEN_TALK ? talk_option_at(x, y) : -1, result;
+	char text[GAME_TEXT_SIZE(TALK_OPTION_TEXT_SIZE)];
+
+	enter_wrapper();
+	/* Read before the call, which replaces the options with the next node's. */
+	if (option >= 0 && !talk_option(option, text, sizeof(text)))
+		option = -1;
+	/* Told before the call, which may open a dialog whose own events come after the choice that led to it. */
+	if (option >= 0)
+		note_talk_choice(option + 1, text);
+	result = talk_click(x, y, c, d);
+	leave_wrapper();
+	return result;
+}
+
+static struct call_patch {
+	uintptr_t site, target;
+	void *wrapper;
+	int patched;
+} call_patches[] = {
+	{0x499689u, 0x421390u, (void *)hooked_dialog_key_item, 0},
+	{0x4996A7u, 0x421530u, (void *)hooked_dialog_char_item, 0},
+	{0x4996D9u, 0x4212A0u, (void *)hooked_dialog_click_item, 0},
+	{0x499712u, 0x4212A0u, (void *)hooked_dialog_click_item, 0},
+	{0x491869u, 0x41DAD0u, (void *)hooked_talk_click, 0},
+	{0x495F97u, 0x41DAD0u, (void *)hooked_talk_click, 0},
+	{0x495FD7u, 0x41DAD0u, (void *)hooked_talk_click, 0},
+};
+static int calls_patched;
+
+/* The offset a CALL at site takes to reach target. */
+static int32_t call_offset(uintptr_t site, uintptr_t target)
+{
+	return (int32_t)(target - (site + 5));
+}
+
+/* Runs on the game thread; a site whose code isn't a CALL of the expected function is left alone. */
+static void patch_calls(void)
+{
+	size_t i;
+
+	for (i = 0; i < sizeof(call_patches) / sizeof(call_patches[0]); i++) {
+		struct call_patch *patch = &call_patches[i];
+		BYTE *code = (BYTE *)patch->site;
+		int32_t offset;
+
+		memcpy(&offset, code + 1, sizeof(offset));
+		if (code[0] != 0xE8 || offset != call_offset(patch->site, patch->target))
+			continue;
+		offset = call_offset(patch->site, (uintptr_t)patch->wrapper);
+		write_code(code + 1, &offset, sizeof(offset));
+		patch->patched = 1;
+	}
+	calls_patched = 1;
+}
+
+static void unpatch_calls(void)
+{
+	size_t i;
+
+	for (i = 0; i < sizeof(call_patches) / sizeof(call_patches[0]); i++) {
+		struct call_patch *patch = &call_patches[i];
+
+		if (patch->patched) {
+			int32_t offset = call_offset(patch->site, patch->target);
+
+			write_code((BYTE *)patch->site + 1, &offset, sizeof(offset));
+			patch->patched = 0;
+		}
+	}
+	calls_patched = 0;
+}
+
 HWND main_window(void)
 {
 	return (HWND)(uintptr_t)GAME_U32(MAIN_WINDOW);
@@ -360,6 +507,8 @@ static BOOL WINAPI hooked_GetMessageA(MSG *message, HWND window, UINT first, UIN
 	InterlockedIncrement(&hook_depth);
 	if (!talk_patch && !agent_unloading())
 		patch_talk_draw();
+	if (!calls_patched && !agent_unloading())
+		patch_calls();
 	if (keyboard_changed) {
 		SetKeyboardState(saved_keyboard);
 		keyboard_changed = 0;
@@ -368,6 +517,7 @@ static BOOL WINAPI hooked_GetMessageA(MSG *message, HWND window, UINT first, UIN
 		if (agent_unloading()) {
 			restore_hooks();
 			unpatch_talk_draw();
+			unpatch_calls();
 			/* WM_NULL does nothing; the game's next call goes straight to GetMessageA. */
 			memset(message, 0, sizeof(*message));
 			message->message = WM_NULL;
