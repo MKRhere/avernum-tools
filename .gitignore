@@ -1,3 +1,5 @@
 build/
 .zig-cache/
 zig-out/
+app/node_modules/
+app/data/
