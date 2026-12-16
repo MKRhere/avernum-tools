@@ -323,6 +323,10 @@ A dialog slot (15 of them) is open while its i16 at `0xC6C32A` is 0 or above; th
 Its 500 items share arrays by template id: text at `0xC508C8` and `0xC67F80`, keys at `0xC5C31C`, rectangles at `0xBFE0F0`.
 Template buttons take their labels from `0x4B83A8`; the custom choice dialog (900), used for locked doors and special encounters, from string resources 300 onwards.
 
+Once no party member is alive (`0x436DC0`), the click handler opens the death screen (`0x491E58` calls `0x497340`): dialog 1072, or 1085 after the game is won, asking "Care to try again?" with Restore (1), Restart (2) and Quit (3).
+Restore calls `0x424EC0` to load a game, and the screen returns once a living party has loaded; otherwise it asks again.
+Calling `0x424EC0` from inside the screen's dialog loop loads the game but leaves the screen waiting for its answer, so `load` presses Restore instead, and refuses under any other dialog of a game in progress.
+
 The conversation is drawn in the main window while the screen is 3.
 The option nodes are at `0xC563A0` and the dialogue block at `[0xC69C84]`; `0xC6C464` and `0xC6C460` say which texts are shown.
 The keys `1` to `8` choose an option and Escape ends the conversation.
