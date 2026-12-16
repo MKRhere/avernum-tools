@@ -195,6 +195,7 @@ const tools = [_]Tool{
 			\\Moves the party one or more steps in a compass direction: n (y - 1), s (y + 1), e (x + 1), w (x - 1), or a diagonal.
 			\\Each step waits until the game has finished with it.
 			\\Stops early when the party is blocked, when the mode changes (for example when combat starts) or when a dialog opens.
+			\\A step into a closed door opens it and leaves the party where it was (stopped: door opened), whether the door is on the tile ahead or on the party's own tile; the next step goes through.
 			\\In town mode it doesn't take a step while {[enemy_stop]s} (stopped: enemies near), unless ignore_enemies is true.
 			\\Unless accept_damaging_terrain is true, it doesn't step {[harmful_step]s}: such a first step is refused with the reason, and a walk under way stops before one (stopped: damaging terrain ahead).
 			\\{[harmful_step_safe]s}

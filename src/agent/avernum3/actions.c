@@ -326,20 +326,26 @@ static const struct {
 	{"s", 0, 1, VK_DOWN}, {"sw", -1, 1, VK_NUMPAD4}, {"w", -1, 0, VK_LEFT}, {"nw", -1, -1, VK_NUMPAD8},
 };
 
-/* The terrain of the town tile next to the party in a direction, or -1 outdoors and off the map. */
-static int terrain_ahead(int x, int y, int direction)
+/*
+ * The terrain of both town tiles of a step in a direction, or -1 outdoors and
+ * off the map. A door on the edge between them belongs to one of the two, such
+ * as the party's own tile when the door is on its west side and the step goes
+ * west.
+ */
+static int step_terrain(int x, int y, int direction)
 {
-	x += directions[direction].dx;
-	y += directions[direction].dy;
-	if (GAME_I16(MODE) == MODE_OUTDOORS || x < 0 || y < 0 || x >= TOWN_SIZE || y >= TOWN_SIZE)
+	int ahead_x = x + directions[direction].dx, ahead_y = y + directions[direction].dy;
+
+	if (GAME_I16(MODE) == MODE_OUTDOORS || x < 0 || y < 0 || x >= TOWN_SIZE || y >= TOWN_SIZE ||
+		ahead_x < 0 || ahead_y < 0 || ahead_x >= TOWN_SIZE || ahead_y >= TOWN_SIZE)
 		return -1;
-	return GAME_BYTE(TOWN_TERRAIN + x * TOWN_SIZE + y);
+	return GAME_BYTE(TOWN_TERRAIN + x * TOWN_SIZE + y) << 8 | GAME_BYTE(TOWN_TERRAIN + ahead_x * TOWN_SIZE + ahead_y);
 }
 
 /*
  * values: 0 direction index, 1 and 2 position before the step, 3 mode at the
  * start, 4 creature acting in combat at the start, 5 log line before the
- * step, 6 terrain ahead before the step.
+ * step, 6 the terrain of the step's two tiles before it.
  */
 static enum step_result move_step(struct action *action)
 {
@@ -350,7 +356,7 @@ static enum step_result move_step(struct action *action)
 	if (action->stage > 0) {
 		if (x == action->values[1] && y == action->values[2])
 			/* A closed door turns into an open one and the party stays put. */
-			stopped = terrain_ahead(x, y, action->values[0]) != action->values[6] ? "door opened" : "blocked";
+			stopped = step_terrain(x, y, action->values[0]) != action->values[6] ? "door opened" : "blocked";
 		else
 			action->count++;
 		if (!stopped && GAME_I16(MODE) != action->values[3])
@@ -369,7 +375,7 @@ static enum step_result move_step(struct action *action)
 	if (!stopped && action->stage > 0 && log_has_news((unsigned)action->values[5]) && action->stage < action->limit)
 		stopped = "message";
 	action->values[5] = (int)log_position();
-	action->values[6] = terrain_ahead(x, y, action->values[0]);
+	action->values[6] = step_terrain(x, y, action->values[0]);
 	/* Walking into an object pushes it, which push does with a result that says where the object went. */
 	if (!stopped && action->stage < action->limit) {
 		int ahead_x = x + directions[action->values[0]].dx, ahead_y = y + directions[action->values[0]].dy;
