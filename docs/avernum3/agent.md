@@ -254,7 +254,9 @@ The loaded sections are at `0xBF3B78 + slot × 0x203C`, with 8 town entrance rec
 The party enters the town when a move ends inside a rectangle (`0x492270`), so every tile the party can step onto in it is an entrance, not only the one drawn as the entrance.
 Each section also has 30 special-node rectangles at +0x1B00 (top, left, bottom, right as i16, used when right is above 0) and their node numbers as i16 at +0x1BF0.
 A move from outside one of the party's section's rectangles into it runs its node (`0x47F440`).
-The Look action on a tile next to the party (`0x482C60`) also runs the node of each of the first 20 rectangles of the party's section that holds the tile; the agent's `look` describes such a tile instead when the game's Look command doesn't offer it.
+Using a Look target next to the party (`0x482C60`) also runs the node of each of the first 20 rectangles of the party's section that holds the target's tile.
+Its only caller is the click handler's Look case (`0x4924B7`), which a click reaches only inside the tile of one of the targets the game offers (`0x492420` tests each target's tile in turn), and outdoors those are the party's own tile, signs and wandering groups.
+So only a target with a node on its tile runs it, such as a container, statue or body in a town or dungeon; a tile that isn't a target, such as a pile of bones outdoors, never does.
 The agent marks the rectangles of up to 4 tiles as scripted events, as in towns.
 
 Special nodes below 10 have one-time flags, 30 bytes for each town at `0xC5CA9E + town × 30`, and for each outdoor section as town 200 + section, where sections are numbered y × 9 + x across the world.
