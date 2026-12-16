@@ -369,7 +369,7 @@ enum terrain_special {
 /* Sections are numbered y * 9 + x across the world (0x483301). */
 #define OUTDOOR_SECTIONS_WIDE 9
 /*
- * The world is 10 sections high. After a step, the outdoor move code (0x497340)
+ * The world is 10 sections high. After a step, the outdoor move code (0x4975D0)
  * moves the window one section towards an edge that the party has come within 9
  * tiles of, while the window's corner isn't at the world's edge: x 0 to 7, y 0 to 8.
  */
