@@ -424,5 +424,7 @@ The agent doesn't apply this rule itself: `buy` reports the level the shopper ha
 `buy` clears the first byte of that text before calling the routine, reads it back afterwards, and takes a purchase as made when the party's gold went down.
 Selling adds the price to the gold and caps it at 15,000, as the inventory's click handler does, so near the cap the shop takes the item and pays less than its price; `sell` refuses a sale that would go over.
 The click handler's sale (`0x49465B`) writes nothing to the log or the shop's line, so for `watch`, `record_trade` (`events.c`) takes a rise in gold while a shop is open as a sale and a drop as a purchase, and finds the items by comparing each member's items, kind by kind, with the last time.
+`record_inventory` makes the same comparison for the `inventory` event: within a member between equipped slots and pack, then between members, then what left a pack, as a drop when as much of that kind turned up on the ground and as used otherwise.
+Using an item logs "Use: Healing Potion" without the user's name, giving an item logs "Tamsin gets Bread." as a find does, and dropping, equipping and unequipping log nothing.
 
 After an action that takes time, the game's click handler runs the tail at `0x491C3D`, which the agent repeats in `after_action`.

@@ -593,6 +593,7 @@ const tools = [_]Tool{
 			\\purchase (gold spent while a shop is open: paid, the shop's line as message, the items that came into a pack with the pc that got them, and the gold left),
 			\\sale (gold gained while a shop is open: price, the items that left a pack, and the gold afterwards; the game itself says nothing of a sale),
 			\\shop_message (the shop's line changing with no gold spent, such as a refusal: "Not enough cash."),
+			\\inventory (what happened to the party's items that the log doesn't say or tells as a find: used, items used up from a pack, such as a potion drunk, with who used it, which the log's "Use:" line leaves out; given, items handed from one pc to another, which the log tells as "gets"; equipped and unequipped, items moved between a pc's pack and equipment; and dropped. Ammunition and other items used up from an equipped slot aren't counted),
 			\\party (a party member's status changing, such as dying),
 			\\beams (in a beam puzzle, on tiles the party has seen: mirror_moved, from and to, or mirrors_removed and mirrors_added; changed, pieces that turned into others, such as a receiver charged into an energy source or a broken projector; paths, the beams whose path changed, as map gives them; and stopped, the projectors that no longer fire),
 			\\{[last_events]s}

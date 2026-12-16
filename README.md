@@ -280,6 +280,8 @@ Avernum 5 shows a script's message and a conversation on the same screen, and bo
 In an Avernum 3 beam puzzle, `beams` tells a mirror moving, a receiver charging or a projector breaking, and the beams whose path changed, with the paths as `map` gives them.
 In Avernum 3, `shop` gives a shop's list when it opens, and `shop_changed` only what changes in it after that: another shopper, entries gone, such as one that sold out, new entries, and new prices.
 `purchase` and `sale` tell gold changing hands while a shop is open, with the items that came into or left whose pack, and `shop_message` the shop's line when it changes with no gold spent, such as a refusal.
+`inventory` tells what the log leaves out about the party's items: who used up an item from a pack, such as a potion, items handed between party members, which the log tells as a find, items equipped and unequipped, and items dropped.
+Ammunition fired and other items used up from an equipped slot aren't counted, so a fight doesn't bring one for every shot.
 `now` gives the mode, area and position, each member's health and spell points (energy in Avernum 5), the party's gold in Avernum 3, and in combat the acting member and the enemies' names.
 
 A result goes out half a second after an event worth telling at once, such as combat starting or a conversation's next text, so that what follows straight after comes with it.
