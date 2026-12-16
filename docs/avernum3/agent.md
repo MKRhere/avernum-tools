@@ -71,7 +71,7 @@ The game draws north towards the upper right of the screen, so numpad keys move 
 | Address | Values |
 |---|---|
 | `0xC7B970` (i16) | 0 title screen, 2 party creation, 10 outdoors, 20 town, 30 combat |
-| `0xC6C3EE` (i16) | 0 map, 1 look target, 2 talk target, 3 talking, 4 spell targets, 5 shop, 6 mage spells, 8 get items, 13 character info, 17 spell on a party member, 18 missile target, 20 priest spells, 21 file menu |
+| `0xC6C3EE` (i16) | 0 normal (the map takes keys and clicks), 1 look target, 2 talk target, 3 talking, 4 spell targets, 5 shop, 6 mage spells, 7 potion recipes, 8 get items, 13 character info, 14 help (F1, `0x41DD60`, which keeps the screen before it in `0xC6C31C` and puts it back), 16 abilities, 17 spell on a party member, 18 missile target, 19 first aid on a party member (`0x4990F6`), 20 priest spells, 21 file menu |
 | `0xC5CA94` (i32) | The party's age in turns, the game's clock |
 | `0x4BA2EC`, `0x4BA3EC` | The area name and the date shown under the map; button help replaces them while the mouse is over a button, so `0x42E1D0` is the way to work them out |
 | `0xC64A78` (i16) | Current town; its strings are at `[0xC5CA88]`, 256 bytes each, string 0 the town name |

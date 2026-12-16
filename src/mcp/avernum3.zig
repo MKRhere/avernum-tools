@@ -101,6 +101,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "state" },
 		.description = text(
 			\\Returns the game state as JSON: mode (outdoors, town, combat), screen, area, date, gold, reputation, the number of current quests (the quests tool lists them), the party (HP, SP, conditions, equipped items and pack; weight and weight_max in pounds, with overloaded when over the limit, and each item's weight), the creatures the game's view shows with their attitude, items on the ground in view, the open dialog, conversation, shop or targets, and the latest log lines.
+			\\screen is normal when the map takes keys and clicks, or else one of: look: choose a target, talk: choose who, talking, shopping, getting items, spell: choose targets, spell: choose a party member, fire: choose a target, first aid: choose a party member, mage spells, priest spells, potion recipes, abilities, character info, help, file menu; a screen the agent doesn't name comes as a number.
 			\\The view reaches 8 tiles from the party, or 9 in town and 10 outdoors with the game's larger view.
 			\\Every enemy that can go for the party is listed too, even beyond the view.
 			\\The game doesn't draw or offer as a target an enemy with in_dark, which a party member's line of sight reaches but which has no light on its tile, or one with out_of_sight, which a wall, or more than 10 tiles, hides from every party member; light shows only the first.

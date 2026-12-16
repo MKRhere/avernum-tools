@@ -50,7 +50,7 @@ static const char *screen_name(int screen)
 {
 	switch (screen) {
 	case SCREEN_NORMAL:
-		return "map";
+		return "normal";
 	case SCREEN_LOOK:
 		return "look: choose a target";
 	case SCREEN_TALK_TARGET:
