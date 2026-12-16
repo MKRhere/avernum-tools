@@ -238,6 +238,9 @@ After a crate or barrel, the move goes on and the mover steps into the tile the 
    A beam on that tile doesn't count, since the check clears the beam layer there and puts it back afterwards.
 4. Otherwise `0x45E5F0(object, 1)` tries random tiles up to two away from the object for a free one, and the object goes there if it is next to the object (`0x44F650`), or else onto the mover's tile.
 
+`0x453C50(from, to)` holds when the tiles are next to each other (`0x44F650`) and `0x453850` doesn't block `to` on its side facing `from`, creatures included.
+Tested on mirrors in the Concealed Tunnel: a diagonal push goes straight on like any other; a party member on the tile beyond blocks it, so the mirror lands elsewhere; and a push across a wall between the party and the mirror doesn't happen at all.
+A mirror against a wall isn't stuck, since pushing it into the wall still moves it to a free tile next to it.
 `push` (`actions.c`) finds where the object went by comparing the object layer on the 3 × 3 tiles around it before and after the push.
 It refuses floors 23 to 36, 56, 60, 61 and 80 beyond the object without the other checks of steps 1 and 2.
 After a mirror it leaves the party where the game does, since a beam may now run through the mirror's old tile, and only steps into that tile itself before pushing the mirror again.
