@@ -588,11 +588,16 @@ const tools = [_]Tool{
 			\\{[log_event]s}
 			\\{[common_events]s}
 			\\dialog and conversation (what the game shows, with its text and options, as state gives them),
+			\\shop (a shop opening, with its title, shopper and entries as state gives them),
+			\\shop_changed (what changed in the open shop: another shopper; gone, the entries no longer offered, such as one that sold out; added, new entries; changed, entries whose price or name changed),
+			\\purchase (gold spent while a shop is open: paid, the shop's line as message, the items that came into a pack with the pc that got them, and the gold left),
+			\\sale (gold gained while a shop is open: price, the items that left a pack, and the gold afterwards; the game itself says nothing of a sale),
+			\\shop_message (the shop's line changing with no gold spent, such as a refusal: "Not enough cash."),
 			\\party (a party member's status changing, such as dying),
 			\\beams (in a beam puzzle, on tiles the party has seen: mirror_moved, from and to, or mirrors_removed and mirrors_added; changed, pieces that turned into others, such as a receiver charged into an energy source or a broken projector; paths, the beams whose path changed, as map gives them; and stopped, the projectors that no longer fire),
 			\\{[last_events]s}
 		, .{ .log_event = watch.log_event, .common_events = watch.common_events, .last_events = watch.last_events }),
-			\\mode, area, position, each member's health and spell points, and in combat the acting member and the enemies' names.
+			\\mode, area, position, each member's health and spell points, the party's gold, and in combat the acting member and the enemies' names.
 		),
 		.schema = watch.schema,
 	},

@@ -37,6 +37,20 @@ static int last_status[PARTY_SIZE];
 static struct buffer last_dialog, last_conversation, last_quests, current;
 static DWORD last_snapshot;
 static struct moment last_moment;
+/* For purchases and sales: the gold, every member's items, the shop's line and whether a shop was open. */
+static int last_gold, last_in_shop;
+static struct game_item last_items[PARTY_SIZE][CREATURE_ITEM_COUNT];
+static char last_shop_message[GAME_TEXT_SIZE(SHOP_MESSAGE_SIZE)];
+
+/* A shop entry: what it offers (its code), its price, and for a spell the level the shopper knows it at, which its name shows. */
+struct shop_entry {
+	int code, price, level;
+};
+
+/* The open shop as last seen, so that only what changes in it is told after it opens. */
+static int last_shop_open, last_shopper;
+static char last_shop_title[GAME_TEXT_SIZE(64)];
+static struct shop_entry last_entries[SHOP_ENTRY_COUNT];
 
 static int playing(int mode)
 {
@@ -205,6 +219,214 @@ static int record_party(void)
 	return recorded;
 }
 
+/* How many of a kind of item a member holds: a stack counts its charges, anything else 1 each. */
+static int quantity(const struct game_item *items, int type)
+{
+	int slot, total = 0;
+
+	for (slot = 0; slot < CREATURE_ITEM_COUNT; slot++)
+		if (items[slot].type == type)
+			total += items[slot].charges ? items[slot].charges : 1;
+	return total;
+}
+
+/*
+ * Writes the items that more of are in to than in from, each with the member
+ * holding them and, for more than one, how many. Comparing by kind rather than
+ * by slot keeps a pack that closed up after a sale from counting as changed.
+ */
+static void write_items_gained(struct json_writer *out, struct game_item (*from)[CREATURE_ITEM_COUNT],
+	struct game_item (*to)[CREATURE_ITEM_COUNT])
+{
+	int pc, slot, other, listed = 0;
+
+	for (pc = 0; pc < PARTY_SIZE; pc++) {
+		for (slot = 0; slot < CREATURE_ITEM_COUNT; slot++) {
+			int type = to[pc][slot].type, gained;
+			char name[GAME_TEXT_SIZE(ITEM_TYPE_NAME_SIZE)];
+
+			if (type <= 0)
+				continue;
+			/* Each kind once, at its first slot. */
+			for (other = 0; other < slot && to[pc][other].type != type; other++)
+				;
+			if (other < slot)
+				continue;
+			gained = quantity(to[pc], type) - quantity(from[pc], type);
+			if (gained <= 0)
+				continue;
+			/* Training and healing change no items, and leave items out. */
+			if (!listed++) {
+				json_key(out, "items");
+				json_array_begin(out);
+			}
+			item_name(&to[pc][slot], name, sizeof(name));
+			json_object_begin(out);
+			json_key(out, "pc");
+			json_write_int(out, pc);
+			json_key(out, "name");
+			json_write_string(out, name);
+			if (gained > 1) {
+				json_key(out, "count");
+				json_write_int(out, gained);
+			}
+			json_object_end(out);
+		}
+	}
+	if (listed)
+		json_array_end(out);
+}
+
+/*
+ * While a shop is open, a drop in gold is a purchase and a rise is a sale; the
+ * game says nothing of a sale and tells a purchase only in the shop window. A
+ * change in the shop's line with no gold spent is a refusal or other notice,
+ * such as "Not enough cash.".
+ */
+static int record_trade(void)
+{
+	static struct game_item items[PARTY_SIZE][CREATURE_ITEM_COUNT];
+	char message[GAME_TEXT_SIZE(SHOP_MESSAGE_SIZE)] = "";
+	int gold = GAME_I16(GOLD), in_shop = GAME_I16(SCREEN) == SCREEN_SHOP, pc, slot, recorded = 0;
+
+	for (pc = 0; pc < PARTY_SIZE; pc++)
+		for (slot = 0; slot < CREATURE_ITEM_COUNT; slot++)
+			items[pc][slot] = load_item(item_slot(pc, slot));
+	if (in_shop)
+		text_from_game((const char *)(uintptr_t)SHOP_MESSAGE, SHOP_MESSAGE_SIZE, message, sizeof(message));
+	if (started && in_shop && last_in_shop) {
+		struct json_writer *out = NULL;
+
+		if (gold < last_gold) {
+			out = event_begin("purchase");
+			json_key(out, "paid");
+			json_write_int(out, last_gold - gold);
+			if (message[0]) {
+				json_key(out, "message");
+				json_write_string(out, message);
+			}
+			write_items_gained(out, last_items, items);
+		} else if (gold > last_gold) {
+			out = event_begin("sale");
+			json_key(out, "price");
+			json_write_int(out, gold - last_gold);
+			write_items_gained(out, items, last_items);
+		} else if (message[0] && strcmp(message, last_shop_message) != 0) {
+			out = event_begin("shop_message");
+			json_key(out, "message");
+			json_write_string(out, message);
+		}
+		if (out) {
+			if (gold != last_gold) {
+				json_key(out, "gold");
+				json_write_int(out, gold);
+			}
+			event_end();
+			recorded = 1;
+		}
+	}
+	last_gold = gold;
+	last_in_shop = in_shop;
+	memcpy(last_items, items, sizeof(items));
+	strcpy(last_shop_message, message);
+	return recorded;
+}
+
+/* The entry that offers code, or -1. */
+static int find_entry(const struct shop_entry *entries, int code)
+{
+	int i;
+
+	for (i = 0; i < SHOP_ENTRY_COUNT; i++)
+		if (entries[i].code == code)
+			return i;
+	return -1;
+}
+
+/* Begins the shop_changed event the first time a change is found. */
+static struct json_writer *shop_change(struct json_writer **out)
+{
+	if (!*out)
+		*out = event_begin("shop_changed");
+	return *out;
+}
+
+/*
+ * A shop that opens comes whole, as shop; after that only what changes in it,
+ * as shop_changed: another shopper, the entries no longer offered, such as
+ * one that sold out, new entries, and entries whose price or name changed, as
+ * a spell's does with the level the shopper knows it at.
+ */
+static int record_shop(void)
+{
+	struct shop_entry entries[SHOP_ENTRY_COUNT];
+	char title[GAME_TEXT_SIZE(64)] = "";
+	int open = GAME_I16(SCREEN) == SCREEN_SHOP, shopper = GAME_I16(ACTIVE_PC), i, listed;
+	struct json_writer *out = NULL;
+
+	memset(entries, 0, sizeof(entries));
+	if (open) {
+		text_from_game((const char *)(uintptr_t)SHOP_TITLE, 64, title, sizeof(title));
+		for (i = 0; i < SHOP_ENTRY_COUNT; i++) {
+			entries[i].code = GAME_I16(SHOP_ENTRIES + 2 * i);
+			entries[i].price = GAME_I16(SHOP_PRICES + 2 * i);
+			entries[i].level = shop_spell_level(shopper, entries[i].code);
+		}
+	}
+	if (started && open && (!last_shop_open || strcmp(title, last_shop_title) != 0)) {
+		out = event_begin("shop");
+		json_key(out, "shop");
+		write_shop(out);
+	} else if (started && open) {
+		if (shopper != last_shopper) {
+			json_key(shop_change(&out), "shopper");
+			json_write_int(out, shopper);
+		}
+		for (i = 0, listed = 0; i < SHOP_ENTRY_COUNT; i++) {
+			if (last_entries[i].code <= 0 || find_entry(entries, last_entries[i].code) >= 0)
+				continue;
+			if (!listed++) {
+				json_key(shop_change(&out), "gone");
+				json_array_begin(out);
+			}
+			write_shop_entry_name(out, last_entries[i].code);
+		}
+		if (listed)
+			json_array_end(out);
+		for (i = 0, listed = 0; i < SHOP_ENTRY_COUNT; i++) {
+			if (entries[i].code <= 0 || find_entry(last_entries, entries[i].code) >= 0)
+				continue;
+			if (!listed++) {
+				json_key(shop_change(&out), "added");
+				json_array_begin(out);
+			}
+			write_shop_entry(out, i);
+		}
+		if (listed)
+			json_array_end(out);
+		for (i = 0, listed = 0; i < SHOP_ENTRY_COUNT; i++) {
+			int was = entries[i].code > 0 ? find_entry(last_entries, entries[i].code) : -1;
+
+			if (was < 0 || (last_entries[was].price == entries[i].price && last_entries[was].level == entries[i].level))
+				continue;
+			if (!listed++) {
+				json_key(shop_change(&out), "changed");
+				json_array_begin(out);
+			}
+			write_shop_entry(out, i);
+		}
+		if (listed)
+			json_array_end(out);
+	}
+	if (out)
+		event_end();
+	last_shop_open = open;
+	last_shopper = shopper;
+	strcpy(last_shop_title, title);
+	memcpy(last_entries, entries, sizeof(entries));
+	return out != NULL;
+}
+
 /* Whether the moment changed since the last call. */
 static int moment_changed(void)
 {
@@ -235,6 +457,8 @@ static void write_snapshot(void)
 	struct json_writer *out = snapshot_begin();
 
 	write_summary(out);
+	json_key(out, "gold");
+	json_write_int(out, GAME_I16(GOLD));
 	if (GAME_I16(MODE) == MODE_COMBAT)
 		write_enemy_names(out);
 	snapshot_end();
@@ -252,6 +476,8 @@ void record_events(void)
 	recorded |= record_party();
 	recorded |= record_change("dialog", &last_dialog, dialog_member);
 	recorded |= record_change("conversation", &last_conversation, conversation_member);
+	recorded |= record_trade();
+	recorded |= record_shop();
 	recorded |= record_beams();
 	moved = moment_changed();
 	due = !started || recorded || GetTickCount() - last_snapshot >= SNAPSHOT_INTERVAL;

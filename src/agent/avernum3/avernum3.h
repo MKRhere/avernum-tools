@@ -324,6 +324,12 @@ int shop_buys_items(void);
 int shop_spell_level(int pc, int code);
 /* Whether a shop that buys items would buy this one, and the agent sells it. */
 int item_sellable(const struct game_item *item);
+/* state.c: the open shop's title, shopper and entries with their prices, as the state gives them. */
+void write_shop(struct json_writer *out);
+/* One of the open shop's entries, as write_shop gives it. */
+void write_shop_entry(struct json_writer *out, int entry);
+/* The name of what a shop entry's code offers: an item, a recipe, training, healing or a spell. */
+void write_shop_entry_name(struct json_writer *out, int code);
 int party_begin(struct action *action, const char *op);
 /* Lets time pass after an action, as the game's click handler does. */
 void after_action(void);

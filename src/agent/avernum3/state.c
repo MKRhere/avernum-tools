@@ -513,7 +513,7 @@ static void write_ground_items(struct json_writer *out, int center_x, int center
 	json_array_end(out);
 }
 
-static void write_shop_entry_name(struct json_writer *out, int code)
+void write_shop_entry_name(struct json_writer *out, int code)
 {
 	char name[64];
 
@@ -542,7 +542,26 @@ static void write_shop_entry_name(struct json_writer *out, int code)
 	json_write_string(out, name);
 }
 
-static void write_shop(struct json_writer *out)
+void write_shop_entry(struct json_writer *out, int entry)
+{
+	int code = GAME_I16(SHOP_ENTRIES + 2 * entry);
+	int level = shop_spell_level(GAME_I16(ACTIVE_PC), code);
+
+	json_object_begin(out);
+	json_key(out, "entry");
+	json_write_int(out, entry);
+	json_key(out, "name");
+	write_shop_entry_name(out, code);
+	json_key(out, "price");
+	json_write_int(out, GAME_I16(SHOP_PRICES + 2 * entry));
+	if (level >= 0) {
+		json_key(out, "known_level");
+		json_write_int(out, level);
+	}
+	json_object_end(out);
+}
+
+void write_shop(struct json_writer *out)
 {
 	int i;
 
@@ -553,25 +572,9 @@ static void write_shop(struct json_writer *out)
 	json_write_int(out, GAME_I16(ACTIVE_PC));
 	json_key(out, "entries");
 	json_array_begin(out);
-	for (i = 0; i < SHOP_ENTRY_COUNT; i++) {
-		int code = GAME_I16(SHOP_ENTRIES + 2 * i);
-		int level = shop_spell_level(GAME_I16(ACTIVE_PC), code);
-
-		if (code <= 0)
-			continue;
-		json_object_begin(out);
-		json_key(out, "entry");
-		json_write_int(out, i);
-		json_key(out, "name");
-		write_shop_entry_name(out, code);
-		json_key(out, "price");
-		json_write_int(out, GAME_I16(SHOP_PRICES + 2 * i));
-		if (level >= 0) {
-			json_key(out, "known_level");
-			json_write_int(out, level);
-		}
-		json_object_end(out);
-	}
+	for (i = 0; i < SHOP_ENTRY_COUNT; i++)
+		if (GAME_I16(SHOP_ENTRIES + 2 * i) > 0)
+			write_shop_entry(out, i);
 	json_array_end(out);
 	json_object_end(out);
 }
