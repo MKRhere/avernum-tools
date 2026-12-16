@@ -356,6 +356,7 @@ const tools = [_]Tool{
 		.description =
 			\\Picks up items within reach, like the game's Get command, into the active party member's pack, from every page of the game's Get window.
 			\\Without names it takes everything that is yours to take; items marked not_yours are left unless steal is true (taking them in sight of their owner turns the town hostile).
+			\\It stops at the first item the game refuses because the pack is full (stopped: pack full).
 			\\The result's left_behind lists what is still within reach afterwards.
 			\\With preview it takes nothing and lists everything within reach in items.
 		,

@@ -540,11 +540,28 @@ static int wanted(const struct game_item *item)
 /* Floor items tried once already, which the game didn't hand over (too heavy, no room). */
 static unsigned char tried[GROUND_ITEM_COUNT];
 
+/* Whether the game wrote since start that the pack is full, after which it refuses every other item too. */
+static int pack_full_since(unsigned start)
+{
+	static const char full[] = "Character has too many items";
+	unsigned count = (log_position() + LOG_LINE_COUNT - start) % LOG_LINE_COUNT, i;
+
+	for (i = 0; i < count; i++) {
+		char line[GAME_TEXT_SIZE(LOG_TEXT_SIZE)];
+
+		log_line(start + i, line, sizeof(line));
+		if (strncmp(line, full, sizeof(full) - 1) == 0)
+			return 1;
+	}
+	return 0;
+}
+
 /*
  * values: 0 steal, 1 the window was closed, 2 the exact names were decided, 3
- * preview. Each step takes one item, on whichever page of the window it is:
- * the step scrolls the window there as its arrows would, then presses the
- * item's key.
+ * preview, 4 the log position before the last item's key plus 1, 5 the pack is
+ * full. Each step takes one item, on whichever page of the window it is: the
+ * step scrolls the window there as its arrows would, then presses the item's
+ * key.
  */
 static enum step_result get_items_step(struct action *action)
 {
@@ -563,7 +580,9 @@ static enum step_result get_items_step(struct action *action)
 			for (i = 0; i < request.name_count; i++)
 				request.exact[i] = (unsigned char)list_has_exact(request.names[i]);
 		}
-		for (entry = 0; entry < GROUND_ITEM_COUNT && !action->values[3]; entry++) {
+		if (action->values[4] && pack_full_since((unsigned)action->values[4] - 1))
+			action->values[5] = 1;
+		for (entry = 0; entry < GROUND_ITEM_COUNT && !action->values[3] && !action->values[5]; entry++) {
 			int index = get_items_entry(entry);
 			int scroll = entry / GET_ITEMS_SCROLL_STEP;
 			struct game_item item;
@@ -589,12 +608,17 @@ static enum step_result get_items_step(struct action *action)
 			}
 			key[0] = (char)('a' + entry - scroll * GET_ITEMS_SCROLL_STEP);
 			key[1] = '\0';
+			action->values[4] = (int)log_position() + 1;
 			queue_key_name(key);
 			return STEP_WAIT;
 		}
-		/* Nothing left that was asked for: close the window. */
+		/* Nothing left that was asked for, or no room for it: close the window. */
 		if (!action->values[1]) {
 			action->values[1] = 1;
+			if (action->values[5]) {
+				json_key(action->out, "stopped");
+				json_write_string(action->out, "pack full");
+			}
 			json_key(action->out, action->values[3] ? "items" : "left_behind");
 			write_get_items(action->out);
 			queue_key_name("escape");
