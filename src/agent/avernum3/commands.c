@@ -540,16 +540,22 @@ static int wanted(const struct game_item *item)
 /* Floor items tried once already, which the game didn't hand over (too heavy, no room). */
 static unsigned char tried[GROUND_ITEM_COUNT];
 
+/*
+ * values: 0 steal, 1 the window was closed, 2 the exact names were decided, 3
+ * preview. Each step takes one item, on whichever page of the window it is:
+ * the step scrolls the window there as its arrows would, then presses the
+ * item's key.
+ */
 static enum step_result get_items_step(struct action *action)
 {
-	int cell;
+	int entry;
 
 	if (action->stage++ == 0) {
 		memset(tried, 0, sizeof(tried));
 		queue_key_name("g");
 		return STEP_WAIT;
 	}
-	if (GAME_I16(SCREEN) == SCREEN_GET_ITEMS && top_dialog() < 0 && action->stage < 60) {
+	if (GAME_I16(SCREEN) == SCREEN_GET_ITEMS && top_dialog() < 0 && action->stage < GROUND_ITEM_COUNT + 10) {
 		if (!action->values[2]) {
 			int i;
 
@@ -557,8 +563,9 @@ static enum step_result get_items_step(struct action *action)
 			for (i = 0; i < request.name_count; i++)
 				request.exact[i] = (unsigned char)list_has_exact(request.names[i]);
 		}
-		for (cell = 0; cell < GET_ITEMS_CELLS; cell++) {
-			int index = get_items_cell(cell);
+		for (entry = 0; entry < GROUND_ITEM_COUNT && !action->values[3]; entry++) {
+			int index = get_items_entry(entry);
+			int scroll = entry / GET_ITEMS_SCROLL_STEP;
 			struct game_item item;
 			char key[2];
 
@@ -570,16 +577,25 @@ static enum step_result get_items_step(struct action *action)
 				continue;
 			if (!wanted(&item))
 				continue;
-			key[0] = (char)('a' + cell);
+			tried[index] = 1;
+			if (scroll > GET_ITEMS_SCROLL_MAX)
+				scroll = GET_ITEMS_SCROLL_MAX;
+			/* Past the last page the window can show; left behind. */
+			if (entry - scroll * GET_ITEMS_SCROLL_STEP >= GET_ITEMS_CELLS)
+				continue;
+			if (GAME_I16(GET_ITEMS_SCROLL) != scroll) {
+				GAME_I16(GET_ITEMS_SCROLL) = (int16_t)scroll;
+				draw_terrain();
+			}
+			key[0] = (char)('a' + entry - scroll * GET_ITEMS_SCROLL_STEP);
 			key[1] = '\0';
 			queue_key_name(key);
-			tried[index] = 1;
 			return STEP_WAIT;
 		}
 		/* Nothing left that was asked for: close the window. */
 		if (!action->values[1]) {
 			action->values[1] = 1;
-			json_key(action->out, "left_behind");
+			json_key(action->out, action->values[3] ? "items" : "left_behind");
 			write_get_items(action->out);
 			queue_key_name("escape");
 			return STEP_WAIT;
@@ -609,6 +625,7 @@ static int get_items_begin(struct action *action)
 				request.name_count++;
 	}
 	action->values[0] = json_bool(action->request, json_get(action->request, 0, "steal"), 0);
+	action->values[3] = json_bool(action->request, json_get(action->request, 0, "preview"), 0);
 	action->step = get_items_step;
 	return 1;
 }

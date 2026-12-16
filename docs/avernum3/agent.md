@@ -346,6 +346,11 @@ Mage spell n has its name at string 1801 + n and its description at 1841 + n; fo
 The bytes at `0x4C85F8` (mage) and `0x4C860C` (priest) give the Mage Spells or Priest Spells skill needed to cast it, and those at `0x4C8620` and `0x4C8634` pick which of the strings 1864 to 1869 says when it can be cast.
 They send the main window `WM_VSCROLL`, which moves the list and redraws it; a click on them through the game's click handler does nothing.
 
+The Get window (screen 8) lists the floor items within reach as i16 entries at `0xC00460`, 310 for none, and shows 20 of them, keys a to t, from entry 12 × the i16 at `0xC6C38C`.
+Its two arrows, drawn while entry 18 is in use, move that value by 1 between 0 and 16 and redraw the view (`0x492F58`, `0x492F94`), so entries past 16 × 12 + 19 never show.
+Taking an item closes up the list, and when entry 18 is no longer in use the window scrolls back to 0 (`0x493532`).
+`get_items` sets the value as the arrows would before pressing the key of an item on a later page.
+
 ### The AutoMap
 
 The inventory panel shows either the inventory or the AutoMap; the i16 at `0xC6C310` is 1 for the AutoMap.

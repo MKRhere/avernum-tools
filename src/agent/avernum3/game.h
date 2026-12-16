@@ -648,10 +648,16 @@ _Static_assert(sizeof(struct game_item) == 12, "an item is passed as three dword
 #define TARGET_COUNT 50
 #define TARGET_LETTERS 26
 
-/* The get items window: i16[300] floor item indices (310 = none), shown 20 at a time from 12 * scroll. */
+/*
+ * The get items window: i16[300] floor item indices (310 = none), shown 20 at
+ * a time from 12 * scroll. Its arrows move the scroll by 1 between 0 and 16
+ * and redraw (0x492F58, 0x492F94), so entries past 16 * 12 + 19 never show.
+ */
 #define GET_ITEMS_LIST 0xC00460u
 #define GET_ITEMS_SCROLL 0xC6C38Cu
 #define GET_ITEMS_CELLS 20
+#define GET_ITEMS_SCROLL_STEP 12
+#define GET_ITEMS_SCROLL_MAX 16
 
 /* Shops. */
 #define SHOP_TYPE 0xC8AE90u

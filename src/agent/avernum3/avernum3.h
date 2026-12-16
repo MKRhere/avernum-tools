@@ -117,7 +117,9 @@ int target_index(int x, int y);
 int target_letter(int x, int y);
 int creature_at(int x, int y);
 void write_targets(struct json_writer *out);
-int get_items_cell(int cell);
+/* The floor item at an entry of the get items window's list, on any page, or -1. */
+int get_items_entry(int entry);
+/* Every item in the get items window, on every page; those on the page shown have their key. */
 void write_get_items(struct json_writer *out);
 void spell_name(int priest, int spell, char *name, int size);
 int spell_number(int priest, const char *name);

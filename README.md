@@ -162,7 +162,7 @@ Every action waits until the game is ready for input again and returns the mode,
 | `push` | Pushes the crate, barrel or mirror next to the party, once or several times in a row, and says where it went. |
 | `talk`, `choose` | Starts a conversation with a creature; answers conversation options and dialog buttons by number or by part of their text, and fills in a dialog's text box. |
 | `look` | Says what is on a tile the view draws, and outdoors the name of the town whose entrance the tile is part of. Tiles that the game's Look command accepts go through it: signs, containers, open doors and a few objects such as statues and pillars; in town and combat also creatures, items on the ground, crates, barrels and webs; outdoors also the party's own tile and wandering groups. Next to the party, Look also searches containers, crates and barrels, reads signs, clears webs and closes open doors. |
-| `get_items` | Picks up items in reach, all of them or by name, leaving others' property alone unless asked. |
+| `get_items` | Picks up items in reach, all of them or by name, from every page of the Get window, leaving others' property alone unless asked; `preview` lists them without taking any. |
 | `attack`, `fire`, `cast` | Attacks a creature next to the acting party member, fires a missile, or casts a mage or priest spell on creatures or a party member. In combat each returns once it is a party member's turn again, with what the monsters did in between. |
 | `equip`, `unequip`, `give`, `drop`, `use_item` | Inventory actions, through the game's own item routines. |
 | `select`, `switch_places`, `train` | Party actions. |

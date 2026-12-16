@@ -472,13 +472,11 @@ void write_targets(struct json_writer *out)
 	json_array_end(out);
 }
 
-/* The floor item shown in a cell of the get items window, or -1. */
-int get_items_cell(int cell)
+int get_items_entry(int entry)
 {
-	int entry = 12 * GAME_I16(GET_ITEMS_SCROLL) + cell;
 	int index;
 
-	if (cell < 0 || cell >= GET_ITEMS_CELLS || entry < 0 || entry >= GROUND_ITEM_COUNT)
+	if (entry < 0 || entry >= GROUND_ITEM_COUNT)
 		return -1;
 	index = GAME_I16(GET_ITEMS_LIST + 2 * entry);
 	if (index < 0 || index >= GROUND_ITEM_COUNT || GAME_I16(GROUND_ITEMS + index * ITEM_SIZE) <= 0)
@@ -488,20 +486,23 @@ int get_items_cell(int cell)
 
 void write_get_items(struct json_writer *out)
 {
-	int cell;
+	int entry, first = GET_ITEMS_SCROLL_STEP * GAME_I16(GET_ITEMS_SCROLL);
 
 	json_array_begin(out);
-	for (cell = 0; cell < GET_ITEMS_CELLS; cell++) {
-		int index = get_items_cell(cell);
+	for (entry = 0; entry < GROUND_ITEM_COUNT; entry++) {
+		int index = get_items_entry(entry);
 		struct game_item item;
-		char key[2] = {(char)('a' + cell), '\0'};
+		char key[2] = {(char)('a' + entry - first), '\0'};
 
 		if (index < 0)
 			continue;
 		item = load_item((const void *)(uintptr_t)(GROUND_ITEMS + index * ITEM_SIZE));
 		json_object_begin(out);
-		json_key(out, "key");
-		json_write_string(out, key);
+		/* Only the items on the window's current page have a key. */
+		if (entry >= first && entry < first + GET_ITEMS_CELLS) {
+			json_key(out, "key");
+			json_write_string(out, key);
+		}
 		json_key(out, "name");
 		write_item_name(out, item.type, item_identified(&item));
 		if (item.charges) {
