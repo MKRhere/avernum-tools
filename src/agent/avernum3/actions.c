@@ -354,17 +354,20 @@ static enum step_result move_step(struct action *action)
 
 	party_position(&x, &y);
 	if (action->stage > 0) {
-		if (x == action->values[1] && y == action->values[2])
-			/* A closed door turns into an open one and the party stays put. */
-			stopped = step_terrain(x, y, action->values[0]) != action->values[6] ? "door opened" : "blocked";
-		else
+		int stayed = x == action->values[1] && y == action->values[2];
+
+		if (!stayed)
 			action->count++;
-		if (!stopped && GAME_I16(MODE) != action->values[3])
+		if (GAME_I16(MODE) != action->values[3])
 			stopped = "mode changed";
+		/* A step into a scripted event opens its dialog before the party moves, and its answer decides whether it does. */
 		if (!stopped && top_dialog() >= 0)
 			stopped = "dialog opened";
 		if (!stopped && GAME_I16(SCREEN) != SCREEN_NORMAL)
 			stopped = "screen opened";
+		/* A closed door turns into an open one and the party stays put; a step that changed nothing was blocked. */
+		if (!stopped && stayed)
+			stopped = step_terrain(x, y, action->values[0]) != action->values[6] ? "door opened" : "blocked";
 		if (!stopped && GAME_I16(MODE) == MODE_COMBAT && GAME_I16(COMBAT_ACTIVE) != action->values[4])
 			stopped = "turn ended";
 	}
