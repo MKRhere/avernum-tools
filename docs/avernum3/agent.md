@@ -189,6 +189,9 @@ A skill roll sometimes finds a safe path instead ("You navigate a safe path thro
 Terrains 13 to 23 are roads, and 218 to 221 roads on slopes.
 A trapdoor is one of a town's own terrains (240 to 255) named "Trapdoor", with no special property; walking onto it starts the special node of the rectangle on its tile.
 A town's special-node rectangles are 60 at `0xC895AC` (top, left, bottom, right as i16), with their node numbers as bytes at `0xC8978C`, 250 and above unused; entering one starts its node (`0x47FB10`).
+The move code runs the node only for a step whose new tile is inside the rectangle and whose old tile isn't (`0x480115` to `0x480142`), and when the node refuses the step (`0x47EC60` returns 0), the party stays where it was.
+The loader reads the town's record of `0x18F2` bytes into `0xC89570` (`0x426111`), so the rectangles are at +0x3C in the record and the node numbers at +0x21C.
+The map marks only rectangles of up to 4 tiles, as larger ones are mostly rooms with a message on entering, but routes keep out of all of them (`route_step_cost`): in the Portal Fortress, rectangle 16 (node 2) covers the 3 by 3 tiles x7–9, y41–43 on the portal's dais, and stepping into it asks whether to step into the portal.
 Terrain names are at `[0xC69C88] + 0xBFE0 + id × 20` and floor names at `[0xC69C88] + 0xD3E0 + id × 20`.
 
 ### Beams
@@ -257,7 +260,7 @@ A move from outside one of the party's section's rectangles into it runs its nod
 Using a Look target next to the party (`0x482C60`) also runs the node of each of the first 20 rectangles of the party's section that holds the target's tile.
 Its only caller is the click handler's Look case (`0x4924B7`), which a click reaches only inside the tile of one of the targets the game offers (`0x492420` tests each target's tile in turn), and outdoors those are the party's own tile, signs and wandering groups.
 So only a target with a node on its tile runs it, such as a container, statue or body in a town or dungeon; a tile that isn't a target, such as a pile of bones outdoors, never does.
-The agent marks the rectangles of up to 4 tiles as scripted events, as in towns.
+The agent marks the rectangles of up to 4 tiles as scripted events, and routes keep out of rectangles of any size, as in towns.
 
 Special nodes below 10 have one-time flags, 30 bytes for each town at `0xC5CA9E + town × 30`, and for each outdoor section as town 200 + section, where sections are numbered y × 9 + x across the world.
 The node runners do nothing for a node whose flag is set: `0x47EC60` in town for nodes 1 to 9, with the current town from `0xC64A78`, and `0x46DC00` (sections below 45) and `0x4729D0` outdoors for nodes 0 to 9.

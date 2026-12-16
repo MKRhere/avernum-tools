@@ -157,7 +157,7 @@ Every action waits until the game is ready for input again and returns the mode,
 | `quests` | The party's current quests, as the character info screen lists them. |
 | `skills` | One party member's skills under the character screen's headings, each at the level the game uses and as trained, the derived skills that can't be trained, such as Rune Reading, and the abilities. |
 | `spells` | One party member's mage or priest spells, as the character info screen describes them: the level known, whether the member can cast it now, its cost in spell points, what it is aimed at and at how many, the skill needed, when it can be cast, and the description. With `include_uncastable` false, only the spells the member can cast now. |
-| `goto` | Walks to a position in the current town or the loaded outdoor area by the shortest route over explored tiles, opening doors and keeping off hazards, and off event tiles unless the way around is much longer. Stops like `move`, and says how far the position still is. |
+| `goto` | Walks to a position in the current town or the loaded outdoor area by the shortest route over explored tiles, opening doors and keeping off hazards, and out of scripted events' rectangles unless the position is inside one or the way around is much longer. Stops like `move`, and says how far the position still is. |
 | `move` | Walks one or more steps in a compass direction. Stops when blocked, when a door opens, when the mode or the combat turn changes, when a dialog or screen opens, or when a message appears. |
 | `push` | Pushes the crate, barrel or mirror next to the party, once or several times in a row, and says where it went. |
 | `talk`, `choose` | Starts a conversation with a creature; answers conversation options and dialog buttons by number or by part of their text, and fills in a dialog's text box. |
@@ -238,6 +238,8 @@ Roads show as `r`, and water shows as `~` only where nothing solid stands in it.
 In towns, a trapdoor shows as `v`; in towns and outdoors, `?` marks a tile where walking in starts a scripted event; both are listed in `features`.
 A town entrance or scripted event covers a rectangle of tiles, all marked on the map, and `features` lists each rectangle once, at its centre, with `area` giving its corners when it covers more than one tile.
 The map leaves out an event that the game has marked done, which it doesn't run again, and `goto` no longer keeps off it.
+The map marks only rectangles of up to 4 tiles, since larger ones are mostly rooms with a message on entering, but `goto` keeps out of every rectangle, such as the 3 by 3 one on the Portal Fortress's portal dais, which asks whether to step into the portal each time.
+The game starts the event when a step enters the rectangle from outside, so `goto` only avoids that step.
 `X` marks the edge of a town or dungeon, where a step leaves it; `goto` keeps off it unless it is the target.
 The `map` tool's description is the legend of all the characters, so a map result doesn't repeat it; `features` names the doors, signs, containers, boats and horses in view.
 The state says `in_boat` or `on_horseback` while the party is using one.

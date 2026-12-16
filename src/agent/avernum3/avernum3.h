@@ -183,6 +183,8 @@ int route_walkable(int x, int y);
 void write_frontiers(struct json_writer *out);
 #define ROUTE_NEVER -1
 int route_cost(int x, int y);
+/* What a step from one tile to the next costs a route: route_cost, and more for a step into a scripted event's rectangle. */
+int route_step_cost(int from_x, int from_y, int x, int y);
 /* The object that walking onto a town tile would push: OBJECT_CRATE, OBJECT_BARREL, a mirror's bit, or 0. */
 int pushable_at(int x, int y);
 /* "crate", "barrel" or "mirror". */

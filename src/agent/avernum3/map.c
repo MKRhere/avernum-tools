@@ -132,6 +132,30 @@ struct rect {
 	int top, left, bottom, right;
 };
 
+static int in_rect(int x, int y, const struct rect *area)
+{
+	return x >= area->left && x <= area->right && y >= area->top && y <= area->bottom;
+}
+
+/*
+ * The town's special-node rectangle i: whether it is in use and its node not
+ * done, and with small, whether it is small enough for the map to mark.
+ */
+static int town_event(int i, int small, struct rect *area)
+{
+	const uint8_t *rect = (const uint8_t *)(uintptr_t)(TOWN_SPECIAL_RECTS + (uint32_t)i * 8);
+	int node = GAME_BYTE(TOWN_SPECIAL_NODES + i);
+
+	area->top = read16(rect, 0);
+	area->left = read16(rect, 2);
+	area->bottom = read16(rect, 4);
+	area->right = read16(rect, 6);
+	if (node >= TOWN_SPECIAL_UNUSED || area->right < area->left || area->bottom < area->top ||
+		(node > 0 && node_done(GAME_I16(TOWN_NUMBER), node)))
+		return 0;
+	return !small || small_trigger(area->top, area->left, area->bottom, area->right);
+}
+
 /*
  * Whether walking onto a town tile leaves the town, as the click handler
  * decides after a step (0x4921EC): the tile is out of town but not on the
@@ -148,29 +172,19 @@ static int town_exit(int x, int y)
 	return x <= left || x >= right || y <= top || y >= bottom;
 }
 
-/* The small special-node rectangle in use that holds a town tile, or -1; area gets the rectangle. Walking onto the tile starts a scripted event. */
+/* The small special-node rectangle in use that holds a town tile, or -1; area gets the rectangle. A step into it from outside it starts a scripted event. */
 static int town_trigger_record(int x, int y, struct rect *area)
 {
+	struct rect event;
 	int i;
 
 	/* An outdoor combat arena has no special nodes of its own. */
 	if (GAME_I16(MODE) == MODE_OUTDOORS || (GAME_I16(MODE) == MODE_COMBAT && !GAME_I16(COMBAT_IN_TOWN)))
 		return -1;
 	for (i = 0; i < TOWN_SPECIAL_COUNT; i++) {
-		const uint8_t *rect = (const uint8_t *)(uintptr_t)(TOWN_SPECIAL_RECTS + (uint32_t)i * 8);
-		int top = read16(rect, 0), left = read16(rect, 2), bottom = read16(rect, 4), right = read16(rect, 6);
-		int node = GAME_BYTE(TOWN_SPECIAL_NODES + i);
-
-		if (node >= TOWN_SPECIAL_UNUSED || !small_trigger(top, left, bottom, right) ||
-			(node > 0 && node_done(GAME_I16(TOWN_NUMBER), node)))
-			continue;
-		if (inside_rect(x, y, rect)) {
-			if (area) {
-				area->top = top;
-				area->left = left;
-				area->bottom = bottom;
-				area->right = right;
-			}
+		if (town_event(i, 1, &event) && in_rect(x, y, &event)) {
+			if (area)
+				*area = event;
 			return i;
 		}
 	}
@@ -632,6 +646,29 @@ int town_entrance(int x, int y)
 }
 
 /*
+ * Special-node rectangle i of the section in a window slot, in window
+ * coordinates: whether it is in use and its node not done, and with small,
+ * whether it is small enough for the map to mark.
+ */
+static int outdoor_event(int slot, int i, int small, struct rect *area)
+{
+	const uint8_t *section = window_section(slot);
+	const uint8_t *rect = section + SECTION_SPECIAL_RECTS + i * 8;
+	int top = read16(rect, 0), left = read16(rect, 2), bottom = read16(rect, 4), right = read16(rect, 6);
+	int number = ((int8_t)GAME_BYTE(OUTDOOR_CORNER + 1) + slot % 2) * OUTDOOR_SECTIONS_WIDE +
+		(int8_t)GAME_BYTE(OUTDOOR_CORNER) + slot / 2;
+
+	if (right <= 0 || right < left || bottom < top || (small && !small_trigger(top, left, bottom, right)) ||
+		node_done(NODE_DONE_SECTIONS + number, read16(section, SECTION_SPECIAL_NODES + i * 2)))
+		return 0;
+	area->top = slot % 2 * 48 + top;
+	area->left = slot / 2 * 48 + left;
+	area->bottom = slot % 2 * 48 + bottom;
+	area->right = slot / 2 * 48 + right;
+	return 1;
+}
+
+/*
  * The window's small special-node rectangle that holds a window position, or
  * -1; area gets the rectangle in window coordinates. A move into it from
  * outside it starts a scripted event.
@@ -639,25 +676,12 @@ int town_entrance(int x, int y)
 static int outdoor_trigger_record(int x, int y, struct rect *area)
 {
 	int slot = (x / 48) * 2 + y / 48, i;
-	const uint8_t *section = window_section(slot);
-	int local_x = x % 48, local_y = y % 48;
-	int number = ((int8_t)GAME_BYTE(OUTDOOR_CORNER + 1) + slot % 2) * OUTDOOR_SECTIONS_WIDE +
-		(int8_t)GAME_BYTE(OUTDOOR_CORNER) + slot / 2;
+	struct rect event;
 
 	for (i = 0; i < SECTION_SPECIAL_COUNT; i++) {
-		const uint8_t *rect = section + SECTION_SPECIAL_RECTS + i * 8;
-		int top = read16(rect, 0), left = read16(rect, 2), bottom = read16(rect, 4), right = read16(rect, 6);
-
-		if (right <= 0 || !small_trigger(top, left, bottom, right) ||
-			node_done(NODE_DONE_SECTIONS + number, read16(section, SECTION_SPECIAL_NODES + i * 2)))
-			continue;
-		if (local_x >= left && local_x <= right && local_y >= top && local_y <= bottom) {
-			if (area) {
-				area->top = slot % 2 * 48 + top;
-				area->left = slot / 2 * 48 + left;
-				area->bottom = slot % 2 * 48 + bottom;
-				area->right = slot / 2 * 48 + right;
-			}
+		if (outdoor_event(slot, i, 1, &event) && in_rect(x, y, &event)) {
+			if (area)
+				*area = event;
 			return slot * SECTION_SPECIAL_COUNT + i;
 		}
 	}
@@ -1062,18 +1086,56 @@ int route_walkable(int x, int y)
 }
 
 /*
- * What a scripted event's tile costs a route, in steps: a route walks up to
- * this many steps further to keep off one, but crosses it when there is no
- * other way, since some events cover the only doorway into a part of a town.
+ * What a step into a scripted event's rectangle costs a route, in steps: a
+ * route walks up to this many steps further to keep out of one, but enters it
+ * when there is no other way, since some events cover the only doorway into a
+ * part of a town.
  */
 #define EVENT_COST 30
 
 /*
- * What stepping onto a tile costs a route: 1, EVENT_COST for a scripted event,
- * or ROUTE_NEVER for a tile to keep off unless the route ends there. Those are
- * damaging ground; in town spell fields, objects, trapdoors, creatures and the
- * town's edge, which a step leaves by; outdoors town entrances, which a step
- * enters, and wandering groups, which start a fight.
+ * Whether a step enters a scripted event's rectangle from outside it, which is
+ * when the game runs the event's node (0x47F440); a step within it or out of
+ * it runs nothing. Unlike the map's ?, this takes rectangles of any size: in
+ * the Portal Fortress, a 3 by 3 rectangle on the portal's dais asks whether to
+ * step into the portal.
+ */
+static int enters_event(int from_x, int from_y, int x, int y)
+{
+	struct rect event;
+	int i;
+
+	if (GAME_I16(MODE) == MODE_OUTDOORS) {
+		int slot = (x / 48) * 2 + y / 48;
+
+		if (!outdoor_inside(x, y))
+			return 0;
+		for (i = 0; i < SECTION_SPECIAL_COUNT; i++)
+			if (outdoor_event(slot, i, 0, &event) && in_rect(x, y, &event) && !in_rect(from_x, from_y, &event))
+				return 1;
+		return 0;
+	}
+	if (GAME_I16(MODE) == MODE_COMBAT && !GAME_I16(COMBAT_IN_TOWN))
+		return 0;
+	for (i = 0; i < TOWN_SPECIAL_COUNT; i++)
+		if (town_event(i, 0, &event) && in_rect(x, y, &event) && !in_rect(from_x, from_y, &event))
+			return 1;
+	return 0;
+}
+
+int route_step_cost(int from_x, int from_y, int x, int y)
+{
+	int cost = route_cost(x, y);
+
+	return cost == ROUTE_NEVER ? ROUTE_NEVER : cost + (enters_event(from_x, from_y, x, y) ? EVENT_COST : 0);
+}
+
+/*
+ * What stepping onto a tile costs a route: 1, or ROUTE_NEVER for a tile to keep
+ * off unless the route ends there. Those are damaging ground; in town spell
+ * fields, objects, trapdoors, creatures and the town's edge, which a step
+ * leaves by; outdoors town entrances, which a step enters, and wandering
+ * groups, which start a fight.
  */
 int route_cost(int x, int y)
 {
@@ -1085,7 +1147,7 @@ int route_cost(int x, int y)
 		floor = floor_record(GAME_BYTE(OUTDOOR_FLOOR + x * OUTDOOR_SIZE + y));
 		if (town_entrance_at(x, y) >= 0 || outdoor_group_at(x, y) >= 0 || terrain_symbol(terrain, floor) == 'x')
 			return ROUTE_NEVER;
-		return outdoor_trigger_record(x, y, NULL) >= 0 ? EVENT_COST : 1;
+		return 1;
 	}
 	index = town_index(x, y);
 	terrain = terrain_record(GAME_BYTE(TOWN_TERRAIN + index));
@@ -1096,7 +1158,7 @@ int route_cost(int x, int y)
 		(GAME_BYTE(TOWN_OBJECTS + index) & 0xFE) || trapdoor(GAME_BYTE(TOWN_TERRAIN + index)) ||
 		(i >= 0 && creature_visible(i)) || town_exit(x, y))
 		return ROUTE_NEVER;
-	return town_trigger(x, y) ? EVENT_COST : 1;
+	return 1;
 }
 
 int pushable_at(int x, int y)

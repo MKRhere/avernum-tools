@@ -239,7 +239,8 @@ const tools = [_]Tool{
 			\\A position on ground that hurts or in a spell field that hurts needs accept_damaging_terrain, and so do members walking behind the leader on such ground: without it, the walk stops before that step (stopped: damaging terrain ahead), or is refused with the reason when it is the first.
 			\\{[harmful_step_safe]s}
 			\\{[free_attack_step]s}
-			\\It crosses a scripted-event tile (? on the map) only when the way around is about 30 steps longer or there is none.
+			\\It steps into a scripted event's rectangle only when the position is inside it, or when the way around is about 30 steps longer or there is none; that includes larger rectangles that the map doesn't draw as ?, such as the one on a portal's dais.
+			\\The game starts an event when a step enters its rectangle from outside, so steps within one or out of it start nothing.
 			\\It stops when it arrives, when the mode changes (combat, a town entered), when a dialog or screen opens, in town when {[enemy_stop]s} (before the first step too, unless ignore_enemies is true), when a message appears, or when the way is blocked; stopped says which, and steps_left how far the position still is.
 			\\enemies lists {[enemies_meaning]s}, or outdoors the wandering groups the view shows, and is left out when there are none; in town, explored is as the map tool gives it; frontiers is as the state gives it.
 			\\Not in combat or in a boat.

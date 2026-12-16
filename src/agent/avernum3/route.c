@@ -98,7 +98,7 @@ static int can_step(int x, int y, int side)
 
 /*
  * Plans the cheapest route over explored tiles, in town or outdoor window
- * positions, with each tile costing what route_cost says. Returns its length
+ * positions, with each step costing what route_step_cost says. Returns its length
  * in steps and the first step in dx and dy, or -1 if there is none.
  */
 static int plan(int x, int y, int target_x, int target_y, int *dx, int *dy)
@@ -128,7 +128,7 @@ static int plan(int x, int y, int target_x, int target_y, int *dx, int *dy)
 			if (nx < 0 || ny < 0 || nx >= size || ny >= size || (came_from[next] >= 0 && heap_place[next] < 0) ||
 				!route_seen(nx, ny))
 				continue;
-			step = next == goal ? 1 : route_cost(nx, ny);
+			step = next == goal ? 1 : route_step_cost(cx, cy, nx, ny);
 			if (step == ROUTE_NEVER || (came_from[next] >= 0 && cost[next] <= cost[current] + step) ||
 				!can_step(cx, cy, side))
 				continue;
