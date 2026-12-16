@@ -171,7 +171,7 @@ Every action waits until the game is ready for input again and returns the mode,
 | `click` | Clicks a point in the game's 800 × 600 coordinates. |
 | `scroll` | Scrolls the list at a point, as the mouse wheel does: the message log, the inventory, a shop, or a list on the Character Info screen. |
 | `wait` | Waits until the game is ready for input. |
-| `save`, `load` | Saves to the current file or a new one; loads a file. |
+| `save`, `load` | Saves to the current file or a new one; loads a file, also from the death screen through its Restore button, but not under another dialog. |
 | `screenshot` | A picture of the game window and its dialogs, for context. |
 | `automap` | The game's AutoMap as a picture, drawn by the game itself without showing it on screen. |
 | `terrain` | The terrain area, where the party is shown, as the game last drew it, at its own 496 × 376 size without the rest of the window. |

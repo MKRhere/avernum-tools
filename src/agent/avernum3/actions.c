@@ -1007,13 +1007,57 @@ static int read_path(struct action *action, int *ok)
 	return 1;
 }
 
+/*
+ * The death screen (0x497340, opened by the click handler at 0x491E58 once no
+ * party member is alive): dialog 1072, or 1085 after the game is won. Its
+ * button 1, Restore, calls LOAD_GAME and closes the screen once a living party
+ * has loaded. Calling LOAD_GAME from inside the screen's dialog loop instead
+ * loads the game but leaves the screen waiting for its answer.
+ */
+#define DEATH_SCREEN 1072
+#define DEATH_SCREEN_AFTER_VICTORY 1085
+#define DEATH_SCREEN_RESTORE 1
+
+static int death_screen(int slot)
+{
+	return slot >= 0 && (dialog_template(slot) == DEATH_SCREEN || dialog_template(slot) == DEATH_SCREEN_AFTER_VICTORY);
+}
+
+/* Presses the death screen's Restore, by its key or a click, as choose presses a dialog's button. */
+static int press_restore(int slot)
+{
+	int item = dialog_button(slot, DEATH_SCREEN_RESTORE);
+	RECT rect;
+
+	if (item < 0)
+		return 0;
+	if (dialog_item_key(item) && key_name(dialog_item_key(item)))
+		return queue_key_name(key_name(dialog_item_key(item)));
+	rect = dialog_item_rect(item);
+	input_click(dialog_window(slot), (rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2, 0);
+	return 1;
+}
+
+/* values: 0 load rather than save, 1 save's ask_for_name, 2 load went through the death screen's Restore. */
 static enum step_result file_step(struct action *action)
 {
 	if (action->stage++ == 0) {
 		if (action->text[0])
 			answer_file_dialog(action->text);
+		if (action->values[0] && death_screen(top_dialog()) && press_restore(top_dialog())) {
+			action->values[2] = 1;
+			return STEP_WAIT;
+		}
 		input_call(action->values[0] ? call_load_game : call_save_game, (void *)(intptr_t)action->values[1]);
 		return STEP_WAIT;
+	}
+	if (action->values[2]) {
+		int mode = GAME_I16(MODE);
+
+		/* As after call_load_game: an answer the game didn't ask for is dropped, and the AutoMap panel is redrawn. */
+		answer_file_dialog("");
+		if (top_dialog() < 0 && (mode == MODE_OUTDOORS || mode == MODE_TOWN || mode == MODE_COMBAT))
+			draw_automap(AUTOMAP_FULL_REDRAW);
 	}
 	json_key(action->out, "file");
 	write_save_path(action->out);
@@ -1035,7 +1079,7 @@ static int save_begin(struct action *action)
 static int load_begin(struct action *action)
 {
 	wchar_t path[MAX_PATH];
-	int ok;
+	int ok, mode;
 
 	if (!read_path(action, &ok)) {
 		if (ok)
@@ -1047,6 +1091,13 @@ static int load_begin(struct action *action)
 	text_to_wide(action->text, path, MAX_PATH);
 	if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) {
 		fail(action, "the file doesn't exist");
+		return 0;
+	}
+	/* Under any other dialog of a game in progress, the load would leave that dialog waiting too. */
+	mode = GAME_I16(MODE);
+	if (top_dialog() >= 0 && !death_screen(top_dialog()) &&
+		(mode == MODE_OUTDOORS || mode == MODE_TOWN || mode == MODE_COMBAT)) {
+		fail(action, "a dialog is open; answer it with choose first");
 		return 0;
 	}
 	action->values[0] = 1;

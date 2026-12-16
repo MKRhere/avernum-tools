@@ -543,6 +543,8 @@ const tools = [_]Tool{
 		.description =
 			\\Loads a saved game from a file.
 			\\If the game asks to confirm first, the result has dialog_open true; answer the dialog with press.
+			\\On the death screen, after the whole party has died, it presses the screen's Restore, which loads the file and closes the screen.
+			\\Under any other dialog of a game in progress it is refused, since the game would still wait for that dialog's answer; answer it with choose first.
 		,
 		.schema = "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"," ++
 			"\"description\":\"Absolute path of a .sav file.\"}},\"required\":[\"path\"]}",
