@@ -307,9 +307,12 @@ A text built in code, such as gold handed out or a refusal, has the id −1 and 
 For `watch`'s `chose`, the agent redirects the calls that find what a key or click picks, and records the pick before the game acts on it (`backend.c`):
 
 - The dialog engine's input handler `0x498F10` finds the item a key, a character or a click hits with `0x421390`, `0x421530` and `0x4212A0` (calls at `0x499689`, `0x4996A7`, `0x4996D9` and `0x499712`), which return the dialog's template, or −1, and write the item's number in the dialog, the `number` the state gives a button, through their last argument.
-- Every conversation option is picked through `0x41DAD0(x, y, …)`, which tests the point against each option's rectangle at `0xC56320` with `PtInRect` and runs the option's node: from the click handler (`0x491869`), which takes 235 off a click's y in the conversation area `[0xC0A4D0]`, and from the key handler (`0x495F97`, `0x495FD7`), which turns the keys `1` to `8` into a point in that option.
+- Every conversation option is picked through `0x41DAD0(x, y, …)`, which tests the point against each option's rectangle at `0xC56320` with `PtInRect` and runs the option's node: from the click handler (`0x491869`), which takes 235 off a click's y in the conversation area `[0xC0A4D0]` after taking off the interface offset below, and from the key handler (`0x495F97`, `0x495FD7`), which turns the keys `1` to `8` into a point in that option.
 
 Each redirected call checks that its site still calls the game's function before changing it, and the agent puts the calls back when it unloads; a wrapper on the stack keeps the agent loaded like the `GetMessageA` hook does, since the game may open a dialog inside the call it wraps.
+
+The main window procedure passes a click to the click handler `0x491680` with the position in the message (`0x408C09`), which ddraw.dll has scaled to the game's 800 × 600 client area, and the click handler first takes off the interface offset with `0x4A6530`: x less the i16 at `0x4B42B8`, y less the i16 at `0x4B42BC`, and both less the i16 at `0xC6C34E`, (10, 10) in play.
+Rectangles such as the conversation's options are in these interface coordinates, so a click at one with the `click` tool, which takes client coordinates as a screenshot shows them, adds the offset; tested with Carson's options, where a click 10 pixels short landed on the option above.
 
 Look, talk, missiles and spells list their targets as 50 x, y pairs at `0xC67DE4` (window positions outdoors), and put the letter `a` + i on entry i of the first 26.
 A letter key clicks the target's tile through the click handler `0x491680(x, y, 0, -1, 0, 0)`: `0x431640` gives the tile's rectangle in the view, and the click lands at its left + 0x17, top + 0x18.
