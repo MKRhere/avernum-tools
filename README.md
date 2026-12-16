@@ -237,7 +237,8 @@ Walls bordering explored ground show even when what lies beyond them is unexplor
 Roads show as `r`, and water shows as `~` only where nothing solid stands in it.
 In towns, a trapdoor shows as `v`; in towns and outdoors, `?` marks a tile where walking in starts a scripted event; both are listed in `features`.
 A town entrance or scripted event covers a rectangle of tiles, all marked on the map, and `features` lists each rectangle once, at its centre, with `area` giving its corners when it covers more than one tile.
-The map leaves out an event that the game has marked done, which it doesn't run again, and `goto` no longer keeps off it.
+The map leaves out an event that won't run again, one the game has marked done or a description of the place that has already shown, and `goto` no longer keeps off it.
+Most other events, such as a wheel, a lever or beds, run each time the party steps in.
 The map marks only rectangles of up to 4 tiles, since larger ones are mostly rooms with a message on entering, and `features` lists the larger ones without a symbol.
 `goto` keeps out of every rectangle, such as the 3 by 3 one on the Portal Fortress's portal dais, which asks whether to step into the portal each time.
 The game starts the event when a step enters the rectangle from outside, so `goto` only avoids that step.

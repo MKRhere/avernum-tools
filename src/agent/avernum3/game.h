@@ -322,6 +322,17 @@ enum terrain_special {
 #define NODE_DONE_FLAGS 10
 #define NODE_DONE_SECTIONS 200
 
+/*
+ * Special nodes from 100 show a description once, one string from 100 and two
+ * from 200, and the runners set a byte when it shows, at 100 * group + node %
+ * 100: in town the group is the town's string list (TOWN_MESSAGE_LIST), and
+ * outdoors the section / 10. Nodes 10 to 99 run the town's or section's own
+ * code each time, and have no such flag.
+ */
+#define MESSAGE_NODES 100
+#define TOWN_MESSAGE_SHOWN 0xC64BD2u
+#define OUTDOOR_MESSAGE_SHOWN 0xC668BAu
+
 /* The "Road" terrains in the terrain table; 218 to 221, "Hill with Road", are slopes. */
 #define FIRST_ROAD 13
 #define LAST_ROAD 23

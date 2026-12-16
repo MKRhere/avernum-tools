@@ -264,7 +264,23 @@ The agent marks the rectangles of up to 4 tiles as scripted events, and routes k
 
 Special nodes below 10 have one-time flags, 30 bytes for each town at `0xC5CA9E + town × 30`, and for each outdoor section as town 200 + section, where sections are numbered y × 9 + x across the world.
 The node runners do nothing for a node whose flag is set: `0x47EC60` in town for nodes 1 to 9, with the current town from `0xC64A78`, and `0x46DC00` (sections below 45) and `0x4729D0` outdoors for nodes 0 to 9.
-The map, `features` and routes leave out an event whose node has its flag set.
+
+The node number also says what kind of event it is:
+
+| Node | What runs | Flag |
+|---|---|---|
+| 1–9 | the town's or section's own code | the one-time flag above |
+| 10–99 | the town's or section's own code, each time; in town `0x47EC60` picks the town's function from the table at `0x4C72F0` | none, though the code may keep a flag of its own, such as byte 11 of the Portal Fortress's 30 for its coded scroll |
+| 100–199 | a description of the place, one string, once (`0x49F7A0`) | shown, at 100 × group + node % 100 |
+| 200–249 | the same with two strings (`0x49F7D0`) | the same |
+
+In town the shown flags are at `0xC64BD2`, and the group is the town's string list: `0x34` + (town − town % 4) / 5 below town 20, `0x34` + town / 5 below 40, and `0x3C` + (town − 40) / 10 from 40.
+The string is 15000 + (list − `0x34`) × 200 + node % 100 in the game's string table (`0x4A5F60`).
+Outdoors the shown flags are at `0xC668BA` and the group is the section / 10, whose strings are in list `0x50` + group.
+`0x478F00` clears both sets of flags for a new game.
+Most nodes from 10 to 99 are things the party can use again: in Lorelei the wheels at the four gates (20 to 23, which open and close the gates), in the Portal Fortress the beds, the book pedestals and a lever.
+
+The map, `features` and routes leave out an event whose node has its flag set, and a description that has shown.
 Only the current town's name is in memory.
 Wandering groups are 30 records of `0x34` bytes at `0xC638E4`.
 

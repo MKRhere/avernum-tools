@@ -125,6 +125,34 @@ static int node_done(int place, int node)
 	return node >= 0 && node < NODE_DONE_FLAGS && GAME_BYTE(NODE_DONE + (uint32_t)(place * NODE_DONE_SIZE + node)) != 0;
 }
 
+/* The town's string list, from which its description nodes come, as 0x47EC60 works it out from the town number. */
+static int town_message_list(int town)
+{
+	if (town < 20)
+		return 0x34 + (town - town % 4) / 5;
+	if (town < 40)
+		return 0x34 + town / 5;
+	return 0x3C + (town - 40) / 10;
+}
+
+/* Whether a town node has run for good: its one-time flag, or for a description its shown flag. */
+static int town_node_done(int node)
+{
+	int town = GAME_I16(TOWN_NUMBER);
+
+	if (node >= MESSAGE_NODES)
+		return GAME_BYTE(TOWN_MESSAGE_SHOWN + (uint32_t)(town_message_list(town) * 100 + node % 100)) != 0;
+	return node > 0 && node_done(town, node);
+}
+
+/* The same for an outdoor section's node; section is numbered across the world. */
+static int outdoor_node_done(int section, int node)
+{
+	if (node >= MESSAGE_NODES)
+		return GAME_BYTE(OUTDOOR_MESSAGE_SHOWN + (uint32_t)(section / 10 * 100 + node % 100)) != 0;
+	return node_done(NODE_DONE_SECTIONS + section, node);
+}
+
 static int inside_rect(int x, int y, const uint8_t *rect);
 
 /* A rectangle of tiles, inclusive. */
@@ -150,8 +178,7 @@ static int town_event(int i, int small, struct rect *area)
 	area->left = read16(rect, 2);
 	area->bottom = read16(rect, 4);
 	area->right = read16(rect, 6);
-	if (node >= TOWN_SPECIAL_UNUSED || area->right < area->left || area->bottom < area->top ||
-		(node > 0 && node_done(GAME_I16(TOWN_NUMBER), node)))
+	if (node >= TOWN_SPECIAL_UNUSED || area->right < area->left || area->bottom < area->top || town_node_done(node))
 		return 0;
 	return !small || small_trigger(area->top, area->left, area->bottom, area->right);
 }
@@ -659,7 +686,7 @@ static int outdoor_event(int slot, int i, int small, struct rect *area)
 		(int8_t)GAME_BYTE(OUTDOOR_CORNER) + slot / 2;
 
 	if (right <= 0 || right < left || bottom < top || (small && !small_trigger(top, left, bottom, right)) ||
-		node_done(NODE_DONE_SECTIONS + number, read16(section, SECTION_SPECIAL_NODES + i * 2)))
+		outdoor_node_done(number, read16(section, SECTION_SPECIAL_NODES + i * 2)))
 		return 0;
 	area->top = slot % 2 * 48 + top;
 	area->left = slot / 2 * 48 + left;
