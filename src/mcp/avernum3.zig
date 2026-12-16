@@ -133,6 +133,7 @@ const tools = [_]Tool{
 			\\features names the doors, signs, containers, boats, horses, town entrances (with town_name) and scripted events in view.
 			\\A town entrance or scripted event covers a rectangle of tiles, all drawn as T or ?, and a step into the rectangle enters the town or starts the event.
 			\\features lists each rectangle once, at its centre, with area giving its top left and bottom right corners when it covers more than one tile.
+			\\A scripted event over more than 4 tiles, mostly a room with a message on entering, isn't drawn as ?, and features lists it without a symbol; goto keeps out of it all the same.
 			\\The map leaves out an event that the game has marked done, which it doesn't run again; an event without that mark may still have happened already.
 			\\
 			\\In a town, the map draws only what the party has seen; with include_far_sight it also draws the ground that only Far Sight revealed, with its walls and terrain, its open ground as ;, and its features marked far_sight, though no items or spell fields there, since the party hasn't seen them.

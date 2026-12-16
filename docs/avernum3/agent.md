@@ -191,7 +191,7 @@ A trapdoor is one of a town's own terrains (240 to 255) named "Trapdoor", with n
 A town's special-node rectangles are 60 at `0xC895AC` (top, left, bottom, right as i16), with their node numbers as bytes at `0xC8978C`, 250 and above unused; entering one starts its node (`0x47FB10`).
 The move code runs the node only for a step whose new tile is inside the rectangle and whose old tile isn't (`0x480115` to `0x480142`), and when the node refuses the step (`0x47EC60` returns 0), the party stays where it was.
 The loader reads the town's record of `0x18F2` bytes into `0xC89570` (`0x426111`), so the rectangles are at +0x3C in the record and the node numbers at +0x21C.
-The map marks only rectangles of up to 4 tiles, as larger ones are mostly rooms with a message on entering, but routes keep out of all of them (`route_step_cost`): in the Portal Fortress, rectangle 16 (node 2) covers the 3 by 3 tiles x7–9, y41–43 on the portal's dais, and stepping into it asks whether to step into the portal.
+The map marks only rectangles of up to 4 tiles, as larger ones are mostly rooms with a message on entering, and lists the larger ones in `features` without a symbol (`write_large_events`); routes keep out of all of them (`route_step_cost`): in the Portal Fortress, rectangle 16 (node 2) covers the 3 by 3 tiles x7–9, y41–43 on the portal's dais, and stepping into it asks whether to step into the portal.
 Terrain names are at `[0xC69C88] + 0xBFE0 + id × 20` and floor names at `[0xC69C88] + 0xD3E0 + id × 20`.
 
 ### Beams

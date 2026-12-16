@@ -877,13 +877,16 @@ static void write_position(struct json_writer *out, int x, int y)
 	json_array_end(out);
 }
 
+/* symbol is 0 for a feature that the map doesn't draw. */
 static void write_feature_start(struct json_writer *out, int x, int y, char symbol, int far_sight)
 {
 	json_object_begin(out);
 	json_key(out, "position");
 	write_position(out, x, y);
-	json_key(out, "symbol");
-	json_write_string_n(out, &symbol, 1);
+	if (symbol) {
+		json_key(out, "symbol");
+		json_write_string_n(out, &symbol, 1);
+	}
 	if (far_sight) {
 		json_key(out, "far_sight");
 		json_write_bool(out, 1);
@@ -913,6 +916,54 @@ static int town_rect_seen(struct rect area)
 			if (town_seen(x, y))
 				return 1;
 	return 0;
+}
+
+/*
+ * Lists the scripted events over more than SMALL_TRIGGER_TILES tiles that hold
+ * a tile, once each, without a symbol: the map doesn't draw them as ?, since
+ * most are rooms with a message on entering, but goto keeps out of them all
+ * (route_step_cost), so a session can see why a route goes around one.
+ */
+static void write_large_events(struct json_writer *out, const struct view *view, int x, int y, char *listed,
+	char *outdoor_listed)
+{
+	struct rect area;
+	int i;
+
+	if (view->outdoors) {
+		int wx = x - view->offset_x, wy = y - view->offset_y, slot = (wx / 48) * 2 + wy / 48;
+
+		for (i = 0; i < SECTION_SPECIAL_COUNT; i++) {
+			int record = slot * SECTION_SPECIAL_COUNT + i;
+
+			if (outdoor_listed[record] || !outdoor_event(slot, i, 0, &area) ||
+				small_trigger(area.top, area.left, area.bottom, area.right) || !in_rect(wx, wy, &area))
+				continue;
+			outdoor_listed[record] = 1;
+			area.left += view->offset_x;
+			area.right += view->offset_x;
+			area.top += view->offset_y;
+			area.bottom += view->offset_y;
+			write_area_feature_start(out, area, 0, 0);
+			json_key(out, "name");
+			json_write_string(out, "scripted event");
+			json_object_end(out);
+		}
+		return;
+	}
+	/* An outdoor combat arena has no special nodes of its own. */
+	if (GAME_I16(MODE) == MODE_COMBAT && !GAME_I16(COMBAT_IN_TOWN))
+		return;
+	for (i = 0; i < TOWN_SPECIAL_COUNT; i++) {
+		if (listed[i] || !town_event(i, 0, &area) || small_trigger(area.top, area.left, area.bottom, area.right) ||
+			!in_rect(x, y, &area))
+			continue;
+		listed[i] = 1;
+		write_area_feature_start(out, area, 0, !town_rect_seen(area));
+		json_key(out, "name");
+		json_write_string(out, "scripted event");
+		json_object_end(out);
+	}
 }
 
 /* Notable tiles in view, with the names the game gives their terrain. */
@@ -945,6 +996,7 @@ static void write_features(struct json_writer *out, const struct view *view)
 				}
 				json_object_end(out);
 			}
+			write_large_events(out, view, x, y, event_listed, outdoor_event_listed);
 			if (view->outdoors) {
 				record = entrance_record(wx, wy, &area);
 				if (record >= 0) {
