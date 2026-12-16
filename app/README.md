@@ -26,8 +26,25 @@ The game's agent takes one connection at a time.
 Once a client calls a tool through the app, the app holds it, and a Claude Code session that runs `avernum-mcp.exe` itself gets "another MCP server is connected".
 The other way round, the app's calls get that error while such a session holds the game.
 
-Windows keeps `avernum-mcp.exe` locked while the app runs it, so stop the app before `zig build`.
 If `avernum-mcp.exe` exits, the app starts it again.
+
+## New builds
+
+The app runs a copy of `avernum-mcp.exe`, named `avernum-mcp-app-<time>.exe`, in the same folder, where the server finds `avernum-agent.dll`.
+Windows locks a running executable, so the copy leaves `avernum-mcp.exe` free for `zig build`.
+The app deletes the copies of earlier runs when it starts one.
+
+The app checks `avernum-mcp.exe` every 2 seconds.
+Once a new build has stayed unchanged for a check, the app switches to it:
+
+1. Calls that arrive meanwhile wait for the new server.
+2. Calls in progress finish first, for up to a minute.
+   `watch` calls end at once with an error that says to call again.
+3. The old server stops and the new one starts, and clients get `notifications/tools/list_changed`.
+
+The new server connects to the game on the next call.
+The agent inside the game stays as it was; `reload_agent` loads a new build of it.
+A Claude Code session that runs `avernum-mcp.exe` itself still locks it, and `zig build` fails while one runs.
 
 ## Connecting Claude Code
 
