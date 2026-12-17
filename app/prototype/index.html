@@ -1,0 +1,3485 @@
+<!DOCTYPE html>
+<html lang="en-GB" data-theme="dark">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+	<meta name="color-scheme" content="dark light">
+	<meta name="theme-color" content="#181a1f">
+	<title>Avernum 3</title>
+	<script>
+		/* Set before the page draws, so a saved light theme doesn't flash dark first. */
+		try {
+			document.documentElement.dataset.theme = window.localStorage.getItem("theme") || "dark";
+		} catch (error) {
+			document.documentElement.dataset.theme = "dark";
+		}
+	</script>
+	<style>
+		:root {
+			color-scheme: dark;
+			--background: #101114;
+			--surface: #181a1f;
+			--surface-raised: #1f2228;
+			--surface-high: #2a2e36;
+			--surface-sunken: #0b0c0e;
+			--border: #2f333b;
+			--rule: #888888;
+			--text: #ebe8e2;
+			--text-muted: #a5a29b;
+			--text-faint: #85827c;
+			--accent: #f0b54a;
+			--accent-hover: #f7c96f;
+			--accent-text: #f0b54a;
+			--on-accent: #1a1308;
+			--ok: #6cc28a;
+			--danger: #e4685c;
+			--danger-surface: #2c1a19;
+			--danger-text: #f3c3bc;
+			--hp: #d0564b;
+			--sp: #5d8fdb;
+			--track: #2c2f36;
+			--map-ground: #0d0e11;
+			--map-floor: #2f2c28;
+			--map-wall: #5d5852;
+			--map-road: #4b4437;
+			--map-faint: #23211e;
+			--map-fence: #bdb4a6;
+			--map-ledge: #a39a8e;
+			--map-label: #85827c;
+			--map-cursor: #ebe8e2;
+			--font-text: Geist, "Geist Sans", Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
+			--font-mono: "Geist Mono", ui-monospace, "Cascadia Mono", "Cascadia Code", "SF Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
+			--line: 0.0625rem;
+			--ring: 0 0 0 var(--line) var(--rule);
+			--focus: 0.125rem solid var(--accent-text);
+			--header-height: 3rem;
+			--easing: cubic-bezier(0.2, 0, 0, 1);
+		}
+
+		/* --accent fills buttons; --accent-text is the accent for text, icons and lines, darker in the light theme to stay readable. */
+		:root[data-theme="light"] {
+			color-scheme: light;
+			--background: #ebe9e5;
+			--surface: #f4f3f0;
+			--surface-raised: #fbfbfa;
+			--surface-high: #e3e1dc;
+			--surface-sunken: #e8e6e1;
+			--border: #d3d0ca;
+			--rule: #8f8c86;
+			--text: #1c1b19;
+			--text-muted: #57544e;
+			--text-faint: #74706a;
+			--accent: #e3a43a;
+			--accent-hover: #ebb55c;
+			--accent-text: #8d5c0e;
+			--on-accent: #1a1308;
+			--ok: #2b7f49;
+			--danger: #c0453a;
+			--danger-surface: #f8e3e0;
+			--danger-text: #8a2a20;
+			--hp: #cc4a3f;
+			--sp: #3c71cb;
+			--track: #dcd9d3;
+			--map-ground: #cdc9c1;
+			--map-floor: #f3f0ea;
+			--map-wall: #8b857c;
+			--map-road: #e3d8c2;
+			--map-faint: #e2ddd4;
+			--map-fence: #4c4842;
+			--map-ledge: #6c665d;
+			--map-label: #74706a;
+			--map-cursor: #1c1b19;
+		}
+
+		*,
+		*::before,
+		*::after {
+			box-sizing: border-box;
+			border-radius: 0;
+		}
+
+		html {
+			background: var(--background);
+			-webkit-text-size-adjust: 100%;
+			text-size-adjust: 100%;
+		}
+
+		body {
+			display: flex;
+			flex-direction: column;
+			height: 100vh;
+			height: 100dvh;
+			margin: 0;
+			overflow: hidden;
+			color: var(--text);
+			background: var(--background);
+			font: 0.9375rem/1.5 var(--font-text);
+			font-variant-numeric: tabular-nums;
+			-webkit-font-smoothing: antialiased;
+		}
+
+		button,
+		input,
+		textarea {
+			font: inherit;
+			color: inherit;
+			letter-spacing: inherit;
+		}
+
+		h1,
+		h2,
+		h3,
+		p,
+		ol,
+		ul,
+		dl,
+		dd,
+		pre,
+		figure {
+			margin: 0;
+		}
+
+		ol,
+		ul {
+			padding: 0;
+			list-style: none;
+		}
+
+		[hidden] {
+			display: none !important;
+		}
+
+		:focus-visible {
+			outline: var(--focus);
+			outline-offset: 0.125rem;
+		}
+
+		.number,
+		code,
+		pre {
+			font-family: var(--font-mono);
+			font-size: 0.875em;
+		}
+
+		.visually-hidden {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+
+		.icon {
+			flex: none;
+			width: 1.25rem;
+			height: 1.25rem;
+			fill: none;
+			stroke: currentColor;
+			stroke-width: 1.6;
+			stroke-linecap: square;
+			stroke-linejoin: miter;
+		}
+
+		.icon-small {
+			width: 1rem;
+			height: 1rem;
+		}
+
+		.icon-fill {
+			fill: currentColor;
+			stroke: none;
+		}
+
+		.scroll,
+		.messages,
+		.panel {
+			scrollbar-width: thin;
+			scrollbar-color: var(--surface-high) transparent;
+		}
+
+		/*
+		 * Ruled lists and grids: each child is a rectangle edged by a ring of the rule
+		 * colour, and the one-line gap between children holds the rings of both
+		 * neighbours, so they share a single line.
+		 */
+		.ruled {
+			display: grid;
+			align-content: start;
+			gap: var(--line);
+		}
+
+		.ruled > * {
+			background: var(--surface-raised);
+			box-shadow: var(--ring);
+		}
+
+		.ruled > .ruled {
+			background: none;
+			box-shadow: none;
+		}
+
+		.cell {
+			padding: 0.875rem 1rem;
+		}
+
+		.cell-wide {
+			grid-column: 1 / -1;
+		}
+
+		/* Header */
+
+		.header {
+			display: flex;
+			flex: none;
+			align-items: center;
+			gap: 0.25rem 0.75rem;
+			min-height: var(--header-height);
+			padding: 0.25rem 0.25rem 0.25rem 1rem;
+			background: var(--surface);
+			border-bottom: var(--line) solid var(--rule);
+		}
+
+		.title {
+			font-size: 1rem;
+			font-weight: 650;
+			letter-spacing: -0.01em;
+		}
+
+		.status {
+			display: flex;
+			flex-wrap: wrap;
+			justify-content: flex-end;
+			gap: 0.375rem;
+			margin-left: auto;
+			font-size: 0.8125rem;
+		}
+
+		.indicator {
+			display: inline-flex;
+			align-items: center;
+			gap: 0.4375rem;
+			padding: 0.125rem 0.625rem;
+			box-shadow: var(--ring);
+			color: var(--text-muted);
+		}
+
+		.indicator-danger {
+			background: var(--danger-surface);
+			color: var(--danger-text);
+		}
+
+		.dot {
+			display: inline-block;
+			flex: none;
+			width: 0.5rem;
+			height: 0.5rem;
+			background: var(--text-faint);
+		}
+
+		.dot-ok {
+			background: var(--ok);
+		}
+
+		.dot-danger,
+		.dot-live {
+			background: var(--danger);
+		}
+
+		/* Buttons */
+
+		.button {
+			appearance: none;
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			gap: 0.375rem;
+			min-height: 2.5rem;
+			padding: 0 0.875rem;
+			border: 0;
+			background: var(--surface-raised);
+			box-shadow: var(--ring);
+			color: var(--text);
+			font-size: 0.875rem;
+			font-weight: 550;
+			white-space: nowrap;
+			cursor: pointer;
+		}
+
+		.button:disabled {
+			background: var(--surface);
+			color: var(--text-faint);
+			cursor: default;
+		}
+
+		.button-primary {
+			background: var(--accent);
+			color: var(--on-accent);
+			font-weight: 650;
+		}
+
+		.button-quiet {
+			min-height: 2.25rem;
+			padding: 0 0.75rem;
+			color: var(--accent-text);
+		}
+
+		.icon-button {
+			appearance: none;
+			display: inline-flex;
+			flex: none;
+			align-items: center;
+			justify-content: center;
+			width: 2.5rem;
+			height: 2.5rem;
+			padding: 0;
+			border: 0;
+			background: none;
+			color: var(--accent-text);
+			cursor: pointer;
+		}
+
+		.icon-button:disabled {
+			color: var(--text-faint);
+			cursor: default;
+		}
+
+		.icon-button-primary {
+			background: var(--accent);
+			color: var(--on-accent);
+		}
+
+		.icon-button-primary:disabled {
+			background: var(--surface-high);
+			color: var(--text-faint);
+		}
+
+		@media (hover: hover) {
+			.button:not(:disabled):hover {
+				background: var(--surface-high);
+			}
+
+			.button-primary:not(:disabled):hover,
+			.icon-button-primary:not(:disabled):hover {
+				background: var(--accent-hover);
+			}
+
+			.icon-button:not(.icon-button-primary, .composer-stop):not(:disabled):hover {
+				background: var(--surface-high);
+			}
+		}
+
+		/* Layout: one column on narrow screens with every view under one tab bar,
+		   two columns on wide ones with the chat under the stream and the data panels beside it. */
+
+		.layout {
+			display: flex;
+			flex: 1;
+			flex-direction: column;
+			min-height: 0;
+		}
+
+		.column {
+			display: contents;
+		}
+
+		.tabs-left,
+		.tabs-right {
+			display: none !important;
+		}
+
+		/* Positioned, so that absolutely positioned content, such as visually hidden text, stays inside the panel's scrolling instead of lengthening the page. */
+		.panel,
+		.messages {
+			position: relative;
+		}
+
+		.panel {
+			flex: 1;
+			min-height: 0;
+			overflow-y: auto;
+			overscroll-behavior: contain;
+			background: var(--background);
+		}
+
+		@media (min-width: 64rem) {
+			.layout {
+				display: grid;
+				grid-template-columns:
+					min(calc((100dvh - var(--header-height) - 3rem - 20.5rem) * 4 / 3), calc(100% - 26rem))
+					minmax(0, 1fr);
+				gap: var(--line);
+				background: var(--rule);
+			}
+
+			.column {
+				display: flex;
+				flex-direction: column;
+				min-width: 0;
+				min-height: 0;
+				background: var(--background);
+			}
+
+			.tabs-all {
+				display: none !important;
+			}
+
+			.tabs-left,
+			.tabs-right {
+				display: flex !important;
+			}
+		}
+
+		/* Stream */
+
+		.stream {
+			flex: none;
+			background: #000;
+		}
+
+		.screen {
+			position: relative;
+			width: min(100%, calc(45dvh * 4 / 3));
+			margin-inline: auto;
+			aspect-ratio: 4 / 3;
+			overflow: hidden;
+			background: #000;
+			cursor: crosshair;
+			touch-action: manipulation;
+			user-select: none;
+			-webkit-user-select: none;
+			-webkit-tap-highlight-color: transparent;
+		}
+
+		@media (min-width: 64rem) {
+			.screen {
+				width: 100%;
+			}
+		}
+
+		.screen:focus-visible {
+			outline-offset: -0.125rem;
+		}
+
+		.screen-picture,
+		.screen-picture svg {
+			display: block;
+			width: 100%;
+			height: 100%;
+		}
+
+		.screen-badge {
+			position: absolute;
+			top: 0.5rem;
+			left: 0.5rem;
+			display: flex;
+			align-items: center;
+			gap: 0.375rem;
+			padding: 0.125rem 0.5rem;
+			background: rgb(11 12 14 / 0.78);
+			color: #a5a29b;
+			font-size: 0.75rem;
+			pointer-events: none;
+		}
+
+		.screen-echo {
+			position: absolute;
+			bottom: 0.5rem;
+			left: 0.5rem;
+			pointer-events: none;
+		}
+
+		.echo {
+			display: block;
+			padding: 0.25rem 0.625rem;
+			background: rgb(11 12 14 / 0.88);
+			color: #ebe8e2;
+			font-size: 0.8125rem;
+			font-weight: 550;
+		}
+
+		.tap {
+			position: absolute;
+			width: 1.75rem;
+			height: 1.75rem;
+			margin: -0.875rem 0 0 -0.875rem;
+			border: 0.125rem solid #ebe8e2;
+			box-shadow: 0 0 0 var(--line) rgb(0 0 0 / 0.7), inset 0 0 0 var(--line) rgb(0 0 0 / 0.7);
+			pointer-events: none;
+		}
+
+		/* Tabs */
+
+		.tabs {
+			display: flex;
+			flex: none;
+			background: var(--surface);
+			border-top: var(--line) solid var(--rule);
+			border-bottom: var(--line) solid var(--rule);
+		}
+
+		.tabs-right {
+			border-top: 0;
+		}
+
+		.tab {
+			appearance: none;
+			position: relative;
+			display: flex;
+			flex: 1;
+			flex-direction: column;
+			align-items: center;
+			justify-content: center;
+			gap: 0.125rem;
+			min-width: 0;
+			min-height: 3.5rem;
+			padding: 0.375rem 0.25rem;
+			border: 0;
+			border-right: var(--line) solid var(--rule);
+			background: none;
+			color: var(--text-muted);
+			font-size: 0.75rem;
+			font-weight: 550;
+			cursor: pointer;
+		}
+
+		.tab:last-child {
+			border-right: 0;
+		}
+
+		.tab[aria-selected="true"] {
+			background: var(--surface-raised);
+			box-shadow: inset 0 -0.1875rem 0 var(--accent-text);
+			color: var(--text);
+		}
+
+		.tab:focus-visible {
+			outline-offset: -0.1875rem;
+		}
+
+		@media (hover: hover) {
+			.tab:hover {
+				color: var(--text);
+			}
+		}
+
+		.tab-count {
+			position: absolute;
+			top: 0.375rem;
+			left: calc(50% + 0.5rem);
+			padding: 0 0.25rem;
+			background: var(--surface-high);
+			color: var(--text-muted);
+			font-size: 0.625rem;
+			line-height: 1.5;
+		}
+
+		@media (min-width: 64rem) {
+			.tab {
+				flex: none;
+				flex-direction: row;
+				gap: 0.5rem;
+				min-height: 3rem;
+				padding: 0 1rem;
+				font-size: 0.875rem;
+			}
+
+			.tab:last-child {
+				border-right: var(--line) solid var(--rule);
+			}
+
+			.tab-count {
+				position: static;
+			}
+		}
+
+		/* Chat */
+
+		.panel-chat {
+			display: flex;
+			flex-direction: column;
+			overflow: hidden;
+		}
+
+		.messages {
+			flex: 1;
+			min-height: 0;
+			overflow-y: auto;
+			overscroll-behavior: contain;
+		}
+
+		.message {
+			padding: 0.625rem 1rem 0.75rem;
+		}
+
+		.ruled > .message-you {
+			background: var(--surface-high);
+		}
+
+		.message-head {
+			display: flex;
+			align-items: baseline;
+			gap: 0.5rem;
+			margin-bottom: 0.125rem;
+			color: var(--text-muted);
+			font-size: 0.8125rem;
+		}
+
+		.message-author {
+			font-weight: 650;
+		}
+
+		.message-tag {
+			padding: 0 0.3125rem;
+			box-shadow: var(--ring);
+			font-size: 0.75rem;
+		}
+
+		.message-time,
+		.batch-time {
+			color: var(--text-faint);
+			font-size: 0.8125rem;
+		}
+
+		.message-time {
+			margin-left: auto;
+		}
+
+		.message-text {
+			white-space: pre-wrap;
+			overflow-wrap: anywhere;
+		}
+
+		.notice {
+			padding: 0.375rem 1rem;
+			color: var(--text-muted);
+			font-size: 0.8125rem;
+			text-align: center;
+		}
+
+		.working {
+			display: flex;
+			gap: 0.3125rem;
+			padding: 0.875rem 1rem;
+		}
+
+		.working span {
+			width: 0.4375rem;
+			height: 0.4375rem;
+			background: var(--text-muted);
+			animation: pulse 1s var(--easing) infinite alternate;
+		}
+
+		.working span:nth-child(2) {
+			animation-delay: 0.2s;
+		}
+
+		.working span:nth-child(3) {
+			animation-delay: 0.4s;
+		}
+
+		@keyframes pulse {
+			from {
+				opacity: 1;
+			}
+
+			to {
+				opacity: 0.2;
+			}
+		}
+
+		.composer {
+			flex: none;
+			padding: 0.5rem;
+			background: var(--surface);
+			border-top: var(--line) solid var(--rule);
+		}
+
+		.composer-bar {
+			display: flex;
+			align-items: flex-end;
+			gap: 0.25rem;
+			padding: 0.25rem;
+			background: var(--surface-raised);
+			box-shadow: inset 0 0 0 var(--line) var(--border);
+		}
+
+		.composer-bar:focus-within {
+			box-shadow: inset 0 0 0 var(--line) var(--rule);
+		}
+
+		.composer-bar:has(.composer-input:focus-visible) {
+			outline: var(--focus);
+			outline-offset: 0.125rem;
+		}
+
+		.composer-stop,
+		.composer-stop:not(:disabled):hover {
+			background: var(--surface-high);
+		}
+
+		.composer-input {
+			display: block;
+			flex: 1;
+			min-width: 0;
+			min-height: 2.5rem;
+			max-height: 9rem;
+			padding: 0.5rem;
+			border: 0;
+			background: none;
+			line-height: 1.5;
+			resize: none;
+		}
+
+		.composer-input:focus-visible {
+			outline: none;
+		}
+
+		/* Tool-call batches */
+
+		.batch-toggle {
+			appearance: none;
+			display: flex;
+			align-items: center;
+			gap: 0.625rem;
+			width: 100%;
+			min-height: 3rem;
+			padding: 0.375rem 1rem;
+			border: 0;
+			background: none;
+			text-align: left;
+			cursor: pointer;
+		}
+
+		.batch-toggle:focus-visible {
+			outline-offset: -0.125rem;
+		}
+
+		@media (hover: hover) {
+			.batch-toggle:hover {
+				background: var(--surface-high);
+			}
+		}
+
+		.caret {
+			color: var(--accent-text);
+			transition: transform 160ms var(--easing);
+		}
+
+		.batch-toggle[aria-expanded="true"] .caret {
+			transform: rotate(90deg);
+		}
+
+		.batch-caller {
+			flex: none;
+			padding: 0 0.375rem;
+			box-shadow: var(--ring);
+			color: var(--text-muted);
+			font-size: 0.75rem;
+			font-weight: 600;
+		}
+
+		.batch-you .batch-caller {
+			color: var(--text);
+		}
+
+		.batch-tools {
+			flex: 1;
+			min-width: 0;
+			overflow: hidden;
+			color: var(--text);
+			font-size: 0.9375rem;
+			font-weight: 550;
+			white-space: nowrap;
+			text-overflow: ellipsis;
+		}
+
+		.batch-meta {
+			display: flex;
+			flex: none;
+			gap: 0.75rem;
+			color: var(--text-faint);
+			font-size: 0.8125rem;
+			white-space: nowrap;
+		}
+
+		.batch-errors {
+			color: var(--danger);
+		}
+
+		.call {
+			padding: 0.75rem 1rem 0.875rem;
+			box-shadow: inset 0 var(--line) 0 var(--rule);
+		}
+
+		.call-head {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: baseline;
+			gap: 0.125rem 0.625rem;
+		}
+
+		.call-name {
+			font-size: 0.875rem;
+			font-weight: 650;
+		}
+
+		.call-error .call-name,
+		.call-mark {
+			color: var(--danger);
+		}
+
+		.call-mark {
+			font-weight: 650;
+		}
+
+		.call-args {
+			flex: 1;
+			min-width: 0;
+			color: var(--text-muted);
+			font-family: var(--font-mono);
+			font-size: 0.75rem;
+			overflow-wrap: anywhere;
+		}
+
+		.arg + .arg {
+			margin-left: 0.75rem;
+		}
+
+		.arg-name {
+			color: var(--text-faint);
+		}
+
+		.call-duration {
+			margin-left: auto;
+			color: var(--text-faint);
+			font-size: 0.75rem;
+		}
+
+		.result {
+			display: flex;
+			flex-direction: column;
+			gap: 0.5rem;
+			margin-top: 0.5rem;
+			font-size: 0.875rem;
+		}
+
+		.result-error {
+			padding: 0.5rem 0.75rem;
+			border-left: 0.1875rem solid var(--danger);
+			background: var(--danger-surface);
+			color: var(--danger-text);
+			overflow-wrap: anywhere;
+		}
+
+		.result-summary {
+			color: var(--text-muted);
+			font-size: 0.8125rem;
+		}
+
+		.result-lines {
+			display: flex;
+			flex-direction: column;
+			padding: 0.5rem 0.75rem;
+			border-left: 0.1875rem solid var(--surface-high);
+			background: var(--surface);
+			color: var(--text-muted);
+			font-size: 0.8125rem;
+			line-height: 1.45;
+			white-space: pre-wrap;
+			overflow-wrap: anywhere;
+		}
+
+		.result-list {
+			display: flex;
+			flex-direction: column;
+			gap: 0.25rem;
+		}
+
+		.result-party {
+			display: grid;
+			grid-template-columns: auto minmax(3rem, 1fr) auto auto;
+			align-items: center;
+			gap: 0.25rem 0.75rem;
+			font-size: 0.8125rem;
+		}
+
+		.result-party .number {
+			text-align: right;
+		}
+
+		.who {
+			display: flex;
+			align-items: center;
+			gap: 0.4375rem;
+		}
+
+		.result-image {
+			display: block;
+			max-width: 100%;
+			height: auto;
+			image-rendering: pixelated;
+		}
+
+		.result-map {
+			max-width: 22rem;
+		}
+
+		.result-table {
+			width: 100%;
+			max-width: 30rem;
+			border-collapse: collapse;
+			font-size: 0.8125rem;
+		}
+
+		.result-table th,
+		.result-table td {
+			padding: 0.125rem 0 0.125rem 0.75rem;
+			font-weight: 400;
+			text-align: right;
+		}
+
+		.result-table th:first-child,
+		.result-table td:first-child,
+		.result-table th[scope="row"],
+		.result-table .result-text {
+			text-align: left;
+		}
+
+		.result-table th:first-child,
+		.result-table td:first-child {
+			padding-left: 0;
+		}
+
+		.result-table thead th {
+			color: var(--text-faint);
+			font-size: 0.75rem;
+		}
+
+		.result-table td {
+			font-family: var(--font-mono);
+			font-size: 0.75rem;
+		}
+
+		.result-table .result-text {
+			color: var(--text-muted);
+			font-family: var(--font-text);
+			font-size: 0.8125rem;
+		}
+
+		.result-table .result-group {
+			padding-top: 0.625rem;
+			color: var(--text-faint);
+			font-size: 0.75rem;
+			font-weight: 650;
+			text-align: left;
+		}
+
+		.result-table .result-check {
+			width: 1rem;
+			color: var(--ok);
+		}
+
+		.result-faint th,
+		.result-faint td,
+		.result-faint .result-text {
+			color: var(--text-faint);
+		}
+
+		.raw > summary {
+			width: max-content;
+			color: var(--text-faint);
+			font-size: 0.75rem;
+			cursor: pointer;
+		}
+
+		.raw > summary:focus-visible {
+			outline-offset: 0;
+		}
+
+		.raw > pre {
+			max-height: 16rem;
+			margin-top: 0.375rem;
+			padding: 0.5rem 0.75rem;
+			overflow: auto;
+			background: var(--surface-sunken);
+			color: var(--text-muted);
+			font-size: 0.6875rem;
+			line-height: 1.5;
+			tab-size: 2;
+		}
+
+		/* Approval: ringed in the accent while it waits, drawn over the neighbours' rings. */
+
+		.ruled > .approval {
+			position: relative;
+			z-index: 1;
+			box-shadow: 0 0 0 var(--line) var(--accent-text);
+		}
+
+		.ruled > .approval.is-resolved {
+			z-index: auto;
+			box-shadow: var(--ring);
+		}
+
+		.approval:focus-visible {
+			outline-offset: 0;
+		}
+
+		.approval-head {
+			display: flex;
+			align-items: center;
+			gap: 0.5rem;
+			padding: 0.75rem 1rem 0;
+		}
+
+		.approval-tool {
+			font-weight: 650;
+		}
+
+		.approval-state {
+			display: flex;
+			align-items: center;
+			gap: 0.375rem;
+			margin-left: auto;
+			color: var(--text-muted);
+			font-size: 0.875rem;
+		}
+
+		.approval-allowed {
+			color: var(--ok);
+		}
+
+		.approval-denied {
+			color: var(--danger);
+		}
+
+		.approval-command {
+			margin: 0.5rem 1rem 1rem;
+			padding: 0.5rem 0.75rem;
+			background: var(--surface-sunken);
+			font-size: 0.75rem;
+			line-height: 1.5;
+			white-space: pre-wrap;
+			overflow-wrap: anywhere;
+		}
+
+		.approval-actions {
+			display: grid;
+			grid-template-columns: 1fr 1fr;
+			gap: var(--line);
+			border-top: var(--line) solid var(--rule);
+			background: var(--rule);
+		}
+
+		.approval-actions .button {
+			min-height: 3rem;
+			box-shadow: none;
+		}
+
+		.approval-actions .button:focus-visible {
+			outline-offset: -0.25rem;
+		}
+
+		.approval-actions .button-primary:focus-visible {
+			outline-color: var(--on-accent);
+		}
+
+		/* Controls: one ruled grid of ten columns; the pad keys take two, Esc, Enter and Space four. */
+
+		.controls {
+			grid-template-columns: repeat(10, minmax(0, 1fr));
+			grid-template-rows: repeat(3, 3.25rem);
+			grid-auto-rows: 2.75rem;
+		}
+
+		@media (min-width: 64rem) {
+			.controls {
+				grid-template-rows: repeat(3, 2.75rem);
+				grid-auto-rows: 2.25rem;
+			}
+		}
+
+		.key {
+			appearance: none;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			min-width: 0;
+			padding: 0;
+			border: 0;
+			color: var(--text);
+			font-size: 0.9375rem;
+			font-weight: 550;
+			cursor: pointer;
+			touch-action: manipulation;
+		}
+
+		.key:focus-visible {
+			position: relative;
+			z-index: 1;
+			outline-offset: -0.1875rem;
+		}
+
+		.key-pad,
+		.key-wide {
+			grid-column: span 2;
+		}
+
+		.key-action {
+			grid-column: span 4;
+		}
+
+		.key-wait {
+			color: var(--text-muted);
+			font-size: 0.8125rem;
+		}
+
+		.ruled > .key:active {
+			background: var(--accent);
+			color: var(--on-accent);
+		}
+
+		@media (hover: hover) {
+			.ruled > .key:hover {
+				background: var(--surface-high);
+			}
+
+			.ruled > .key:active {
+				background: var(--accent);
+			}
+		}
+
+		.keyboard {
+			display: flex;
+			grid-column: 1 / -1;
+			align-items: center;
+			gap: 0.75rem;
+			padding: 0 0.75rem 0 0;
+		}
+
+		.keyboard-field {
+			display: flex;
+			flex: 1;
+			align-items: center;
+			gap: 0.5rem;
+			align-self: stretch;
+			min-width: 0;
+			padding: 0 0.75rem;
+			color: var(--text-muted);
+		}
+
+		.keyboard-input {
+			flex: 1;
+			min-width: 0;
+			height: 100%;
+			padding: 0;
+			border: 0;
+			background: none;
+			color: var(--text);
+		}
+
+		.keyboard-input:focus-visible {
+			outline: none;
+		}
+
+		.keyboard-field:has(.keyboard-input:focus-visible) {
+			outline: var(--focus);
+			outline-offset: -0.1875rem;
+		}
+
+		.keyboard-sent:empty {
+			display: none;
+		}
+
+		.keyboard-sent {
+			flex: none;
+			max-width: 40%;
+			overflow: hidden;
+			color: var(--text-muted);
+			font-size: 0.8125rem;
+			white-space: nowrap;
+			text-overflow: ellipsis;
+		}
+
+		/* Data panels */
+
+		.panel-head {
+			display: flex;
+			align-items: flex-start;
+			gap: 0.5rem 1rem;
+			padding-right: 0.5rem;
+		}
+
+		.panel-title {
+			font-size: 1.125rem;
+			font-weight: 650;
+			line-height: 1.3;
+			letter-spacing: -0.01em;
+		}
+
+		.panel-subtitle {
+			color: var(--text-muted);
+			font-size: 0.875rem;
+		}
+
+		.panel-actions {
+			display: flex;
+			align-items: center;
+			gap: 0.25rem;
+			margin-left: auto;
+		}
+
+		.panel-time {
+			color: var(--text-faint);
+			font-size: 0.8125rem;
+		}
+
+		.facts {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.25rem 1.25rem;
+			font-size: 0.875rem;
+		}
+
+		.fact {
+			display: flex;
+			gap: 0.4375rem;
+		}
+
+		.fact dt {
+			color: var(--text-muted);
+		}
+
+		.fact dd {
+			font-weight: 550;
+		}
+
+		/* Party */
+
+		.sheet-party {
+			grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+		}
+
+		.member {
+			display: grid;
+			grid-template-columns: 2.5rem minmax(0, 1fr);
+			gap: 0.625rem 0.75rem;
+			padding: 0.875rem 1rem;
+		}
+
+		.member > :not(.avatar) {
+			grid-column: 2;
+		}
+
+		.avatar {
+			display: flex;
+			grid-row: span 2;
+			align-items: center;
+			justify-content: center;
+			width: 2.5rem;
+			height: 2.5rem;
+			background: var(--member);
+			color: #14161a;
+			font-size: 1.0625rem;
+			font-weight: 700;
+		}
+
+		.member-head {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: baseline;
+			gap: 0.125rem 0.5rem;
+		}
+
+		.member-name {
+			font-size: 1rem;
+			font-weight: 650;
+		}
+
+		.member-tag {
+			padding: 0 0.375rem;
+			box-shadow: var(--ring);
+			color: var(--text-muted);
+			font-size: 0.75rem;
+		}
+
+		.member-level {
+			margin-left: auto;
+			color: var(--text-muted);
+			font-size: 0.8125rem;
+		}
+
+		.meters {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) auto;
+			align-items: center;
+			gap: 0.375rem 0.75rem;
+			font-size: 0.8125rem;
+		}
+
+		.meter {
+			position: relative;
+			height: 0.5rem;
+			background: var(--track);
+		}
+
+		.meter-fill {
+			position: absolute;
+			inset: 0 auto 0 0;
+			background: var(--hp);
+		}
+
+		.meter-sp .meter-fill {
+			background: var(--sp);
+		}
+
+		.meter-value {
+			min-width: 4.75rem;
+			color: var(--text);
+			text-align: right;
+			white-space: nowrap;
+		}
+
+		.unit {
+			color: var(--text-faint);
+		}
+
+		.conditions {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.25rem;
+		}
+
+		.condition {
+			padding: 0.0625rem 0.5rem;
+			background: color-mix(in srgb, var(--ok) 15%, transparent);
+			color: var(--ok);
+			font-size: 0.75rem;
+			font-weight: 550;
+		}
+
+		.condition-bad {
+			background: color-mix(in srgb, var(--danger) 15%, transparent);
+			color: var(--danger);
+		}
+
+		.equipped {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) auto;
+			gap: 0.1875rem 0.75rem;
+			font-size: 0.875rem;
+		}
+
+		.equipped li {
+			display: contents;
+		}
+
+		.item-charges,
+		.item-weight {
+			color: var(--text-faint);
+		}
+
+		.item-weight {
+			font-size: 0.8125rem;
+			text-align: right;
+		}
+
+		.member-foot {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.25rem 1rem;
+			padding-top: 0.625rem;
+			box-shadow: inset 0 var(--line) 0 var(--border);
+			color: var(--text-muted);
+			font-size: 0.8125rem;
+		}
+
+		.member-foot strong {
+			color: var(--text);
+			font-weight: 550;
+		}
+
+		.member-foot .overloaded {
+			color: var(--danger);
+		}
+
+		/* Log */
+
+		.tools {
+			position: sticky;
+			top: 0;
+			z-index: 3;
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.5rem;
+			padding: 0.75rem;
+			background: var(--surface);
+			border-bottom: var(--line) solid var(--rule);
+		}
+
+		.menu-anchor {
+			position: relative;
+		}
+
+		.menu {
+			position: absolute;
+			top: calc(100% + 0.375rem);
+			left: 0;
+			z-index: 20;
+			display: flex;
+			flex-direction: column;
+			min-width: 11rem;
+			padding: 0.25rem 0;
+			background: var(--surface-raised);
+			box-shadow: var(--ring), 0 0.5rem 1.5rem rgb(0 0 0 / 0.35);
+		}
+
+		.menu-spells {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) auto auto;
+			min-width: 16rem;
+		}
+
+		.menu-row {
+			display: contents;
+		}
+
+		.menu-label {
+			display: flex;
+			align-items: center;
+			gap: 0.5rem;
+			padding: 0 0.75rem;
+			color: var(--text-muted);
+		}
+
+		.menu-item {
+			appearance: none;
+			display: flex;
+			align-items: center;
+			gap: 0.625rem;
+			min-height: 2.5rem;
+			padding: 0 0.875rem;
+			border: 0;
+			background: none;
+			color: var(--text);
+			text-align: left;
+			cursor: pointer;
+		}
+
+		.menu-item:focus-visible {
+			outline-offset: -0.125rem;
+		}
+
+		.menu-item:focus,
+		.menu-item:hover {
+			background: var(--surface-high);
+			color: var(--accent-text);
+		}
+
+		.swatch {
+			display: inline-block;
+			flex: none;
+			width: 0.625rem;
+			height: 0.625rem;
+			background: var(--member);
+		}
+
+		/* Map */
+
+		.map {
+			display: block;
+			width: 100%;
+			max-width: 40rem;
+			height: auto;
+			cursor: crosshair;
+			touch-action: manipulation;
+		}
+
+		.map-ground {
+			fill: var(--map-ground);
+		}
+
+		.map-floor {
+			fill: var(--map-floor);
+		}
+
+		.map-wall {
+			fill: var(--map-wall);
+		}
+
+		.map-road {
+			fill: var(--map-road);
+		}
+
+		.map-faint {
+			fill: var(--map-faint);
+		}
+
+		.map-fence {
+			stroke: var(--map-fence);
+		}
+
+		.map-ledge {
+			stroke: var(--map-ledge);
+		}
+
+		.map-label {
+			fill: var(--map-label);
+		}
+
+		.map-cursor {
+			stroke: var(--map-cursor);
+		}
+
+		.map-readout {
+			min-height: 1.5rem;
+			margin-top: 0.5rem;
+			color: var(--text-muted);
+			font-size: 0.875rem;
+		}
+
+		.map-readout strong {
+			color: var(--text);
+			font-weight: 550;
+		}
+
+		.legend {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.375rem 1rem;
+			color: var(--text-muted);
+			font-size: 0.8125rem;
+		}
+
+		.legend li {
+			display: flex;
+			align-items: center;
+			gap: 0.4375rem;
+		}
+
+		.legend svg {
+			flex: none;
+			width: 1rem;
+			height: 1rem;
+		}
+
+		@media (min-width: 40rem) {
+			.sheet-map {
+				grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+			}
+		}
+
+		.section-title {
+			margin-bottom: 0.5rem;
+			color: var(--text-faint);
+			font-size: 0.8125rem;
+			font-weight: 650;
+		}
+
+		.features {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) auto;
+			gap: 0.25rem 0.75rem;
+			font-size: 0.875rem;
+		}
+
+		.features li {
+			display: contents;
+		}
+
+		.frontiers {
+			display: flex;
+			flex-direction: column;
+			gap: 0.25rem;
+			font-size: 0.875rem;
+		}
+
+		.feature-detail {
+			color: var(--text-muted);
+		}
+
+		.position {
+			color: var(--text-muted);
+			text-align: right;
+		}
+
+		.frontiers .position {
+			text-align: left;
+		}
+
+		@media (prefers-reduced-motion: reduce) {
+			.caret {
+				transition: none;
+			}
+
+			.working span {
+				animation: none;
+			}
+		}
+	</style>
+</head>
+<body>
+	<header class="header">
+		<h1 class="title">Avernum 3</h1>
+		<p class="status" id="status" role="status"></p>
+		<button type="button" class="icon-button" id="theme"></button>
+	</header>
+
+	<main class="layout">
+		<div class="column column-left">
+			<section class="stream" aria-label="Game">
+				<div class="screen" id="screen" tabindex="0" role="application" aria-label="Game screen">
+					<div class="screen-picture" id="screen-picture"></div>
+					<p class="screen-badge"><span class="dot dot-live" aria-hidden="true"></span>12 fps</p>
+					<div class="screen-echo" id="screen-echo" aria-live="polite"></div>
+				</div>
+			</section>
+
+			<div class="tabs tabs-all" role="tablist" aria-label="Views" data-side="all"></div>
+			<div class="tabs tabs-left" role="tablist" aria-label="Agent" data-side="left"></div>
+
+			<section class="panel panel-chat" id="panel-chat" role="tabpanel" aria-label="Chat">
+				<ol class="messages ruled" id="messages" role="log" aria-label="Messages"></ol>
+				<form class="composer" id="composer">
+					<div class="composer-bar">
+						<textarea class="composer-input" id="composer-input" rows="1" aria-label="Message" enterkeyhint="send"></textarea>
+						<button type="button" class="icon-button composer-stop" id="stop" aria-label="Stop" hidden></button>
+						<button type="submit" class="icon-button icon-button-primary" id="send" aria-label="Send" disabled></button>
+					</div>
+				</form>
+			</section>
+
+			<section class="panel panel-controls" id="panel-controls" role="tabpanel" aria-label="Controls" hidden>
+				<div class="controls ruled" id="controls">
+					<div class="keyboard">
+						<label class="keyboard-field">
+							<span class="visually-hidden">Keys</span>
+							<span id="keyboard-icon"></span>
+							<input class="keyboard-input" id="keyboard-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
+						</label>
+						<span class="keyboard-sent" id="keyboard-sent" aria-hidden="true"></span>
+					</div>
+				</div>
+			</section>
+		</div>
+
+		<div class="column column-right">
+			<div class="tabs tabs-right" role="tablist" aria-label="Game data" data-side="right"></div>
+
+			<section class="panel" id="panel-party" role="tabpanel" aria-label="Party" tabindex="0" hidden></section>
+
+			<section class="panel" id="panel-log" role="tabpanel" aria-label="Log" tabindex="0" hidden>
+				<div class="tools" role="toolbar" aria-label="Read tools">
+					<button type="button" class="button button-quiet" data-tool="state">State</button>
+					<button type="button" class="button button-quiet" data-tool="map">Map</button>
+					<button type="button" class="button button-quiet" data-tool="quests">Quests</button>
+					<div class="menu-anchor">
+						<button type="button" class="button button-quiet" id="skills-button" aria-haspopup="menu" aria-expanded="false" aria-controls="skills-menu">Skills</button>
+						<div class="menu" id="skills-menu" role="menu" aria-labelledby="skills-button" hidden></div>
+					</div>
+					<div class="menu-anchor">
+						<button type="button" class="button button-quiet" id="spells-button" aria-haspopup="menu" aria-expanded="false" aria-controls="spells-menu">Spells</button>
+						<div class="menu menu-spells" id="spells-menu" role="menu" aria-labelledby="spells-button" hidden></div>
+					</div>
+				</div>
+				<ol class="log ruled" id="log" role="log" aria-label="Tool calls"></ol>
+			</section>
+
+			<section class="panel" id="panel-quests" role="tabpanel" aria-label="Quests" tabindex="0" hidden></section>
+
+			<section class="panel" id="panel-map" role="tabpanel" aria-label="Map" tabindex="0" hidden></section>
+		</div>
+	</main>
+	<script>
+		/*
+		 * Sample tool results for the prototype: samples, not captured output.
+		 * They follow the formats that src/mcp/avernum3.zig describes and that the agent
+		 * writes in src/agent/avernum3 (state.c, map.c, ui.c, route.c, actions.c, party.c).
+		 * The party is the test party; the month and reputation names, quest texts,
+		 * creature and item details, log lines and spell descriptions are invented.
+		 */
+		"use strict";
+
+		const samples = (() => {
+			const party = [
+				{
+					pc: 0,
+					name: "Garrick",
+					hp: 52,
+					hp_max: 58,
+					sp: 0,
+					sp_max: 0,
+					position: [30, 24],
+					conditions: { blessed: 3 },
+					level: 6,
+					experience: 1840,
+					skill_points: 2,
+					weight: 98,
+					weight_max: 95,
+					overloaded: true,
+					equipped: [
+						{ slot: 0, name: "Iron Broadsword", weight: 9 },
+						{ slot: 1, name: "Bronze Chain Mail", weight: 40 },
+						{ slot: 2, name: "Large Shield", weight: 12 },
+						{ slot: 3, name: "Iron Helm", weight: 6 },
+						{ slot: 4, name: "Leather Boots", weight: 4 },
+					],
+					pack: [
+						{ slot: 13, name: "Bronze Spear", weight: 14 },
+						{ slot: 14, name: "Bread", charges: 3, weight: 6 },
+						{ slot: 15, name: "Rope", weight: 7 },
+					],
+				},
+				{
+					pc: 1,
+					name: "Wren",
+					hp: 38,
+					hp_max: 44,
+					sp: 6,
+					sp_max: 10,
+					position: [30, 25],
+					conditions: { poisoned: 2 },
+					level: 6,
+					experience: 1795,
+					skill_points: 6,
+					weight: 41.5,
+					weight_max: 80,
+					equipped: [
+						{ slot: 0, name: "Short Bow", weight: 5 },
+						{ slot: 1, name: "Arrows", charges: 34, weight: 6.8 },
+						{ slot: 2, name: "Bronze Knife", weight: 2 },
+						{ slot: 3, name: "Leather Armor", weight: 15 },
+						{ slot: 4, name: "Leather Helm", weight: 3 },
+					],
+					pack: [
+						{ slot: 13, name: "Healing Potion", charges: 2, weight: 2 },
+						{ slot: 14, name: "Bread", charges: 4, weight: 8 },
+					],
+				},
+				{
+					pc: 2,
+					name: "Tamsin",
+					active: true,
+					hp: 21,
+					hp_max: 30,
+					sp: 18,
+					sp_max: 32,
+					position: [29, 25],
+					conditions: { shielded: 2 },
+					level: 5,
+					experience: 1410,
+					skill_points: 0,
+					weight: 22,
+					weight_max: 60,
+					equipped: [
+						{ slot: 0, name: "Bronze Knife", weight: 2 },
+						{ slot: 1, name: "Robes", weight: 5 },
+						{ slot: 2, name: "Leather Boots", weight: 4 },
+					],
+					pack: [
+						{ slot: 13, name: "Energy Potion", charges: 1, weight: 1 },
+						{ slot: 14, name: "Scroll", identified: false, weight: 0.5 },
+						{ slot: 15, name: "Graymold", charges: 3, weight: 1.5 },
+						{ slot: 16, name: "Candle", charges: 2, weight: 2 },
+					],
+				},
+				{
+					pc: 3,
+					name: "Ysolde",
+					hp: 30,
+					hp_max: 36,
+					sp: 24,
+					sp_max: 28,
+					position: [29, 26],
+					level: 5,
+					experience: 1455,
+					skill_points: 1,
+					weight: 47,
+					weight_max: 75,
+					equipped: [
+						{ slot: 0, name: "Iron Mace", weight: 10 },
+						{ slot: 1, name: "Leather Armor", weight: 15 },
+						{ slot: 2, name: "Small Shield", weight: 8 },
+						{ slot: 3, name: "Leather Helm", weight: 3 },
+					],
+					pack: [
+						{ slot: 13, name: "Healing Potion", charges: 3, weight: 3 },
+						{ slot: 14, name: "Ring", identified: false, weight: 0.1 },
+					],
+				},
+			];
+
+			const log = [
+				"Entering Fort Emergence.",
+				"You switch places.",
+				"You look at this space and see:",
+				"  Sign",
+				"The sign reads: Training Hall, north.",
+				"Wren: Poisoned.",
+				"Wren takes 2 damage.",
+				"Garrick gets Bronze Spear.",
+				"The door opens.",
+				"Moved.",
+				"Moved.",
+				"Moved.",
+			];
+
+			const state = {
+				mode: "town",
+				screen: "normal",
+				turn: 61240,
+				date: "Ember 13, Year 833 (Day 13)",
+				area: "Entry Courtyard",
+				town: 21,
+				town_name: "Fort Emergence",
+				position: [30, 24],
+				light: { turns: 0, radius: 2, lighting: "lit" },
+				gold: 204,
+				reputation: 20,
+				reputation_name: "Known",
+				quest_count: 4,
+				save_file: "C:\\Games\\Avernum 3\\Saves\\claude-party.sav",
+				party,
+				creatures: [
+					{ id: 9, name: "Soldier", attitude: "friendly", position: [25, 27], hp: 40, hp_max: 40, can_talk: true },
+					{ id: 12, name: "Quartermaster", attitude: "friendly", position: [37, 19], hp: 30, hp_max: 30, can_talk: true },
+				],
+				items: [{ position: [30, 21], name: "Bronze Knife", weight: 2 }],
+				frontiers: [[23, 25], [30, 18], [31, 32]],
+				dialog: null,
+				log,
+			};
+
+			const map = {
+				position: [30, 24],
+				rows: [
+					"      2 2 2 2 2 2 2 2 2 3 3 3 3 3 3 3 3 3 3",
+					"    x 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9",
+					"  15  , , , , , , , , , , , , , , , , , , ,",
+					"",
+					"  16  , , # # # # # # # , , , , , , , , , ,",
+					"",
+					"  17  , , # . C . . . # , , # # # # # # # #",
+					"",
+					"  18  , , # . . . . . # . . # . . . . . . #",
+					"",
+					"  19  , , # . . . . . # . . # . . C . N . #",
+					"",
+					"  20  , , # # # . # # # . . # . . . . . . #",
+					"                D                 d",
+					"  21  , , . . . . . . . * . # # # . # # # #",
+					"",
+					"  22  , , . . . . . . S . . . . . . . . . #",
+					"",
+					"  23  , , . . o . . . . . . . . . . . . . #",
+					"",
+					"  24  , , . . . . . . . 0 . . . . . . . . #",
+					"",
+					"  25  , , . . . . . . 2 1 . . . . . . . . #",
+					"",
+					"  26  , , . . . . . . 3 . . . . . . . . . #",
+					"",
+					"  27  , , . . N . . . . . . . . . . . . . #",
+					"                               +-+-+-+-+",
+					"  28  , , . . . . . . . . . . .|. c . .|. #",
+					"                               +       +",
+					"  29  , , . . . . . . . . . . .|. . . .|. #",
+					"                               +-+-+d+-+",
+					"  30  , , . . . . . . . . . . . . . . . . #",
+					"",
+					"  31  , , # # # # # # # ? ? ? # # # # # # #",
+					"",
+					"  32  , , , , , , , , , . . . , , , , , , ,",
+					"",
+					"  33  , , , , , , , , , , , , , , , , , , ,",
+				],
+				features: [
+					{ position: [25, 17], symbol: "C", name: "Desk" },
+					{ position: [35, 19], symbol: "C", name: "Bookshelf" },
+					{ position: [26, 20], symbol: "D", side: "south", name: "Door" },
+					{ position: [35, 21], symbol: "d", side: "north", name: "Open Door" },
+					{ position: [29, 22], symbol: "S", name: "Sign" },
+					{ position: [36, 29], symbol: "d", side: "south", name: "Fence Gate" },
+					{ position: [31, 31], symbol: "?", area: [[30, 31], [32, 31]], name: "scripted event" },
+				],
+				explored: { walkable_tiles: 1310, seen: 446, percent: 34 },
+				frontiers: [[23, 25], [30, 18], [31, 32]],
+			};
+
+			const quests = {
+				quests: [
+					"Report to the commander of Fort Emergence.",
+					"Find the patrol that went missing north of the fort.",
+					"Clear the goblins out of the old mine.",
+					"Work For Hire",
+				],
+			};
+
+			const skillNames = {
+				attributes: ["Strength", "Dexterity", "Intelligence", "Endurance"],
+				weaponry: ["Melee Weapons", "Pole Weapons", "Bows", "Thrown Missiles", "Hardiness", "Defense", "Assassination"],
+				magical: ["Mage Spells", "Priest Spells", "Arcane Lore", "Potion Making"],
+				useful: ["Tool Use", "Nature Lore", "First Aid", "Luck"],
+			};
+			const derivedNames = ["Health", "Spell Energy", "Poison Resistance", "Magic Resistance", "Willpower",
+				"Resist Elements", "Item Lore", "Rune Reading"];
+			const abilities = [
+				{ key: "a", name: "Make a Potion" },
+				{ key: "b", name: "Use First Aid" },
+				{ key: "q", name: "Change Name" },
+				{ key: "r", name: "Change Graphic" },
+			];
+
+			/* Trained levels by group, in the order of skillNames; level adds the bonuses of items and traits. */
+			function skillSheet(pc, points, trained, bonuses, special, derived) {
+				const sheet = { pc, skill_points: points };
+				for (const [group, names] of Object.entries(skillNames)) {
+					sheet[group] = {};
+					names.forEach((name, index) => {
+						const base = trained[group][index];
+						sheet[group][name] = { level: base + (bonuses[name] || 0), trained: base };
+					});
+				}
+				sheet.special = special;
+				sheet.derived = Object.fromEntries(derivedNames.map((name, index) => [name, derived[index]]));
+				sheet.abilities = abilities;
+				return sheet;
+			}
+
+			const skills = [
+				skillSheet(0, 2, {
+					attributes: [6, 3, 1, 5],
+					weaponry: [7, 2, 0, 1, 3, 3, 0],
+					magical: [0, 0, 0, 0],
+					useful: [1, 0, 1, 1],
+				}, { Defense: 1 }, {}, [9, 0, 1, 0, 1, 0, 0, 0]),
+				skillSheet(1, 6, {
+					attributes: [3, 6, 2, 3],
+					weaponry: [2, 0, 2, 0, 1, 2, 1],
+					magical: [0, 0, 0, 0],
+					useful: [3, 2, 1, 2],
+				}, { Bows: 1 }, {}, [5, 0, 2, 0, 1, 1, 0, 0]),
+				skillSheet(2, 0, {
+					attributes: [1, 2, 6, 2],
+					weaponry: [1, 0, 0, 0, 0, 1, 0],
+					magical: [6, 0, 3, 2],
+					useful: [0, 1, 0, 1],
+				}, { "Mage Spells": 1 }, { Magery: { level: 1, trained: 1 } }, [3, 9, 0, 2, 1, 0, 1, 3]),
+				skillSheet(3, 1, {
+					attributes: [2, 2, 5, 3],
+					weaponry: [3, 0, 0, 0, 1, 2, 0],
+					magical: [0, 6, 1, 1],
+					useful: [0, 2, 2, 1],
+				}, {}, {}, [4, 7, 1, 1, 2, 0, 0, 1]),
+			];
+
+			/* name, cost, aim, min_skill, when, description; a castable spell needs a level and the place to allow it. */
+			const mageSpells = [
+				["Spark", 1, "creatures", 1, "Combat Only", "A small jolt of energy at one foe."],
+				["Light", 2, null, 1, "Anywhere", "Lights the area around the party for a while."],
+				["Haste", 3, "party_member", 2, "Combat Only", "Speeds a party member up."],
+				["Bolt of Fire", 4, "creatures", 2, "Combat Only", "A bolt of flame at one foe."],
+				["Slow", 4, "creatures", 3, "Combat Only", "Slows foes near the target."],
+				["Scry Monster", 2, "creatures", 3, "Anywhere", "Shows a creature's statistics."],
+				["Ice Bolt", 6, "creatures", 4, "Combat Only", "A shard of ice at one foe."],
+				["Arcane Shield", 5, "party_member", 4, "Combat Only", "Shields a party member from harm."],
+				["Daze", 6, "creatures", 5, "Combat Only", "Puts foes near the target to sleep."],
+				["Charm Foe", 8, "creatures", 6, "Combat Only", "Turns a foe to the party's side."],
+			];
+			const priestSpells = [
+				["Healing", 2, "party_member", 1, "Anywhere", "Heals a party member a little."],
+				["Curse", 2, "creatures", 1, "Combat Only", "Makes foes near the target worse at fighting."],
+				["Light", 2, null, 1, "Anywhere", "Lights the area around the party for a while."],
+				["Wound", 3, "creatures", 2, "Combat Only", "Harms one foe."],
+				["War Blessing", 3, "party_member", 2, "Combat Only", "Makes a party member better at fighting."],
+				["Cure Poison", 3, "party_member", 3, "Anywhere", "Removes poison from a party member."],
+				["Radiant Shield", 5, "party_member", 4, "Combat Only", "Shields a party member with light."],
+				["Return Life", 12, "dead_party_member", 7, "Not in Combat", "Raises a dead party member."],
+			];
+
+			/* Known levels by spell, in the order of the list above; outside combat only Anywhere spells can be cast. */
+			function spellList(pc, list, levels, spellPoints) {
+				return {
+					pc,
+					spells: list.map(([spell, cost, aim, minSkill, when, description], index) => {
+						const level = levels[index] || 0;
+						const entry = { spell, level, can_cast: level > 0 && when !== "Combat Only" && cost <= spellPoints, cost };
+						if (aim) entry.aim = aim;
+						if (level && aim) entry.targets = aim === "creatures" && level > 1 ? 2 : 1;
+						entry.min_skill = minSkill;
+						entry.when = when;
+						entry.description = description;
+						return entry;
+					}),
+				};
+			}
+
+			const spellLevels = {
+				mage: [[], [], [1, 1, 1, 1, 1, 1, 1, 1], []],
+				priest: [[], [1], [], [2, 1, 1, 1, 1, 1, 0, 0]],
+			};
+
+			function spells(pc, kind) {
+				return spellList(pc, kind === "mage" ? mageSpells : priestSpells, spellLevels[kind][pc], party[pc].sp);
+			}
+
+			return { state, map, quests, skills, spells };
+		})();
+	</script>
+	<script>
+		/*
+		 * Static prototype of the app's page. Every result comes from the samples in
+		 * the script above, and the controls only change this page: nothing is sent
+		 * to a game or an agent.
+		 * The URL's hash picks a state to review: #held for the status while another
+		 * server holds the game, a view (#controls, #party, #log, #quests, #map) or a
+		 * theme (#light, #dark), joined with + to combine them, such as #held+map.
+		 */
+		"use strict";
+
+		(() => {
+			/* Motion: what animates in animates out, and reduced motion skips both ways. */
+
+			const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+			const easeOut = "cubic-bezier(0.2, 0, 0, 1)";
+			const easeIn = "cubic-bezier(0.4, 0, 1, 1)";
+			const rise = [{ opacity: 0, transform: "translateY(0.375rem)" }, { opacity: 1, transform: "none" }];
+			const drop = [{ opacity: 0, transform: "translateY(-0.25rem)" }, { opacity: 1, transform: "none" }];
+			const pop = [{ opacity: 0, transform: "scale(0.6)" }, { opacity: 1, transform: "none" }];
+
+			/* Resolves to false when another animation of the node cancelled this one. */
+			function play(node, keyframes, options) {
+				for (const animation of node.getAnimations())
+					animation.cancel();
+				if (reducedMotion.matches)
+					return Promise.resolve(true);
+				return node.animate(keyframes, { duration: 180, easing: easeOut, ...options }).finished.then(() => true, () => false);
+			}
+
+			const enter = (node) => play(node, rise);
+			const leave = (node) => play(node, [...rise].reverse(), { duration: 140, easing: easeIn });
+
+			async function show(node, keyframes = drop) {
+				node.hidden = false;
+				await play(node, keyframes, { duration: 140 });
+			}
+
+			async function hide(node, keyframes = drop) {
+				if (await play(node, [...keyframes].reverse(), { duration: 120, easing: easeIn }))
+					node.hidden = true;
+			}
+
+			async function expand(node) {
+				node.hidden = false;
+				node.style.overflow = "hidden";
+				const height = node.scrollHeight;
+				if (await play(node, [{ height: "0px", opacity: 0 }, { height: `${height}px`, opacity: 1 }], { duration: 220 }))
+					node.style.overflow = "";
+			}
+
+			async function collapse(node) {
+				node.style.overflow = "hidden";
+				const height = node.offsetHeight;
+				if (await play(node, [{ height: `${height}px`, opacity: 1 }, { height: "0px", opacity: 0 }], { duration: 180, easing: easeIn })) {
+					node.hidden = true;
+					node.style.overflow = "";
+				}
+			}
+
+			async function remove(node) {
+				if (await leave(node))
+					node.remove();
+			}
+
+			/* DOM */
+
+			function h(tag, attributes, ...children) {
+				const node = document.createElement(tag);
+				for (const [name, value] of Object.entries(attributes || {})) {
+					if (value === null || value === undefined || value === false)
+						continue;
+					if (name === "class")
+						node.className = value;
+					else
+						node.setAttribute(name, value === true ? "" : String(value));
+				}
+				for (const child of children.flat(Infinity)) {
+					if (child !== null && child !== undefined && child !== false)
+						node.append(child instanceof Node ? child : String(child));
+				}
+				return node;
+			}
+
+			const icons = {
+				chat: "M3 4h14v10H8.5L4.5 17v-3H3z",
+				controls: "M7.5 3h5v4.5H17v5h-4.5V17h-5v-4.5H3v-5h4.5z",
+				party: "M5 4.5h3.5V8H5z M2.5 15.5V11h8.5v4.5 M13 5.5h3v3h-3z M13.5 15.5V11h4v4.5",
+				log: "M3 5h14 M3 10h14 M3 15h9",
+				quests: "M5 17.5V3 M5 4h10.5l-2.5 3.5 2.5 3.5H5",
+				map: "M2.5 5 7 3.5l6 2 4.5-1.5v11L13 16.5l-6-2-4.5 1.5z M7 3.5v11 M13 5.5v11",
+				send: "M10 16.5V4 M4.5 9.5 10 4l5.5 5.5",
+				stop: "M5.5 5.5h9v9h-9z",
+				refresh: "M15.5 7.5A6 6 0 1 0 16 11 M16 3v4.5h-4.5",
+				caret: "M8 5l5 5-5 5",
+				chevron: "M6 8l4 4 4-4",
+				arrow: "M10 15.5V4.5 M5.5 9 10 4.5 14.5 9",
+				keyboard: "M2 5h16v10H2z M5 8h1 M8 8h1 M11 8h1 M14 8h1 M5 11h1 M14 11h1 M8 11h4",
+				backspace: "M7 5h11v10H7l-5-5z M10.5 8l4 4 M14.5 8l-4 4",
+				sun: "M7 7h6v6H7z M10 2v2.5 M10 15.5V18 M2 10h2.5 M15.5 10H18 M4.3 4.3l1.8 1.8 M13.9 13.9l1.8 1.8 M4.3 15.7l1.8-1.8 M13.9 6.1l1.8-1.8",
+				moon: "M16 12.5A6.5 6.5 0 0 1 7.5 4a6.5 6.5 0 1 0 8.5 8.5z",
+			};
+
+			function icon(name, className = "icon", style = null) {
+				const namespace = "http://www.w3.org/2000/svg";
+				const svg = document.createElementNS(namespace, "svg");
+				const shape = document.createElementNS(namespace, "path");
+				svg.setAttribute("viewBox", "0 0 20 20");
+				svg.setAttribute("class", className);
+				svg.setAttribute("aria-hidden", "true");
+				if (style)
+					svg.setAttribute("style", style);
+				shape.setAttribute("d", icons[name]);
+				if (name === "stop")
+					shape.setAttribute("class", "icon-fill");
+				svg.append(shape);
+				return svg;
+			}
+
+			const hidden = (text) => h("span", { class: "visually-hidden" }, text);
+
+			/* Formatting */
+
+			const clock = (date = new Date()) => date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+			const position = (point) => point.join(", ");
+			const duration = (ms) => `${(ms / 1000).toFixed(1)} s`;
+			const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+			const escapeXml = (text) => String(text).replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[char]);
+			const pictureUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+			const number = (text) => h("span", { class: "number" }, text);
+
+			function formatValue(value) {
+				if (Array.isArray(value))
+					return `[${value.join(", ")}]`;
+				return typeof value === "string" ? `"${value}"` : String(value);
+			}
+
+			const state = samples.state;
+			const memberColours = ["#e08a7b", "#86c29a", "#8fb0e6", "#cfa2de"];
+			const memberStyle = (pc) => `--member: ${memberColours[pc]}`;
+
+			/* The map tool's rows: ruler lines, then tile rows labelled with y, each followed by the edges below it. */
+
+			const isTileRow = (line) => /\d/.test(line.slice(0, 5));
+
+			function parseMap(rows) {
+				const ruler = [];
+				let index = 0;
+				while (index < rows.length && !isTileRow(rows[index]))
+					ruler.push(rows[index++]);
+				const width = Math.max(...ruler.map((line) => line.length));
+				const xs = [];
+				for (let column = 6; column < width; column += 2)
+					xs.push(Number(ruler.map((line) => line[column]).join("")));
+				const lines = [];
+				for (; index < rows.length; index++) {
+					if (isTileRow(rows[index]))
+						lines.push({ y: Number(rows[index].slice(0, 4)), tiles: rows[index], below: "" });
+					else if (lines.length)
+						lines[lines.length - 1].below = rows[index];
+				}
+				return {
+					xs,
+					lines,
+					tile: (line, column) => line.tiles[6 + 2 * column] || " ",
+					east: (line, column) => line.tiles[7 + 2 * column] || " ",
+					south: (line, column) => line.below[6 + 2 * column] || " ",
+				};
+			}
+
+			/* The map as coloured tiles, with walls, fences, ledges and doors on the edges between them. */
+
+			const tileSize = 16;
+			const floorFill = "#2f2c28";
+			const terrainFills = { "#": "#5d5852", "~": "#2f5a80", x: "#8a3324", f: "#5e3a78", r: "#4b4437", ";": "#23211e", X: "#4a2626" };
+			/* Ground that the theme recolours; water, lava, fields and the markers keep their colours. */
+			const terrainClasses = { "#": "map-wall", r: "map-road", ";": "map-faint" };
+			const themedTerrain = (symbol) => (symbol in terrainFills && !(symbol in terrainClasses) ? "" : ` class="${terrainClasses[symbol] || "map-floor"}"`);
+			const symbolNames = {
+				"#": "Wall or rock", ".": "Floor", ",": "Unexplored", "~": "Water", x: "Damaging ground", f: "Spell field",
+				r: "Road", ";": "Seen by Far Sight", X: "Town edge", E: "Hostile", A: "Ally", N: "Other creature",
+				G: "Wandering group", "@": "Party", T: "Town entrance", b: "Boat", h: "Horses", "!": "Switch or lever",
+				C: "Container", S: "Sign", "^": "Stairs", v: "Trapdoor", "?": "Scripted event", B: "Magic barrier", w: "Web",
+				c: "Crate", o: "Barrel", "╱": "Mirror", "╲": "Mirror", P: "Beam projector", Q: "Energy source",
+				R: "Energy receiver", I: "Beam", _: "Beam", "%": "Beam", "*": "Items",
+			};
+			const edgeNames = { "|": "Wall or fence", "-": "Wall or fence", ":": "Ledge", "=": "Ledge", D: "Door", d: "Open door", L: "Locked door" };
+
+			const svgRect = (x, y, width, height, fill, extra = "") => `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${fill}"${extra}/>`;
+			const svgLine = (x1, y1, x2, y2, stroke, width, extra = "") =>
+				`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${width}" stroke-linecap="square"${extra}/>`;
+			const svgText = (x, y, value, size, fill, extra = "") =>
+				`<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" font-family="Geist, 'Segoe UI', Arial, sans-serif" font-weight="700" text-anchor="middle"${extra}>${escapeXml(value)}</text>`;
+			const diamond = (x, y, radius, fill) => `<polygon points="${x},${y - radius} ${x + radius},${y} ${x},${y + radius} ${x - radius},${y}" fill="${fill}"/>`;
+
+			function tileMarker(symbol, x, y) {
+				const cx = x + 8;
+				const cy = y + 8;
+				if (/[0-3]/.test(symbol))
+					return svgRect(x + 2, y + 2, 12, 12, memberColours[symbol]) + svgText(cx, cy + 3.5, symbol, 9, "#14161a");
+				switch (symbol) {
+				case "@":
+					return svgRect(x + 3, y + 3, 10, 10, "#ebe8e2");
+				case "E":
+				case "G":
+					return diamond(cx, cy, 5.5, "#e4685c");
+				case "A":
+					return diamond(cx, cy, 5.5, "#6cc28a");
+				case "N":
+					return diamond(cx, cy, 5.5, "#9aa7c0");
+				case "C":
+					return svgRect(x + 3, y + 5, 10, 7, "#a8743b") + svgLine(x + 3.5, y + 8, x + 12.5, y + 8, "#5c3d1d", 1);
+				case "S":
+					return svgRect(x + 3, y + 3.5, 10, 5.5, "#d0ae72") + svgRect(x + 7.25, y + 9, 1.5, 4.5, "#d0ae72");
+				case "^":
+					return svgRect(x + 3, y + 3, 10, 2, "#c4bcae") + svgRect(x + 3, y + 7, 10, 2, "#c4bcae") + svgRect(x + 3, y + 11, 10, 2, "#c4bcae");
+				case "v":
+					return svgRect(x + 3, y + 3, 10, 10, "#15130f") + svgRect(x + 5, y + 5, 6, 6, "#3a352e");
+				case "?":
+					return svgRect(x + 3, y + 3, 10, 10, "#7d5aa6") + svgText(cx, cy + 3.5, "?", 9, "#f1eaf7");
+				case "T":
+					return `<polygon points="${x + 2.5},${y + 7.5} ${cx},${y + 2.5} ${x + 13.5},${y + 7.5}" fill="#d0ae72"/>` + svgRect(x + 4, y + 7.5, 8, 6, "#d0ae72");
+				case "b":
+					return `<polygon points="${x + 2},${y + 8} ${x + 14},${y + 8} ${x + 11},${y + 13} ${x + 5},${y + 13}" fill="#79a6d6"/>`;
+				case "h":
+					return svgRect(x + 3, y + 5, 10, 5, "#9a6b3f") + svgRect(x + 4, y + 10, 1.5, 3.5, "#9a6b3f") + svgRect(x + 10.5, y + 10, 1.5, 3.5, "#9a6b3f");
+				case "!":
+					return svgRect(x + 7, y + 3, 2, 7, "#e3d29a") + svgRect(x + 7, y + 11.5, 2, 2, "#e3d29a");
+				case "B":
+					return svgRect(x + 2.5, y + 2.5, 11, 11, "none", ` stroke="#6fd3e0" stroke-width="1.5"`);
+				case "w":
+					return svgLine(x + 3, y + 3, x + 13, y + 13, "#d6d3cc", 1) + svgLine(x + 13, y + 3, x + 3, y + 13, "#d6d3cc", 1) + svgLine(cx, y + 2, cx, y + 14, "#d6d3cc", 1);
+				case "c":
+					return svgRect(x + 3, y + 3, 10, 10, "#8f6538") + svgLine(x + 4, y + 4, x + 12, y + 12, "#5c3d1d", 1) + svgLine(x + 12, y + 4, x + 4, y + 12, "#5c3d1d", 1);
+				case "o":
+					return svgRect(x + 4, y + 3, 8, 10, "#80562e") + svgLine(x + 4, y + 6, x + 12, y + 6, "#4d3219", 1) + svgLine(x + 4, y + 10, x + 12, y + 10, "#4d3219", 1);
+				case "╱":
+					return svgLine(x + 3, y + 13, x + 13, y + 3, "#d9dde3", 2);
+				case "╲":
+					return svgLine(x + 3, y + 3, x + 13, y + 13, "#d9dde3", 2);
+				case "P":
+					return svgRect(x + 3, y + 3, 10, 10, "#d9822b") + svgText(cx, cy + 3.5, "P", 8, "#1a1308");
+				case "Q":
+					return svgRect(x + 3, y + 3, 10, 10, "#6cc28a") + svgText(cx, cy + 3.5, "Q", 8, "#0f1a12");
+				case "R":
+					return svgRect(x + 3, y + 3, 10, 10, "#79a6d6") + svgText(cx, cy + 3.5, "R", 8, "#0f141a");
+				case "I":
+					return svgLine(cx, y, cx, y + 16, "#e4685c", 2.5);
+				case "_":
+					return svgLine(x, cy, x + 16, cy, "#e4685c", 2.5);
+				case "%":
+					return svgLine(cx, y, cx, y + 16, "#e4685c", 2.5) + svgLine(x, cy, x + 16, cy, "#e4685c", 2.5);
+				case "*":
+					return diamond(cx, cy, 3.5, "#e3d29a");
+				default:
+					return "";
+				}
+			}
+
+			function edgeMarker(char, x, y, vertical) {
+				const x2 = vertical ? x : x + tileSize;
+				const y2 = vertical ? y + tileSize : y;
+				switch (char) {
+				case "|":
+				case "-":
+					return svgLine(x, y, x2, y2, "#bdb4a6", 2.5, ` class="map-fence"`);
+				case ":":
+				case "=":
+					return svgLine(x, y, x2, y2, "#a39a8e", 2, ` class="map-ledge" stroke-dasharray="2.5 2"`);
+				case "D":
+					return svgLine(x, y, x2, y2, "#c2853f", 4);
+				case "L":
+					return svgLine(x, y, x2, y2, "#d0533f", 4);
+				case "d": {
+					const ax = vertical ? x : x + 4;
+					const ay = vertical ? y + 4 : y;
+					const bx = vertical ? x : x + 12;
+					const by = vertical ? y + 12 : y;
+					return svgLine(x, y, ax, ay, "#c2853f", 4) + svgLine(bx, by, x2, y2, "#c2853f", 4);
+				}
+				default:
+					return "";
+				}
+			}
+
+			/* Returns the SVG markup and what it draws: the symbols and edges present, for the legend. */
+			function mapPicture(map, labels) {
+				const parsed = parseMap(map.rows);
+				const left = labels ? 20 : 0;
+				const top = labels ? 14 : 0;
+				const width = left + parsed.xs.length * tileSize;
+				const height = top + parsed.lines.length * tileSize;
+				const tiles = [];
+				const edges = [];
+				const marks = [];
+				const present = new Set();
+				parsed.lines.forEach((line, row) => {
+					const y = top + row * tileSize;
+					if (labels && line.y % 5 === 0)
+						marks.push(`<text class="map-label" x="${left - 4}" y="${y + 11}" font-size="8" fill="#85827c" font-family="Geist, 'Segoe UI', Arial, sans-serif" text-anchor="end">${line.y}</text>`);
+					parsed.xs.forEach((tileX, column) => {
+						const x = left + column * tileSize;
+						const symbol = parsed.tile(line, column);
+						const east = parsed.east(line, column);
+						const south = parsed.south(line, column);
+						if (symbol !== "," && symbol !== " ") {
+							tiles.push(svgRect(x + 0.5, y + 0.5, tileSize - 1, tileSize - 1, terrainFills[symbol] || floorFill, themedTerrain(symbol)));
+							tiles.push(tileMarker(symbol, x, y));
+							present.add(symbol);
+						}
+						if (east in edgeNames) {
+							edges.push(edgeMarker(east, x + tileSize, y, true));
+							present.add(east);
+						}
+						if (south in edgeNames) {
+							edges.push(edgeMarker(south, x, y + tileSize, false));
+							present.add(south);
+						}
+					});
+				});
+				if (labels) {
+					parsed.xs.forEach((tileX, column) => {
+						if (tileX % 5 === 0)
+							marks.push(`<text class="map-label" x="${left + column * tileSize + 8}" y="${top - 4}" font-size="8" fill="#85827c" font-family="Geist, 'Segoe UI', Arial, sans-serif" text-anchor="middle">${tileX}</text>`);
+					});
+				}
+				const cursor = labels ? `<rect class="map-cursor" x="0" y="0" width="${tileSize}" height="${tileSize}" fill="none" stroke="#ebe8e2" stroke-width="1.5" visibility="hidden"/>` : "";
+				return {
+					parsed,
+					left,
+					top,
+					width,
+					height,
+					present,
+					svg: `<svg xmlns="http://www.w3.org/2000/svg" class="map" viewBox="0 0 ${width} ${height}" width="${width * 2}" height="${height * 2}" shape-rendering="crispEdges">${svgRect(left, top, width - left, height - top, "#0d0e11", ` class="map-ground"`)}${tiles.join("")}${edges.join("")}${marks.join("")}${cursor}</svg>`,
+				};
+			}
+
+			/* What a tile holds, in words: a party member, a creature, a feature or the terrain. */
+			function describeTile(map, x, y, symbol) {
+				const at = (point) => point && point[0] === x && point[1] === y;
+				const member = state.party.find((entry) => at(entry.position));
+				if (member)
+					return member.name;
+				const creature = (state.creatures || []).find((entry) => at(entry.position));
+				if (creature)
+					return `${creature.name}, ${creature.attitude}`;
+				const feature = map.features.find((entry) => at(entry.position) ||
+					(entry.area && x >= entry.area[0][0] && x <= entry.area[1][0] && y >= entry.area[0][1] && y <= entry.area[1][1]));
+				if (feature)
+					return feature.side ? `${feature.name}, ${feature.side} side` : feature.name;
+				return symbolNames[symbol] || "Floor";
+			}
+
+			function legendSwatch(key) {
+				let body;
+				const floor = svgRect(0, 0, 16, 16, floorFill, ` class="map-floor"`);
+				if (key in edgeNames)
+					body = floor + edgeMarker(key, 8, 0, true);
+				else if (key === "party")
+					body = floor + svgRect(2, 2, 12, 12, memberColours[0]);
+				else
+					body = svgRect(0, 0, 16, 16, terrainFills[key] || floorFill, themedTerrain(key)) + tileMarker(key, 0, 0);
+				const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+				svg.setAttribute("viewBox", "0 0 16 16");
+				svg.setAttribute("aria-hidden", "true");
+				svg.setAttribute("shape-rendering", "crispEdges");
+				svg.innerHTML = body;
+				return svg;
+			}
+
+			function legend(present) {
+				const entries = [];
+				const seen = new Set();
+				const add = (key, name) => {
+					if (seen.has(name))
+						return;
+					seen.add(name);
+					entries.push(h("li", {}, legendSwatch(key), name));
+				};
+				if ([..."0123"].some((symbol) => present.has(symbol)))
+					add("party", "Party");
+				for (const symbol of present) {
+					if (/[0-3,]/.test(symbol))
+						continue;
+					add(symbol, symbol in edgeNames ? edgeNames[symbol] : symbolNames[symbol] || symbol);
+				}
+				return h("ul", { class: "legend cell cell-wide", "aria-label": "Legend" }, entries);
+			}
+
+			/* A map figure whose readout says what the tile under the pointer holds, and its legend. */
+			function mapFigure(map) {
+				const picture = mapPicture(map, true);
+				const holder = h("div", {});
+				holder.innerHTML = picture.svg;
+				const svg = holder.firstElementChild;
+				svg.setAttribute("role", "img");
+				svg.setAttribute("aria-label", `Map around ${position(map.position)}`);
+				const cursor = svg.querySelector(".map-cursor");
+				const readout = h("p", { class: "map-readout", "aria-live": "polite" });
+				const point = (event) => {
+					const bounds = svg.getBoundingClientRect();
+					const scale = bounds.width / picture.width;
+					const column = Math.floor(((event.clientX - bounds.left) / scale - picture.left) / tileSize);
+					const row = Math.floor(((event.clientY - bounds.top) / scale - picture.top) / tileSize);
+					const line = picture.parsed.lines[row];
+					if (!line || column < 0 || column >= picture.parsed.xs.length) {
+						cursor.setAttribute("visibility", "hidden");
+						return;
+					}
+					const x = picture.parsed.xs[column];
+					cursor.setAttribute("x", picture.left + column * tileSize);
+					cursor.setAttribute("y", picture.top + row * tileSize);
+					cursor.setAttribute("visibility", "visible");
+					readout.replaceChildren(number(position([x, line.y])), "  ", h("strong", {}, describeTile(map, x, line.y, picture.parsed.tile(line, column))));
+				};
+				svg.addEventListener("pointermove", point);
+				svg.addEventListener("pointerdown", point);
+				svg.addEventListener("pointerleave", (event) => {
+					if (event.pointerType === "mouse")
+						cursor.setAttribute("visibility", "hidden");
+				});
+				return [h("figure", { class: "cell cell-wide" }, svg, readout), legend(picture.present)];
+			}
+
+			/* The stream's placeholder: a schematic of the game's 800 × 600 window, drawn from the samples. */
+
+			function gamePicture() {
+				const map = parseMap(samples.map.rows);
+				const [partyX, partyY] = samples.map.position;
+				const text = (x, y, value, size, fill, mono = false, anchor = "start") =>
+					`<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" font-family="${mono ? "Consolas, monospace" : "Geist, 'Segoe UI', Arial, sans-serif"}" text-anchor="${anchor}" style="white-space:pre">${escapeXml(value)}</text>`;
+				const parts = [svgRect(0, 0, 800, 600, "#0b0b0d"), svgRect(8, 8, 497, 378, "#0f0f12")];
+				for (const line of map.lines) {
+					const row = line.y - partyY + 5;
+					if (row < 0 || row > 10)
+						continue;
+					map.xs.forEach((x, column) => {
+						const viewColumn = x - partyX + 7;
+						const symbol = map.tile(line, column);
+						if (viewColumn < 0 || viewColumn > 14 || symbol === ",")
+							return;
+						const left = 9 + viewColumn * 33;
+						const top = 9 + row * 34;
+						parts.push(svgRect(left, top, 32, 33, symbol === "#" ? "#2c2b32" : "#19191e"));
+						if (/[0-3]/.test(symbol))
+							parts.push(svgRect(left + 8, top + 8, 16, 17, memberColours[symbol]));
+						else if (symbol === "N")
+							parts.push(svgRect(left + 10, top + 10, 12, 13, "#4f7a5c"));
+						else if ("CS?".includes(symbol))
+							parts.push(svgRect(left + 11, top + 11, 10, 11, "#6d5d43"));
+						else if ("oc*".includes(symbol))
+							parts.push(svgRect(left + 12, top + 12, 8, 9, "#5a4a32"));
+					});
+				}
+				state.party.forEach((member, index) => {
+					const top = 8 + index * 52;
+					parts.push(svgRect(513, top, 279, 48, member.active ? "#1e1e24" : "#141418"));
+					parts.push(svgRect(513, top, 4, 48, memberColours[index]));
+					parts.push(text(525, top + 18, member.name, 13, "#bdb8ae"));
+					parts.push(text(782, top + 18, `${member.hp}/${member.hp_max}`, 11, "#8f8b83", false, "end"));
+					parts.push(svgRect(525, top + 27, 257, 5, "#24242a"));
+					parts.push(svgRect(525, top + 27, Math.round(257 * member.hp / member.hp_max), 5, "#9c4a43"));
+					parts.push(svgRect(525, top + 36, 257, 5, "#24242a"));
+					if (member.sp_max)
+						parts.push(svgRect(525, top + 36, Math.round(257 * member.sp / member.sp_max), 5, "#3f5f94"));
+				});
+				const active = state.party.find((member) => member.active) || state.party[0];
+				parts.push(svgRect(513, 218, 279, 168, "#121216"));
+				[...active.equipped, ...active.pack].slice(0, 7).forEach((item, index) => parts.push(text(525, 240 + index * 21, item.name, 12, "#8f8b83")));
+				parts.push(svgRect(8, 394, 497, 198, "#101013"));
+				state.log.slice(-9).forEach((line, index) => parts.push(text(18, 414 + index * 20, line, 12, "#8c887f", true)));
+				for (let index = 0; index < 12; index++)
+					parts.push(svgRect(513 + (index % 4) * 70, 394 + Math.floor(index / 4) * 67, 68, 64, "#17171c"));
+				return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" preserveAspectRatio="xMidYMid meet">${parts.join("")}</svg>`;
+			}
+
+			function automapPicture() {
+				const map = parseMap(samples.map.rows);
+				const parts = [];
+				map.lines.forEach((line, row) => {
+					map.xs.forEach((x, column) => {
+						const symbol = map.tile(line, column);
+						if (symbol === ",")
+							return;
+						let fill = "#3b3a37";
+						if (symbol === "#")
+							fill = "#8d8a83";
+						else if (/[0-3]/.test(symbol))
+							fill = "#e0574b";
+						parts.push(svgRect(column * 4, row * 4, 4, 4, fill));
+					});
+				});
+				const width = map.xs.length * 4;
+				const height = map.lines.length * 4;
+				return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width * 2}" height="${height * 2}" shape-rendering="crispEdges">${svgRect(0, 0, width, height, "#000")}${parts.join("")}</svg>`;
+			}
+
+			/* Sample calls */
+
+			const partyLines = state.party.map((member) => `${member.name} ${member.hp}/${member.hp_max} HP ${member.sp}/${member.sp_max} SP`);
+			const backupCommand = "cp ~/Documents/claude-party.sav ~/Documents/claude-party.before-training.sav";
+
+			/* The members that every action's result ends with, as write_outcome gives them. */
+			function outcome(at, area, log, members) {
+				return { ...members, mode: "town", turn: state.turn, area, position: at, party: partyLines, log };
+			}
+
+			const read = {
+				state: () => ({ tool: "state", args: {}, result: samples.state }),
+				map: () => ({ tool: "map", args: {}, result: samples.map }),
+				quests: () => ({ tool: "quests", args: {}, result: samples.quests }),
+				skills: (pc) => ({ tool: "skills", args: { pc }, result: samples.skills[pc] }),
+				spells: (pc, kind) => ({ tool: "spells", args: { pc, kind, include_uncastable: true }, result: samples.spells(pc, kind) }),
+			};
+
+			const seeds = {
+				claudeCode: [
+					{ ...read.state(), ms: 52 },
+					{ tool: "move", args: { direction: "e", steps: 3 }, ms: 1240, result: outcome([30, 24], "Entry Courtyard", ["Moved.", "Moved.", "Moved."], { moved: 3, frontiers: state.frontiers }) },
+					{ tool: "look", args: { position: [29, 22] }, ms: 310, result: outcome([30, 24], "Entry Courtyard", ["You look at this space and see:", "  Sign", "The sign reads: Training Hall, north."], {}) },
+					{ tool: "automap", args: {}, ms: 96, image: pictureUrl(automapPicture()), result: { position: [30, 24], area: "Entry Courtyard", explored: samples.map.explored } },
+				],
+				quests: { ...read.quests(), ms: 18 },
+				look: [{ ...read.state(), ms: 38 }, { ...read.map(), ms: 21 }],
+				office: [
+					{ tool: "goto", args: { position: [26, 19] }, ms: 2210, result: outcome([26, 19], "Commander's Office", ["The door opens.", "Moved.", "Moved."], { moved: 7, stopped: "arrived", explored: samples.map.explored, frontiers: state.frontiers }) },
+					{ tool: "train", args: { pc: 1, skill: "Bows", levels: 3 }, ms: 12, error: "training is only possible in a training hall" },
+					{ tool: "screenshot", args: {}, ms: 140, image: pictureUrl(gamePicture()) },
+				],
+				hall: [
+					{ tool: "goto", args: { position: [30, 18] }, ms: 2630, result: outcome([30, 18], "Entry Courtyard", ["Moved."], { moved: 9, stopped: "arrived", explored: samples.map.explored, frontiers: [[30, 17], [23, 25]] }) },
+					{ tool: "move", args: { direction: "n", steps: 3 }, ms: 420, result: outcome([30, 18], "Entry Courtyard", ["The door opens."], { moved: 0, stopped: "door opened" }) },
+					{ tool: "move", args: { direction: "n", steps: 3 }, ms: 1180, result: outcome([30, 15], "Training Hall", ["Moved.", "Moved.", "Moved."], { moved: 3 }) },
+					{ tool: "train", args: { pc: 1, skill: "Bows", levels: 3 }, ms: 640, result: outcome([30, 15], "Training Hall", [], { note: "Bows raised by 3 levels to 5 (6 with bonuses)" }) },
+				],
+			};
+
+			/* Results */
+
+			function meter(value, max, kind) {
+				const share = max ? Math.max(0, Math.min(1, value / max)) : 0;
+				return h("span", { class: `meter meter-${kind}`, role: "meter", "aria-label": kind.toUpperCase(), "aria-valuemin": 0, "aria-valuemax": max, "aria-valuenow": value },
+					h("span", { class: "meter-fill", style: `width: ${(share * 100).toFixed(1)}%` }));
+			}
+
+			const logLines = (lines) => (lines && lines.length ? h("div", { class: "result-lines" }, lines.join("\n")) : null);
+
+			function stateResult(result) {
+				return [
+					h("p", { class: "result-summary" }, `${result.area}, ${result.town_name} · `, number(position(result.position))),
+					h("div", { class: "result-party" }, result.party.map((member) => [
+						h("span", { class: "who", style: memberStyle(member.pc) }, h("span", { class: "swatch" }), member.name),
+						meter(member.hp, member.hp_max, "hp"),
+						number(`${member.hp}/${member.hp_max}`),
+						number(member.sp_max ? `${member.sp}/${member.sp_max}` : "–"),
+					])),
+					logLines(result.log.slice(-4)),
+				];
+			}
+
+			function actionResult(result) {
+				const parts = [];
+				if (result.note)
+					parts.push(result.note);
+				if (result.moved !== undefined)
+					parts.push(plural(result.moved, "step"));
+				if (result.stopped)
+					parts.push(`stopped: ${result.stopped}`);
+				if (result.area)
+					parts.push(result.area);
+				return [
+					h("p", { class: "result-summary" }, parts.join(" · "), result.position ? [" · ", number(position(result.position))] : null),
+					logLines(result.log),
+				];
+			}
+
+			function skillsResult(result) {
+				const groups = ["attributes", "weaponry", "magical", "useful", "special"];
+				const capitalised = (word) => word[0].toUpperCase() + word.slice(1);
+				const body = groups.filter((group) => Object.keys(result[group] || {}).length).map((group) => h("tbody", {},
+					h("tr", {}, h("th", { class: "result-group", colspan: 3, scope: "colgroup" }, capitalised(group))),
+					Object.entries(result[group]).map(([name, skill]) => h("tr", {},
+						h("th", { scope: "row" }, name),
+						h("td", {}, skill.level),
+						h("td", {}, skill.trained)))));
+				body.push(h("tbody", {},
+					h("tr", {}, h("th", { class: "result-group", colspan: 3, scope: "colgroup" }, "Derived")),
+					Object.entries(result.derived).map(([name, level]) => h("tr", {}, h("th", { scope: "row" }, name), h("td", {}, level), h("td", {}, "–")))));
+				return [
+					h("p", { class: "result-summary" }, `${plural(result.skill_points, "skill point")} · abilities ${result.abilities.map((ability) => `${ability.key} ${ability.name}`).join(", ")}`),
+					h("table", { class: "result-table" },
+						h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Skill"), h("th", { scope: "col" }, "Level"), h("th", { scope: "col" }, "Trained"))),
+						body),
+				];
+			}
+
+			function spellsResult(result) {
+				return h("table", { class: "result-table" },
+					h("thead", {}, h("tr", {},
+						h("th", { scope: "col" }, hidden("Can cast")),
+						h("th", { scope: "col" }, "Spell"),
+						h("th", { scope: "col" }, "Level"),
+						h("th", { scope: "col" }, "Cost"),
+						h("th", { scope: "col" }, "When"))),
+					h("tbody", {}, result.spells.map((spell) => h("tr", { class: spell.level ? null : "result-faint" },
+						h("td", { class: "result-check" }, spell.can_cast ? [h("span", { "aria-hidden": "true" }, "✓"), hidden("Yes")] : ""),
+						h("th", { scope: "row" }, spell.spell),
+						h("td", {}, spell.level),
+						h("td", {}, spell.cost),
+						h("td", { class: "result-text" }, spell.when)))));
+			}
+
+			function imageResult(call) {
+				const nodes = [h("img", { class: "result-image", src: call.image, alt: call.tool === "automap" ? "AutoMap" : "Game window", loading: "lazy" })];
+				if (call.result)
+					nodes.push(h("p", { class: "result-summary" }, `${call.result.area} · explored ${call.result.explored.percent}% · `, number(position(call.result.position))));
+				return nodes;
+			}
+
+			function mapResult(result) {
+				const holder = h("div", { class: "result-map" });
+				holder.innerHTML = mapPicture(result, false).svg;
+				holder.firstElementChild.setAttribute("role", "img");
+				holder.firstElementChild.setAttribute("aria-label", `Map around ${position(result.position)}`);
+				return [holder, h("p", { class: "result-summary" }, `${plural(result.features.length, "feature")} · explored ${result.explored.percent}% · ${plural(result.frontiers.length, "frontier")}`)];
+			}
+
+			const renderers = {
+				state: stateResult,
+				map: mapResult,
+				quests: (result) => h("ul", { class: "result-list" }, result.quests.map((quest) => h("li", {}, quest))),
+				skills: skillsResult,
+				spells: spellsResult,
+				move: actionResult,
+				goto: actionResult,
+				look: actionResult,
+				train: actionResult,
+				Bash: (result) => (result.output ? logLines(result.output.split("\n")) : h("p", { class: "result-summary" }, `Exit code ${result.exit_code}`)),
+			};
+
+			function renderArgs(args) {
+				const entries = Object.entries(args || {});
+				if (!entries.length)
+					return h("span", { class: "call-args" }, h("span", { class: "arg-name" }, "–"));
+				return h("span", { class: "call-args" }, entries.map(([name, value]) => h("span", { class: "arg" }, h("span", { class: "arg-name" }, name), " ", formatValue(value))));
+			}
+
+			function renderCall(call) {
+				let result;
+				if (call.error)
+					result = h("p", { class: "result-error" }, call.error);
+				else if (call.image)
+					result = imageResult(call);
+				else
+					result = [(renderers[call.tool] || (() => null))(call.result), h("details", { class: "raw" }, h("summary", {}, "JSON"), h("pre", { class: "scroll" }, JSON.stringify(call.result, null, "\t")))];
+				return h("article", { class: call.error ? "call call-error" : "call" },
+					h("header", { class: "call-head" },
+						call.error ? h("span", { class: "call-mark" }, h("span", { "aria-hidden": "true" }, "✕"), hidden("Error")) : null,
+						h("span", { class: "call-name" }, call.tool),
+						renderArgs(call.args),
+						h("span", { class: "call-duration" }, duration(call.ms))),
+					h("div", { class: "result" }, result));
+			}
+
+			/* Batches: one rectangle for consecutive tool calls, a summary until expanded. */
+
+			const callerNames = { you: "You", agent: "Agent", "claude-code": "Claude Code" };
+			let batchNumber = 0;
+
+			function createBatch(caller, time, showCaller) {
+				const id = `batch-${++batchNumber}`;
+				const tools = h("span", { class: "batch-tools" });
+				const errors = h("span", { class: "batch-errors" });
+				const count = h("span", { class: "batch-count" });
+				const toggle = h("button", { type: "button", class: "batch-toggle", "aria-expanded": "false", "aria-controls": `${id}-calls` },
+					icon("caret", "icon icon-small caret"),
+					showCaller ? h("span", { class: "batch-caller" }, callerNames[caller]) : null,
+					tools,
+					h("span", { class: "batch-meta" }, errors, count, h("time", { class: "batch-time" }, time)));
+				const list = h("div", { class: "batch-calls", id: `${id}-calls`, hidden: true });
+				const batch = {
+					node: h("li", { class: `batch batch-${caller}` }, toggle, list),
+					caller,
+					calls: [],
+					last: null,
+					expanded: false,
+					setExpanded(expanded) {
+						batch.expanded = expanded;
+						toggle.setAttribute("aria-expanded", String(expanded));
+						return (expanded ? expand : collapse)(list);
+					},
+					add(call, animate) {
+						batch.calls.push(call);
+						const node = renderCall(call);
+						list.append(node);
+						batch.last = node;
+						if (animate && batch.expanded)
+							enter(node);
+						const counts = new Map();
+						for (const { tool } of batch.calls)
+							counts.set(tool, (counts.get(tool) || 0) + 1);
+						tools.textContent = [...counts].map(([tool, times]) => (times > 1 ? `${tool} ×${times}` : tool)).join(" · ");
+						count.textContent = plural(batch.calls.length, "call");
+						const failed = batch.calls.filter((entry) => entry.error).length;
+						errors.textContent = failed ? plural(failed, "error") : "";
+					},
+				};
+				toggle.addEventListener("click", () => batch.setExpanded(!batch.expanded));
+				return batch;
+			}
+
+			/* Log: every call the hub serves, oldest first like the chat. */
+
+			const logList = document.getElementById("log");
+			const logPanel = document.getElementById("panel-log");
+			const logBatches = [];
+			let callCount = 0;
+			let logShown = false;
+
+			function setCount(view, value) {
+				for (const badge of document.querySelectorAll(`[data-count="${view}"]`))
+					badge.textContent = value;
+			}
+
+			function logCall(caller, call, { animate = true, time = clock() } = {}) {
+				let batch = logBatches[logBatches.length - 1];
+				if (!batch || batch.caller !== caller) {
+					batch = createBatch(caller, time, true);
+					logBatches.push(batch);
+					logList.append(batch.node);
+					if (animate)
+						enter(batch.node);
+				}
+				batch.add(call, animate);
+				callCount++;
+				setCount("log", callCount);
+				return batch;
+			}
+
+			/* Chat */
+
+			const messages = document.getElementById("messages");
+			let working = null;
+
+			function addToChat(node, animate) {
+				const following = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 96;
+				messages.insertBefore(node, working);
+				if (!animate) {
+					messages.scrollTop = messages.scrollHeight;
+					return;
+				}
+				enter(node);
+				if (following)
+					messages.scrollTo({ top: messages.scrollHeight, behavior: reducedMotion.matches ? "auto" : "smooth" });
+			}
+
+			function addMessage(from, words, { time = clock(), animate = true, queued = false } = {}) {
+				const tag = queued ? h("span", { class: "message-tag" }, "Queued") : null;
+				addToChat(h("li", { class: `message message-${from}` },
+					h("p", { class: "message-head" },
+						h("span", { class: "message-author" }, from === "you" ? "You" : "Agent"),
+						tag,
+						h("time", { class: "message-time" }, time)),
+					h("p", { class: "message-text" }, words)), animate);
+				return tag;
+			}
+
+			function chatBatch(time = clock(), animate = true) {
+				const batch = createBatch("agent", time, false);
+				addToChat(batch.node, animate);
+				return batch;
+			}
+
+			/* The agent's game calls show in the chat and, like every client's, in the log. */
+			function agentCall(batch, call, options) {
+				batch.add(call, !options);
+				logCall("agent", call, options);
+				markUpdated(call.tool, options && options.time);
+			}
+
+			/* Data panels */
+
+			const updated = { state: "", map: "", quests: "" };
+			const panelTimes = {};
+			let held = false;
+
+			function markUpdated(tool, time = clock()) {
+				if (!(tool in updated))
+					return;
+				updated[tool] = time;
+				if (panelTimes[tool])
+					panelTimes[tool].textContent = time;
+			}
+
+			function panelHead(title, subtitle, tool) {
+				panelTimes[tool] = h("time", { class: "panel-time" }, updated[tool]);
+				return h("div", { class: "panel-head cell cell-wide" },
+					h("div", {}, h("h2", { class: "panel-title" }, title), subtitle ? h("p", { class: "panel-subtitle" }, subtitle) : null),
+					h("div", { class: "panel-actions" },
+						panelTimes[tool],
+						h("button", { type: "button", class: "icon-button", "data-tool": tool, "aria-label": "Refresh", title: tool }, icon("refresh"))));
+			}
+
+			const fact = (term, value) => h("div", { class: "fact" }, h("dt", {}, term), h("dd", {}, value));
+
+			const badConditions = new Set(["poisoned", "weakened", "cursed", "slowed", "webbed", "diseased", "charmed", "asleep",
+				"paralyzed", "acid", "dumbfounded", "confused", "scared", "enfeebled", "drunk", "forcecaged", "terrified"]);
+
+			function member(entry) {
+				const nameId = `member-${entry.pc}`;
+				const conditions = Object.entries(entry.conditions || {});
+				return h("article", { class: "member", "aria-labelledby": nameId, style: memberStyle(entry.pc) },
+					h("span", { class: "avatar", "aria-hidden": "true" }, entry.name[0]),
+					h("header", { class: "member-head" },
+						h("h3", { class: "member-name", id: nameId }, entry.name),
+						entry.active ? h("span", { class: "member-tag" }, "Active") : null,
+						h("span", { class: "member-level" }, `Level ${entry.level}`)),
+					h("div", { class: "meters" },
+						meter(entry.hp, entry.hp_max, "hp"),
+						h("span", { class: "meter-value" }, number(`${entry.hp}/${entry.hp_max}`), h("span", { class: "unit" }, " HP")),
+						meter(entry.sp, entry.sp_max, "sp"),
+						h("span", { class: "meter-value" }, number(entry.sp_max ? `${entry.sp}/${entry.sp_max}` : "–"), h("span", { class: "unit" }, " SP"))),
+					conditions.length ? h("ul", { class: "conditions", "aria-label": "Conditions" }, conditions.map(([name, value]) =>
+						h("li", { class: badConditions.has(name) ? "condition condition-bad" : "condition" }, `${name} ${value}`))) : null,
+					h("ul", { class: "equipped", "aria-label": "Equipped" }, entry.equipped.map((item) => h("li", {},
+						h("span", {}, item.name, item.charges ? h("span", { class: "item-charges" }, ` (${item.charges})`) : null),
+						h("span", { class: "item-weight" }, `${item.weight} lb`)))),
+					h("footer", { class: "member-foot" },
+						h("span", { class: entry.overloaded ? "overloaded" : null }, "Weight ", h("strong", { class: entry.overloaded ? "overloaded" : null }, `${entry.weight}/${entry.weight_max} lb`)),
+						entry.overloaded ? h("span", { class: "overloaded" }, "Overloaded") : null,
+						h("span", {}, "Pack ", h("strong", {}, entry.pack.length)),
+						entry.skill_points ? h("span", {}, "Skill points ", h("strong", {}, entry.skill_points)) : null));
+			}
+
+			function renderParty() {
+				document.getElementById("panel-party").append(h("div", { class: "ruled sheet-party" },
+					panelHead(state.area, state.town_name, "state"),
+					h("dl", { class: "facts cell cell-wide" },
+						fact("Date", state.date),
+						fact("Gold", state.gold),
+						fact("Position", number(position(state.position))),
+						fact("Mode", state.mode)),
+					state.party.map(member)));
+			}
+
+			function renderQuests() {
+				const quests = samples.quests.quests;
+				setCount("quests", quests.length);
+				document.getElementById("panel-quests").append(h("div", { class: "ruled" },
+					panelHead("Current quests", null, "quests"),
+					h("ol", { class: "ruled" }, quests.map((quest) => h("li", { class: "cell" }, quest)))));
+			}
+
+			function renderMap() {
+				const map = samples.map;
+				document.getElementById("panel-map").append(h("div", { class: "ruled sheet-map" },
+					panelHead(state.area, state.town_name, "map"),
+					h("dl", { class: "facts cell cell-wide" },
+						fact("Position", number(position(map.position))),
+						fact("Explored", `${map.explored.percent}%`),
+						fact("Seen", `${map.explored.seen} of ${map.explored.walkable_tiles} tiles`)),
+					mapFigure(map),
+					h("section", { class: "cell" },
+						h("h3", { class: "section-title" }, "Features"),
+						h("ul", { class: "features" }, map.features.map((entry) => {
+							let detail = entry.side;
+							if (entry.area)
+								detail = `${position(entry.area[0])} – ${position(entry.area[1])}`;
+							return h("li", {},
+								h("span", {}, entry.name, detail ? h("span", { class: "feature-detail" }, ` · ${detail}`) : null),
+								h("span", { class: "position" }, number(position(entry.position))));
+						}))),
+					h("section", { class: "cell" },
+						h("h3", { class: "section-title" }, "Frontiers"),
+						h("ul", { class: "frontiers" }, map.frontiers.map((point) => h("li", {}, h("span", { class: "position" }, number(position(point)))))))));
+			}
+
+			/* Views: one tab bar for everything on a narrow screen; on a wide one the chat and
+			   controls share the column under the stream and the data panels share the other. */
+
+			const views = [
+				{ id: "chat", label: "Chat", side: "left" },
+				{ id: "controls", label: "Controls", side: "left" },
+				{ id: "party", label: "Party", side: "right" },
+				{ id: "log", label: "Log", side: "right", count: true },
+				{ id: "quests", label: "Quests", side: "right", count: true },
+				{ id: "map", label: "Map", side: "right" },
+			];
+			const wide = window.matchMedia("(min-width: 64rem)");
+			const selection = { all: "chat", left: "chat", right: "party" };
+			const sideOf = Object.fromEntries(views.map((view) => [view.id, view.side]));
+
+			function applyViews() {
+				const visible = wide.matches ? [selection.left, selection.right] : [selection.all];
+				for (const view of views) {
+					const panel = document.getElementById(`panel-${view.id}`);
+					const wasHidden = panel.hidden;
+					panel.hidden = !visible.includes(view.id);
+					if (wasHidden && !panel.hidden)
+						shown(view.id);
+				}
+				for (const tab of document.querySelectorAll("[role=\"tab\"]")) {
+					const selected = selection[tab.parentElement.dataset.side] === tab.dataset.view;
+					tab.setAttribute("aria-selected", String(selected));
+					tab.tabIndex = selected ? 0 : -1;
+				}
+			}
+
+			function shown(view) {
+				if (view === "chat")
+					messages.scrollTop = messages.scrollHeight;
+				if (view === "log" && !logShown) {
+					logShown = true;
+					logPanel.scrollTop = logPanel.scrollHeight;
+				}
+			}
+
+			function selectView(view) {
+				selection.all = view;
+				selection[sideOf[view]] = view;
+				applyViews();
+			}
+
+			function buildTabs() {
+				for (const list of document.querySelectorAll("[role=\"tablist\"]")) {
+					const side = list.dataset.side;
+					const tabs = views.filter((view) => side === "all" || view.side === side).map((view) => h("button", {
+						type: "button",
+						class: "tab",
+						role: "tab",
+						id: `tab-${side}-${view.id}`,
+						"aria-controls": `panel-${view.id}`,
+						"data-view": view.id,
+					}, icon(view.id), h("span", {}, view.label), view.count ? h("span", { class: "tab-count", "data-count": view.id }) : null));
+					list.append(...tabs);
+					tabs.forEach((tab, index) => {
+						tab.addEventListener("click", () => selectView(tab.dataset.view));
+						tab.addEventListener("keydown", (event) => {
+							const moves = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabs.length - 1 };
+							if (!(event.key in moves))
+								return;
+							event.preventDefault();
+							const next = tabs[(moves[event.key] + tabs.length) % tabs.length];
+							selectView(next.dataset.view);
+							next.focus();
+						});
+					});
+				}
+				/* Some emulated viewports resize without a change event for the query. */
+				let wasWide = wide.matches;
+				const relayout = () => {
+					if (wide.matches === wasWide)
+						return;
+					wasWide = wide.matches;
+					applyViews();
+				};
+				wide.addEventListener("change", relayout);
+				window.addEventListener("resize", relayout);
+			}
+
+			/* Read tools the user calls; the results show in the log as the user's calls. */
+
+			/*
+			 * Scrolls the log panel alone to put a call under its toolbar; scrollIntoView
+			 * would also scroll the page, which can't be scrolled back by hand.
+			 */
+			function showInLog(node) {
+				const toolbar = logPanel.querySelector(".tools");
+				const offset = node.getBoundingClientRect().top - logPanel.getBoundingClientRect().top + logPanel.scrollTop;
+				logPanel.scrollTo({ top: offset - toolbar.offsetHeight - 8, behavior: reducedMotion.matches ? "auto" : "smooth" });
+			}
+
+			async function userCall(call) {
+				if (held)
+					return;
+				const batch = logCall("you", { ...call, ms: 12 + Math.round(Math.random() * 40) });
+				const node = batch.last;
+				markUpdated(call.tool);
+				if (logPanel.hidden)
+					return;
+				/* The panel can only scroll as far as the expanded batch reaches. */
+				if (!batch.expanded)
+					await batch.setExpanded(true);
+				showInLog(node);
+			}
+
+			document.addEventListener("click", (event) => {
+				const button = event.target.closest("[data-tool]");
+				if (button)
+					userCall(read[button.dataset.tool]());
+			});
+
+			function setupMenu(button, menu) {
+				const items = () => [...menu.querySelectorAll("[role=\"menuitem\"]")];
+				let open = false;
+
+				function openMenu(last) {
+					if (open)
+						return;
+					open = true;
+					button.setAttribute("aria-expanded", "true");
+					menu.style.left = "0px";
+					menu.hidden = false;
+					const overflow = menu.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
+					if (overflow > 0)
+						menu.style.left = `${-overflow}px`;
+					show(menu);
+					const list = items();
+					list[last ? list.length - 1 : 0].focus();
+				}
+
+				function closeMenu(returnFocus) {
+					if (!open)
+						return;
+					open = false;
+					button.setAttribute("aria-expanded", "false");
+					hide(menu);
+					if (returnFocus)
+						button.focus();
+				}
+
+				button.append(icon("chevron", "icon icon-small"));
+				button.addEventListener("click", () => (open ? closeMenu(true) : openMenu(false)));
+				button.addEventListener("keydown", (event) => {
+					if (event.key !== "ArrowDown" && event.key !== "ArrowUp")
+						return;
+					event.preventDefault();
+					openMenu(event.key === "ArrowUp");
+				});
+				menu.addEventListener("keydown", (event) => {
+					const list = items();
+					const index = list.indexOf(document.activeElement);
+					const moves = { ArrowDown: index + 1, ArrowRight: index + 1, ArrowUp: index - 1, ArrowLeft: index - 1, Home: 0, End: list.length - 1 };
+					if (event.key in moves) {
+						event.preventDefault();
+						list[(moves[event.key] + list.length) % list.length].focus();
+					} else if (event.key === "Escape") {
+						event.preventDefault();
+						closeMenu(true);
+					} else if (event.key === "Tab") {
+						closeMenu(false);
+					}
+				});
+				menu.addEventListener("click", (event) => {
+					const item = event.target.closest("[role=\"menuitem\"]");
+					if (!item)
+						return;
+					closeMenu(true);
+					const pc = Number(item.dataset.pc);
+					userCall(item.dataset.kind ? read.spells(pc, item.dataset.kind) : read.skills(pc));
+				});
+				document.addEventListener("pointerdown", (event) => {
+					if (open && !menu.contains(event.target) && !button.contains(event.target))
+						closeMenu(false);
+				});
+			}
+
+			function renderMenus() {
+				const skillsMenu = document.getElementById("skills-menu");
+				const spellsMenu = document.getElementById("spells-menu");
+				for (const entry of state.party) {
+					skillsMenu.append(h("button", { type: "button", class: "menu-item", role: "menuitem", tabindex: "-1", "data-pc": entry.pc, style: memberStyle(entry.pc) },
+						h("span", { class: "swatch" }), entry.name));
+					spellsMenu.append(h("div", { class: "menu-row", role: "none" },
+						h("span", { class: "menu-label", "aria-hidden": "true", style: memberStyle(entry.pc) }, h("span", { class: "swatch" }), entry.name),
+						["mage", "priest"].map((kind) => h("button", {
+							type: "button",
+							class: "menu-item",
+							role: "menuitem",
+							tabindex: "-1",
+							"data-pc": entry.pc,
+							"data-kind": kind,
+							"aria-label": `${entry.name}, ${kind}`,
+						}, kind === "mage" ? "Mage" : "Priest"))));
+				}
+				setupMenu(document.getElementById("skills-button"), skillsMenu);
+				setupMenu(document.getElementById("spells-button"), spellsMenu);
+			}
+
+			/* Status, and the state the URL's hash picks */
+
+			const hashFlags = () => window.location.hash.slice(1).split("+");
+
+			function renderStatus() {
+				held = hashFlags().includes("held");
+				const indicator = (kind, label, words) => h("span", { class: `indicator indicator-${kind}` },
+					h("span", { class: `dot dot-${kind}`, "aria-hidden": "true" }), label, words ? hidden(` ${words}`) : null);
+				document.getElementById("status").replaceChildren(
+					held ? indicator("danger", "Another server holds the game") : indicator("ok", "Game", "connected"),
+					held ? indicator("off", "Agent", "disconnected") : indicator("ok", "Agent", "connected"));
+				for (const button of document.querySelectorAll("[data-tool], #skills-button, #spells-button"))
+					button.disabled = held;
+			}
+
+			function applyHash() {
+				renderStatus();
+				const theme = ["light", "dark"].find((entry) => hashFlags().includes(entry));
+				if (theme)
+					applyTheme(theme);
+				for (const view of views.filter((entry) => hashFlags().includes(entry.id)))
+					selectView(view.id);
+			}
+
+			/* Stream and controls: taps and keys go to the game as the player's. */
+
+			const screen = document.getElementById("screen");
+			const echoChip = h("span", { class: "echo", hidden: true });
+			const keyLabels = {
+				escape: "Esc", enter: "Enter", space: "Space", tab: "Tab", backspace: "Backspace",
+				up: "↑", down: "↓", left: "←", right: "→", numpad7: "↖", numpad9: "↗", numpad1: "↙", numpad3: "↘",
+			};
+			const namedKeys = { Escape: "escape", Enter: "enter", " ": "space", ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", Backspace: "backspace" };
+			const sentKeys = [];
+			let echoVisible = false;
+			let echoTimer = 0;
+
+			function echo(label) {
+				echoChip.textContent = label;
+				if (!echoVisible) {
+					echoVisible = true;
+					echoChip.hidden = false;
+					enter(echoChip);
+				}
+				clearTimeout(echoTimer);
+				echoTimer = setTimeout(async () => {
+					echoVisible = false;
+					if (await leave(echoChip))
+						echoChip.hidden = true;
+				}, 1400);
+			}
+
+			function keyName(event) {
+				let name = namedKeys[event.key];
+				if (!name && /^F([1-9]|1[0-2])$/.test(event.key))
+					name = event.key.toLowerCase();
+				if (!name && event.key.length === 1)
+					name = /[A-Z]/.test(event.key) ? `shift+${event.key.toLowerCase()}` : event.key;
+				if (name && event.ctrlKey)
+					name = `ctrl+${name}`;
+				return name;
+			}
+
+			function sendKey(name) {
+				const label = keyLabels[name] || name;
+				echo(label);
+				sentKeys.push(label);
+				document.getElementById("keyboard-sent").textContent = sentKeys.slice(-8).join(" ");
+			}
+
+			function tap(event) {
+				const bounds = screen.getBoundingClientRect();
+				const x = Math.min(799, Math.max(0, Math.floor((event.clientX - bounds.left) / bounds.width * 800)));
+				const y = Math.min(599, Math.max(0, Math.floor((event.clientY - bounds.top) / bounds.height * 600)));
+				const marker = h("span", { class: "tap", style: `left: ${event.clientX - bounds.left}px; top: ${event.clientY - bounds.top}px` });
+				screen.append(marker);
+				play(marker, [{ opacity: 0, transform: "scale(1.6)" }, { opacity: 1, transform: "none" }], { duration: 160 });
+				setTimeout(async () => {
+					await play(marker, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(0.7)" }], { duration: 200, easing: easeIn });
+					marker.remove();
+				}, 480);
+				echo(`${event.button === 2 ? "Right-click" : "Click"} ${x}, ${y}`);
+			}
+
+			/* One ruled grid, row by row: three rows of the movement pad with Esc, Enter or Space beside each, then the shortcut keys. */
+			function buildControls() {
+				const rows = [
+					[["numpad7", "North-west", -45], ["up", "North", 0], ["numpad9", "North-east", 45], ["escape", "Esc"]],
+					[["left", "West", -90], ["w", "Wait", null], ["right", "East", 90], ["enter", "Enter"]],
+					[["numpad1", "South-west", -135], ["down", "South", 180], ["numpad3", "South-east", 135], ["space", "Space"]],
+				];
+				const keys = [];
+				for (const row of rows) {
+					for (const [key, label, angle] of row.slice(0, 3)) {
+						keys.push(angle === null ?
+							h("button", { type: "button", class: "key key-pad key-wait", "data-key": key }, label) :
+							h("button", { type: "button", class: "key key-pad", "data-key": key, "aria-label": label }, icon("arrow", "icon", `transform: rotate(${angle}deg)`)));
+					}
+					const [key, label] = row[3];
+					keys.push(h("button", { type: "button", class: "key key-action", "data-key": key }, label));
+				}
+				for (const key of "1234567890abcdefghijklmnopqrstuvwxyz")
+					keys.push(h("button", { type: "button", class: "key", "data-key": key }, key));
+				keys.push(
+					h("button", { type: "button", class: "key key-wide", "data-key": "tab" }, "Tab"),
+					h("button", { type: "button", class: "key key-wide", "data-key": "backspace", "aria-label": "Backspace" }, icon("backspace")));
+				document.querySelector("#controls .keyboard").before(...keys);
+				document.getElementById("keyboard-icon").append(icon("keyboard"));
+			}
+
+			/* Light or dark, remembered where the browser allows it. */
+			const themeButton = document.getElementById("theme");
+
+			function applyTheme(theme) {
+				const light = theme === "light";
+				document.documentElement.dataset.theme = theme;
+				themeButton.replaceChildren(icon(light ? "moon" : "sun"));
+				themeButton.setAttribute("aria-label", light ? "Use dark theme" : "Use light theme");
+				themeButton.title = themeButton.getAttribute("aria-label");
+				document.querySelector("meta[name=\"theme-color\"]").content = getComputedStyle(document.documentElement).getPropertyValue("--surface").trim();
+			}
+
+			function setupTheme() {
+				applyTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
+				themeButton.addEventListener("click", () => {
+					const theme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+					applyTheme(theme);
+					try {
+						window.localStorage.setItem("theme", theme);
+					} catch (error) {
+						/* A page opened as a data: URL has no storage; the choice lasts until it closes. */
+					}
+				});
+			}
+
+			function setupInput() {
+				document.getElementById("screen-picture").innerHTML = gamePicture();
+				document.getElementById("screen-echo").append(echoChip);
+				screen.addEventListener("pointerdown", (event) => {
+					if (event.button === 0 || event.button === 2)
+						tap(event);
+				});
+				screen.addEventListener("contextmenu", (event) => event.preventDefault());
+				screen.addEventListener("keydown", (event) => {
+					if (event.key === "Tab" || event.altKey || event.metaKey)
+						return;
+					const name = keyName(event);
+					if (!name)
+						return;
+					event.preventDefault();
+					sendKey(name);
+				});
+				document.getElementById("panel-controls").addEventListener("click", (event) => {
+					const key = event.target.closest("[data-key]");
+					if (key)
+						sendKey(key.dataset.key);
+				});
+				const input = document.getElementById("keyboard-input");
+				input.addEventListener("keydown", (event) => {
+					const name = namedKeys[event.key];
+					if (!name || name === "space")
+						return;
+					event.preventDefault();
+					sendKey(name);
+				});
+				input.addEventListener("input", () => {
+					for (const char of input.value)
+						sendKey(char === " " ? "space" : char);
+					input.value = "";
+				});
+			}
+
+			/* A mock of the in-app agent: canned steps on timers. */
+
+			const stopButton = document.getElementById("stop");
+			const sendButton = document.getElementById("send");
+			const composerInput = document.getElementById("composer-input");
+			const agent = { state: "idle", timers: [], queue: [], approval: null };
+
+			function setAgentState(value) {
+				agent.state = value;
+				if (value !== "idle" && stopButton.hidden) {
+					show(stopButton, pop);
+				} else if (value === "idle" && !stopButton.hidden) {
+					if (document.activeElement === stopButton)
+						composerInput.focus();
+					hide(stopButton, pop);
+				}
+				if (value === "working" && !working) {
+					const node = h("li", { class: "working", "aria-label": "Working" }, h("span"), h("span"), h("span"));
+					addToChat(node, true);
+					working = node;
+				} else if (value !== "working" && working) {
+					const node = working;
+					working = null;
+					remove(node);
+				}
+			}
+
+			function schedule(steps) {
+				let at = 0;
+				for (const [delay, step] of steps) {
+					at += delay;
+					agent.timers.push(setTimeout(step, at));
+				}
+			}
+
+			function finish() {
+				for (const timer of agent.timers)
+					clearTimeout(timer);
+				agent.timers = [];
+				setAgentState("idle");
+				const next = agent.queue.shift();
+				if (next !== undefined)
+					reply(next);
+			}
+
+			function reply(tag) {
+				if (tag)
+					remove(tag);
+				setAgentState("working");
+				let batch;
+				schedule([
+					[600, () => {
+						batch = chatBatch();
+						agentCall(batch, { ...read.state(), ms: 41 });
+					}],
+					[700, () => addMessage("agent", "Everyone is above half health. Wren is still poisoned and Garrick is over the weight limit; the party has 204 gold.")],
+					[0, finish],
+				]);
+			}
+
+			function resolveApproval(outcome) {
+				const { node, label, actions } = agent.approval;
+				agent.approval = null;
+				node.classList.add("is-resolved");
+				const outcomes = {
+					allowed: ["approval-state approval-allowed", "✓", "Allowed"],
+					denied: ["approval-state approval-denied", "✕", "Denied"],
+					stopped: ["approval-state", null, "Stopped"],
+				};
+				const [className, mark, words] = outcomes[outcome];
+				label.className = className;
+				label.replaceChildren(mark ? h("span", { "aria-hidden": "true" }, mark) : null, words);
+				if (actions.contains(document.activeElement))
+					node.focus();
+				collapse(actions);
+			}
+
+			function goOn(allowed) {
+				resolveApproval(allowed ? "allowed" : "denied");
+				setAgentState("working");
+				let batch;
+				const steps = [];
+				if (allowed)
+					steps.push([500, () => chatBatch().add({ tool: "Bash", args: { command: backupCommand }, ms: 84, result: { exit_code: 0, output: "" } }, true)]);
+				else
+					steps.push([500, () => addMessage("agent", "Going on without a copy.")]);
+				seeds.hall.forEach((call, index) => {
+					steps.push([800, () => {
+						if (!index)
+							batch = chatBatch();
+						agentCall(batch, call);
+					}]);
+				});
+				steps.push([700, () => addMessage("agent", "Done: Wren's Bows is 5, or 6 with bonuses.")], [0, finish]);
+				schedule(steps);
+			}
+
+			function addApproval(tool, command, animate) {
+				const titleId = "approval-title";
+				const label = h("span", { class: "approval-state" }, "Waiting");
+				const actions = h("div", { class: "approval-actions" },
+					h("button", { type: "button", class: "button", "data-decision": "deny" }, "Deny"),
+					h("button", { type: "button", class: "button button-primary", "data-decision": "allow" }, "Allow"));
+				const node = h("li", { class: "approval", tabindex: "-1" },
+					h("div", { role: "group", "aria-labelledby": titleId },
+						h("div", { class: "approval-head" }, h("span", { class: "approval-tool", id: titleId }, tool), label),
+						h("pre", { class: "approval-command" }, command),
+						actions));
+				actions.addEventListener("click", (event) => {
+					const button = event.target.closest("[data-decision]");
+					if (button && agent.approval)
+						goOn(button.dataset.decision === "allow");
+				});
+				agent.approval = { node, label, actions };
+				addToChat(node, animate);
+				setAgentState("waiting");
+			}
+
+			function setupComposer() {
+				stopButton.append(icon("stop", "icon icon-small"));
+				sendButton.append(icon("send"));
+				const fit = () => {
+					composerInput.style.height = "auto";
+					composerInput.style.height = `${composerInput.scrollHeight}px`;
+					sendButton.disabled = !composerInput.value.trim();
+				};
+				const send = () => {
+					const words = composerInput.value.trim();
+					if (!words)
+						return;
+					composerInput.value = "";
+					fit();
+					composerInput.focus();
+					if (agent.state === "idle") {
+						addMessage("you", words);
+						reply(null);
+					} else {
+						agent.queue.push(addMessage("you", words, { queued: true }));
+					}
+				};
+				document.getElementById("composer").addEventListener("submit", (event) => {
+					event.preventDefault();
+					send();
+				});
+				composerInput.addEventListener("keydown", (event) => {
+					if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+						event.preventDefault();
+						send();
+					}
+				});
+				composerInput.addEventListener("input", fit);
+				stopButton.addEventListener("click", () => {
+					for (const timer of agent.timers)
+						clearTimeout(timer);
+					agent.timers = [];
+					if (agent.approval)
+						resolveApproval("stopped");
+					addToChat(h("li", { class: "notice" }, "Stopped"), true);
+					finish();
+				});
+			}
+
+			/* The page as it is mid-session: earlier calls in the log, and the agent waiting for approval. */
+
+			function seed(now) {
+				const ago = (minutes) => clock(new Date(now - minutes * 60000));
+				for (const call of seeds.claudeCode)
+					logCall("claude-code", call, { animate: false, time: ago(290) });
+				logCall("you", seeds.quests, { animate: false, time: ago(24) });
+				markUpdated("quests", ago(24));
+
+				addMessage("you", "Take Wren to the training hall and spend Wren's skill points on Bows.", { time: ago(3), animate: false });
+				const look = chatBatch(ago(3), false);
+				for (const call of seeds.look)
+					agentCall(look, call, { animate: false, time: ago(3) });
+				addMessage("agent", "Wren has 6 skill points. Trying the building north-west of the courtyard first.", { time: ago(3), animate: false });
+				const office = chatBatch(ago(2), false);
+				for (const call of seeds.office)
+					agentCall(office, call, { animate: false, time: ago(2) });
+				addMessage("agent", "This is the commander's office, not the hall. The sign points north, through the passage at 30, 18. Before training I'd like a copy of the save, since the levels can't be given back once Wren leaves the hall.", { time: ago(2), animate: false });
+				addApproval("Bash", backupCommand, false);
+			}
+
+			setupTheme();
+			buildTabs();
+			buildControls();
+			setupComposer();
+			seed(Date.now());
+			renderParty();
+			renderQuests();
+			renderMap();
+			renderMenus();
+			setupInput();
+			applyViews();
+			applyHash();
+			window.addEventListener("hashchange", applyHash);
+			reducedMotion.addEventListener("change", () => {
+				for (const animation of document.getAnimations())
+					animation.finish();
+			});
+		})();
+	</script>
+</body>
+</html>
