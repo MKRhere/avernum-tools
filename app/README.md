@@ -70,8 +70,8 @@ Only one client should call `watch` at a time.
 `avernum-mcp.exe` keeps one place in the game's events for all its calls, so two clients calling `watch` take each other's events.
 
 Claude Code fails an HTTP tool call that sends nothing for five minutes, and `watch` can wait an hour.
-When a call comes with a progress token, the app answers it as an event stream and sends a progress notification every 30 seconds until the result.
-For a client that sends no progress token, set `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0` in the environment Claude Code starts in.
+Claude Code sends a progress token with each call, so the app answers it as an event stream and sends a progress notification every 30 seconds until the result, which keeps a long `watch` going.
+A client that sends no progress token gets the result as plain JSON, with nothing sent while it waits.
 
 ## The call log
 
