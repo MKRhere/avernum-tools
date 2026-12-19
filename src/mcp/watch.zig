@@ -26,6 +26,7 @@ pub fn description(comptime kinds: []const u8, comptime state: []const u8) []con
 		\\{[kinds]s}
 		\\A log line comes as the game wrote it, a dialog as "dialog:" and its text, a button picked in a dialog as "You pick" and its name, shops, trades and what happened to items as sentences, such as "Garrick buys Bread for 7 gold.", and any other event as its kind and what it holds, such as "area: Lair of Athron".
 		\\A conversation comes as a script: "Talking to" the name and, where the game has it, "at" where they stand when it starts, each text as the name and what was said, each option picked as "You:" and the option, and "Conversation ended" at its end. A shop opened from a conversation comes in between, and then "Talking to" the name "again" when the conversation comes back.
+		\\A reply or dialog text that a result gave in full in the last 15 minutes comes again as its start and "… (again)", except an item's information, which comes in full.
 		\\Where the game gives the party's tile with its events, an event away from the last tile a result gave comes after "At" and the tile where it happened, as "At [25,36]:", unless its own first line gives a tile, as Look's does; the events of a fight keep the tile where it began.
 		\\The last line, "now:", is the party's state as the result goes out: {[state]s}
 		\\The first result gives all of it; after that, now has only what changed since the last result's now: not the turn, which each step changes, or the area, which area events tell, and of the party only the members whose line changed. Something that went away comes as none, and the screen as normal. In combat, results after the first have no now line: the log lines tell the fight.
@@ -599,12 +600,100 @@ fn appendText(message: *const json.Json, body: c_int, out: *json.Buffer) void {
 		out.append(" ");
 		appendIndented(message, message.element(text, line), out);
 	}
-	appendMembers(message, body, &.{ "with", "text", "speaker", "position", "template", "at" }, &rest);
+	appendMembers(message, body, &.{ "with", "text", "speaker", "position", "template", "item_information", "at" }, &rest);
 	if (rest.length > 0) {
 		out.append(" (");
 		out.append(rest.items());
 		out.append(")");
 	}
+}
+
+// A reply or a dialog that comes back, such as when the person playing goes through a conversation again for its other
+// options, or steps onto a tile whose message shows each time, comes short if a result gave it in full a little
+// earlier: its start and "… (again)". A list of the texts' hashes and when each last came tells the repeats.
+
+/// How long a text that a result gave is remembered, in milliseconds: long enough for going through a conversation
+/// again, short enough that the model reading the results still has the text in full.
+const repeat_time = 15 * 60_000;
+/// Texts up to this many bytes always come in full, since their short form would save nothing.
+const repeat_length = 80;
+/// How many bytes of a repeated text its short form keeps, before "… (again)".
+const excerpt_length = 60;
+
+/// A text that a result gave: a hash of whose text it is and the text, and when a result last gave it.
+const SentText = struct {
+	hash: u64 = 0,
+	time: u32 = 0,
+	used: bool = false,
+};
+var sent_texts: [64]SentText = @splat(.{});
+/// The time of the result being written.
+var result_clock: u32 = 0;
+
+/// Appends text, or, where a result gave the same text from the same owner, such as a speaker or "dialog", within
+/// repeat_time, its short form.
+fn appendRepeatable(owner: []const u8, text: []const u8, out: *json.Buffer) void {
+	if (text.len <= repeat_length) {
+		out.append(text);
+		return;
+	}
+	var hasher = std.hash.Wyhash.init(0);
+	hasher.update(owner);
+	hasher.update(&.{0});
+	hasher.update(text);
+	const hash = hasher.final();
+	var free: usize = 0;
+
+	for (&sent_texts, 0..) |*sent, i| {
+		if (sent.used and sent.hash == hash) {
+			const recent = result_clock -% sent.time < repeat_time;
+
+			sent.time = result_clock;
+			if (recent)
+				appendExcerpt(text, out)
+			else
+				out.append(text);
+			return;
+		}
+		// An unused entry, or else the one a result gave longest ago, takes the new text.
+		if (!sent_texts[free].used)
+			continue;
+		if (!sent.used or result_clock -% sent.time > result_clock -% sent_texts[free].time)
+			free = i;
+	}
+	sent_texts[free] = .{ .hash = hash, .time = result_clock, .used = true };
+	out.append(text);
+}
+
+/// Appends the start of a text, up to excerpt_length bytes and cut where a word ends, then "… (again)". The text's
+/// line breaks and indents come as single spaces.
+fn appendExcerpt(text: []const u8, out: *json.Buffer) void {
+	var flat: [excerpt_length + 1]u8 = undefined;
+	var length: usize = 0;
+
+	for (text) |c| {
+		const byte: u8 = if (c == '\n') ' ' else c;
+
+		if (length == flat.len)
+			break;
+		if (byte == ' ' and length > 0 and flat[length - 1] == ' ')
+			continue;
+		flat[length] = byte;
+		length += 1;
+	}
+	var cut: usize = @min(length, excerpt_length);
+	// One byte past the excerpt tells whether a word goes on; the leading space isn't a place to cut.
+	if (length > excerpt_length) {
+		if (std.mem.findScalarLast(u8, flat[1..cut], ' ')) |space| {
+			cut = space + 1;
+		} else {
+			while (cut > 0 and flat[cut] & 0xC0 == 0x80)
+				cut -= 1;
+		}
+	}
+	// "coins.… (again)" would read oddly; the ellipsis stands in for the stop.
+	out.append(std.mem.trimEnd(u8, flat[0..cut], " .,;:"));
+	out.append("… (again)");
 }
 
 /// Appends a conversation's text as the name of whom it is with and what was said, after "Talking to" the name and
@@ -642,7 +731,7 @@ fn appendConversation(message: *const json.Json, body: c_int, out: *json.Buffer)
 	}
 	out.append(name);
 	out.append(":");
-	out.append(said.items());
+	appendRepeatable(name, said.items(), out);
 	conversation_name.clear();
 	conversation_name.append(name);
 	conversation_text.clear();
@@ -964,8 +1053,16 @@ fn appendEvent(message: *const json.Json, event: c_int, out: *json.Buffer) void 
 		return;
 	}
 	if (std.mem.eql(u8, kind, "dialog") and message.typeOf(body) == .object) {
+		var shown: json.Buffer = .{};
+		defer shown.free();
+
 		out.append("dialog:");
-		appendText(message, body, out);
+		appendText(message, body, &shown);
+		// An item's information is short already, and the start of it, which a repeat would keep, names only the item.
+		if (message.get(body, "item_information") >= 0)
+			out.append(shown.items())
+		else
+			appendRepeatable("dialog", shown.items(), out);
 		return;
 	}
 	// A shop opened from a conversation goes back to it when it closes.
@@ -1123,6 +1220,7 @@ fn respond(time: u32) void {
 	var list: json.Json = undefined;
 
 	closeLines();
+	result_clock = time;
 	const telling = event_count > 0 or !reported or due(time);
 	list_text.append("[");
 	list_text.append(events.items());

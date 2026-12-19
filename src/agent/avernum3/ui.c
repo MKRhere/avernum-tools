@@ -419,6 +419,11 @@ void write_dialog(struct json_writer *out)
 	json_object_begin(out);
 	json_key(out, "template");
 	json_write_int(out, dialog_template(slot));
+	/* watch gives an item's information in full each time, since its line is short already and its start names only the item. */
+	if (dialog_template(slot) == ITEM_INFORMATION) {
+		json_key(out, "item_information");
+		json_write_bool(out, 1);
+	}
 	json_key(out, "text");
 	json_array_begin(out);
 	if (dialog_template(slot) == ITEM_INFORMATION)
