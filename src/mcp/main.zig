@@ -1,19 +1,22 @@
-//! avernum-mcp.exe: an MCP server over stdio for playing an Avernum game.
-//! `--game 3` or `--game 5` chooses the game; each game has its own tools, and a
-//! server serves one game. `--pid` and a process id keep the server to the game
-//! in that process (agent.zig).
+//! avernum-mcp.exe: an MCP server over stdio for playing an Avernum game, and
+//! the run and watch commands beside it (cli.zig). `--game 3` or `--game 5`
+//! chooses the game; each game has its own tools, and a server serves one game.
+//! `--pid` and a process id keep the server to the game in that process
+//! (agent.zig). Both come before the command.
 //!
 //! Messages are JSON-RPC 2.0, one per line on stdin and stdout. A thread reads
 //! stdin, so that the main thread can poll the game for a watch call that
 //! waits (watch.zig) while it answers the other requests in turn.
 
 const std = @import("std");
+const args = @import("args");
 const common = @import("common");
 const build_options = @import("build_options");
 const json = common.json;
 const windows = common.windows;
 const avernum3 = @import("avernum3.zig");
 const avernum5 = @import("avernum5.zig");
+const cli = @import("cli.zig");
 const tools = @import("tools.zig");
 const watch = @import("watch.zig");
 const Game = @import("game.zig").Game;
@@ -30,7 +33,13 @@ const games = [_]struct { number: []const u8, title: []const u8, game: ?*const G
 	.{ .number = "5", .title = "Avernum 5", .game = &avernum5.description },
 };
 
-const usage = "usage: avernum-mcp.exe --game 3, or --game 5, and --pid with a process id to keep to that game's process\n";
+const usage =
+	\\usage: avernum-mcp.exe --game <3|5> [--pid <id>]
+	\\       avernum-mcp.exe --game <3|5> [--pid <id>] run <command> [options]
+	\\       avernum-mcp.exe --game <3|5> [--pid <id>] watch
+	\\       avernum-mcp.exe --game <3|5> --help
+	\\
+;
 
 var output: windows.HANDLE = undefined;
 var tokens: [max_tokens]json.Token = undefined;
@@ -190,81 +199,10 @@ fn handleLine(game: *const Game, line: []u8) void {
 	handle(game, &request);
 }
 
-fn printError(comptime format: []const u8, arguments: anytype) void {
-	var buffer: [256]u8 = undefined;
-	const text = std.fmt.bufPrint(&buffer, format, arguments) catch return;
-	var written: windows.DWORD = 0;
-	const errors = windows.GetStdHandle(windows.STD_ERROR_HANDLE) orelse return;
-
-	_ = windows.WriteFile(errors, text.ptr, @intCast(text.len), &written, null);
-}
-
-/// Whether a UTF-16 argument is this ASCII text.
-fn argumentIs(argument: [*:0]const u16, text: []const u8) bool {
-	const wide = std.mem.span(argument);
-
-	if (wide.len != text.len)
-		return false;
-	for (wide, text) |w, c| {
-		if (w != c)
-			return false;
-	}
-	return true;
-}
-
-/// The game that --game names, or null after printing why there is none.
-fn chosenGame() ?*const Game {
-	var count: c_int = 0;
-	const arguments = windows.CommandLineToArgvW(windows.GetCommandLineW(), &count) orelse {
-		printError(usage, .{});
-		return null;
-	};
-	defer _ = windows.LocalFree(@ptrCast(arguments));
-	var i: usize = 1;
-
-	while (i + 1 < @as(usize, @intCast(count))) : (i += 1) {
-		if (!argumentIs(arguments[i], "--game"))
-			continue;
-		for (games) |choice| {
-			if (!argumentIs(arguments[i + 1], choice.number))
-				continue;
-			if (choice.game == null)
-				printError("avernum-mcp.exe doesn't support {s} yet\n", .{choice.title});
-			return choice.game;
-		}
-		break;
-	}
-	printError(usage, .{});
-	return null;
-}
-
-/// Keeps the server to the process that --pid names, if any. Returns false after printing the usage for a number that
-/// isn't a process id.
-fn pinChosenProcess() bool {
-	var count: c_int = 0;
-	const arguments = windows.CommandLineToArgvW(windows.GetCommandLineW(), &count) orelse return true;
-	defer _ = windows.LocalFree(@ptrCast(arguments));
-	var i: usize = 1;
-
-	while (i + 1 < @as(usize, @intCast(count))) : (i += 1) {
-		if (!argumentIs(arguments[i], "--pid"))
-			continue;
-		var process: windows.DWORD = 0;
-		for (std.mem.span(arguments[i + 1])) |unit| {
-			if (unit < '0' or unit > '9' or process > (std.math.maxInt(windows.DWORD) - 9) / 10) {
-				printError(usage, .{});
-				return false;
-			}
-			process = process * 10 + (unit - '0');
-		}
-		if (process == 0) {
-			printError(usage, .{});
-			return false;
-		}
-		@import("agent.zig").pin(process);
-		return true;
-	}
-	return true;
+/// The process id that --pid names, or null for text that isn't one.
+fn processId(text: []const u8) ?windows.DWORD {
+	const process = std.fmt.parseInt(windows.DWORD, text, 10) catch return null;
+	return if (process == 0) null else process;
 }
 
 /// Reads stdin until it ends and hands what it reads to the main thread.
@@ -286,22 +224,23 @@ fn readInput(parameter: ?*anyopaque) callconv(.winapi) windows.DWORD {
 	return 0;
 }
 
-pub fn main() u8 {
-	const game = chosenGame() orelse return 2;
-	if (!pinChosenProcess())
-		return 2;
-	const input = windows.GetStdHandle(windows.STD_INPUT_HANDLE) orelse return 1;
+const serve_spec: args.Spec = .{
+	.description = "Serves the game's tools over MCP: JSON-RPC 2.0 messages, one per line on stdin and stdout.\n\n" ++
+		"With --pid, the server, run and watch keep to the game in that process.",
+};
+
+fn serve(game: *const Game, parsed: args.Parsed(serve_spec)) !void {
+	_ = parsed;
+	const input = windows.GetStdHandle(windows.STD_INPUT_HANDLE) orelse return error.NoStdin;
 	var line: json.Buffer = .{};
 	defer line.free();
 	var received: json.Buffer = .{};
 	defer received.free();
 
-	output = windows.GetStdHandle(windows.STD_OUTPUT_HANDLE) orelse return 1;
-	// Window sizes and screenshots in real pixels, whatever the display scaling.
-	_ = windows.SetProcessDpiAwarenessContext(windows.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+	output = windows.GetStdHandle(windows.STD_OUTPUT_HANDLE) orelse return error.NoStdout;
 	windows.InitializeCriticalSection(&input_lock);
-	input_ready = windows.CreateEventW(null, 0, 0, null) orelse return 1;
-	const reader = windows.CreateThread(null, 0, &readInput, input, 0, null) orelse return 1;
+	input_ready = windows.CreateEventW(null, 0, 0, null) orelse return error.NoEvent;
+	const reader = windows.CreateThread(null, 0, &readInput, input, 0, null) orelse return error.NoThread;
 	_ = windows.CloseHandle(reader);
 	while (true) {
 		_ = windows.WaitForSingleObject(input_ready, if (watch.isWaiting()) watch.poll_interval else windows.INFINITE);
@@ -327,5 +266,86 @@ pub fn main() u8 {
 	// The last line may end without a newline.
 	if (line.length > 0)
 		handleLine(game, line.items());
-	return 0;
+}
+
+/// The value of a global option at the start of arguments, as `--name value` or `--name=value`, which it takes off
+/// them. Returns null if they don't start with the option, and "" for the option without a value.
+fn takeOption(arguments: *[]const []const u8, comptime name: []const u8) ?[]const u8 {
+	const first = arguments.*[0];
+
+	if (std.mem.startsWith(u8, first, name ++ "=")) {
+		arguments.* = arguments.*[1..];
+		return first[name.len + 1 ..];
+	}
+	if (!std.mem.eql(u8, first, name))
+		return null;
+	if (arguments.len < 2) {
+		arguments.* = arguments.*[1..];
+		return "";
+	}
+	defer arguments.* = arguments.*[2..];
+	return arguments.*[1];
+}
+
+pub fn main(init: std.process.Init.Minimal) u8 {
+	var arena: std.heap.ArenaAllocator = .init(std.heap.c_allocator);
+	var rest = args.ofProcess(arena.allocator(), init.args) catch return 1;
+	var number: ?[]const u8 = null;
+	var process: ?[]const u8 = null;
+
+	// --game and --pid come before the command, since the game decides which commands run has.
+	while (rest.len > 0) {
+		if (takeOption(&rest, "--game")) |value|
+			number = value
+		else if (takeOption(&rest, "--pid")) |value|
+			process = value
+		else
+			break;
+	}
+	if (number == null) {
+		if (rest.len == 1 and (std.mem.eql(u8, rest[0], "--help") or std.mem.eql(u8, rest[0], "-h"))) {
+			cli.print(usage);
+			return 0;
+		}
+		cli.printError(usage, .{});
+		return 2;
+	}
+	if (process) |text| {
+		const id = processId(text) orelse {
+			cli.printError("avernum-mcp.exe: `--pid` needs a process id\n\n" ++ usage, .{});
+			return 2;
+		};
+		@import("agent.zig").pin(id);
+	}
+	// Window sizes and screenshots in real pixels, whatever the display scaling.
+	_ = windows.SetProcessDpiAwarenessContext(windows.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+	inline for (games) |choice| {
+		if (std.mem.eql(u8, number.?, choice.number)) {
+			const game = choice.game orelse {
+				cli.printError("avernum-mcp.exe doesn't support {s} yet\n", .{choice.title});
+				return 2;
+			};
+			const program: args.Program = .{
+				.name = "avernum-mcp.exe --game " ++ choice.number ++ " [--pid <id>]",
+				.header = "avernum-mcp.exe " ++ build_options.version ++ ", for " ++ choice.title,
+			};
+			const commands = .{
+				args.Command(null, serve_spec, serve),
+				cli.Run(game),
+				args.Command("watch", cli.watch_spec, cli.follow),
+			};
+			var problem: args.Problem = .{};
+
+			args.dispatch(program, commands, cli.io, game, rest, &problem) catch |err| switch (err) {
+				error.InvalidArguments => {
+					cli.printError("avernum-mcp.exe: {f}\n\n{s}", .{ problem, problem.usage });
+					return 2;
+				},
+				else => return 1,
+			};
+			return cli.status;
+		}
+	}
+	cli.printError("avernum-mcp.exe: `--game` needs 3 or 5\n\n" ++ usage, .{});
+	return 2;
 }

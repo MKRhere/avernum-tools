@@ -135,6 +135,21 @@ now: screen shopping
 The model calls `watch` again straight after each result.
 A call waits up to 50 seconds for something to happen; a client that allows longer tool calls can pass a longer `wait`, or set `AVERNUM_WATCH_WAIT` in the server's environment.
 
+### The command line
+
+`run` calls one tool and prints its result, with the tool's arguments as options of the same names, and `watch` prints the `watch` tool's results until stopped with Ctrl+C:
+
+```powershell
+.\avernum-mcp.exe --game 3 run talk --position 12,14
+```
+
+```powershell
+.\avernum-mcp.exe --game 3 watch > watch.txt
+```
+
+`--help` after either lists its options.
+Only one of the server, `run` and `watch` can be connected to a game at a time.
+
 ## 4. Wine and Proton
 
 The tools are Windows programs and haven't been tried under Wine or Proton yet.

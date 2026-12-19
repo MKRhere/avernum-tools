@@ -85,11 +85,16 @@ pub fn build(b: *std.Build) void {
 		.root_module = module(b, target, optimize, b.path("src/mcp/main.zig")),
 	});
 	server.root_module.addImport("common", common);
+	server.root_module.addImport("args", b.createModule(.{
+		// Command-line arguments, copied from Gaze's lib/args.
+		.root_source_file = b.path("lib/args/args.zig"),
+		.target = target,
+		.optimize = optimize,
+	}));
 	server.root_module.addOptions("build_options", server_options);
 	server.root_module.linkSystemLibrary("user32", .{});
 	server.root_module.linkSystemLibrary("gdi32", .{});
 	server.root_module.linkSystemLibrary("ole32", .{});
-	server.root_module.linkSystemLibrary("shell32", .{});
 	install(b, server);
 
 	b.installBinFile("README.md", "README.md");

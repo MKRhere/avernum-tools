@@ -108,6 +108,7 @@ var last_event_time: u32 = 0;
 var now: json.Buffer = .{};
 var position: json.Buffer = .{};
 var date: json.Buffer = .{};
+var turn: json.Buffer = .{};
 /// The party's state as the last result that gave now had it, which the next result's now is compared with, and its
 /// date.
 var sent_now: json.Buffer = .{};
@@ -403,6 +404,9 @@ fn fetch(game: *const Game, time: u32) bool {
 			date.clear();
 			if (message.get(now_token, "date") >= 0)
 				date.append(rawValue(&message, message.get(now_token, "date")));
+			turn.clear();
+			if (message.get(now_token, "turn") >= 0)
+				turn.append(rawValue(&message, message.get(now_token, "turn")));
 		}
 		if (agent_load == null or skipping) {
 			// The first answer only says where the agent's events stand; the call starts from there.
@@ -1351,10 +1355,28 @@ fn fail(text: []const u8) void {
 	sendResult(text, true);
 }
 
+/// Where results go in place of the waiting call's response: the watch command prints them (cli.zig).
+pub var on_result: ?*const fn (text: []const u8, is_error: bool) void = null;
+
+/// The date and the turn in the party's state that the agent last sent, as JSON values, or empty before it has sent
+/// any, for the watch command's time lines.
+pub fn gameDate() []const u8 {
+	return date.items();
+}
+
+pub fn gameTurn() []const u8 {
+	return turn.items();
+}
+
 fn sendResult(text: []const u8, is_error: bool) void {
 	var message: json.Buffer = .{};
 	defer message.free();
 
+	if (on_result) |handler| {
+		waiting = false;
+		handler(text, is_error);
+		return;
+	}
 	message.append("{\"jsonrpc\":\"2.0\",\"id\":");
 	message.append(call_id.items());
 	message.append(",\"result\":{\"content\":[{\"type\":\"text\",\"text\":");

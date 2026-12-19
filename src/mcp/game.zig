@@ -11,6 +11,7 @@ pub fn text(comptime template: []const u8, args: anytype) []const u8 {
 pub const Tool = struct {
 	name: []const u8,
 	kind: Kind,
+	/// One sentence per line, with a blank line after the first, which run's help lists the tool by (cli.zig).
 	description: []const u8,
 	/// The JSON schema of the arguments.
 	schema: []const u8,

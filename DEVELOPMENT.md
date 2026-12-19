@@ -21,6 +21,7 @@ This document covers building the tools, how their parts fit together, and where
 | `src/agent` | `avernum-agent.dll` | Runs inside the game. It answers requests from the MCP server on the game's own thread. |
 | `src/mcp` | `avernum-mcp.exe` | The MCP server. It loads the agent into the running game and passes tool calls to it over a named pipe. |
 | `src/common` | – | Code that the parts share: JSON, text encodings, the pipe's protocol, identifying the game, hooks on a game's functions, and the Win32 and DirectX declarations. |
+| `lib/args` | – | The server's command-line arguments, copied from Gaze's `lib/args`. |
 
 Each game has its own part in the window, the agent and the server:
 
@@ -114,6 +115,11 @@ The events request, for the `watch` tool, doesn't go to the game's thread.
 The backend records events there as the game changes, through `event_begin`, `event_end`, `snapshot_begin` and `snapshot_end` in `src/agent/core.h`, and the core answers the request on the pipe thread from the last 256, so the server can ask often without waiting for the game.
 Avernum 3's backend records them in `src/agent/avernum3/events.c` each time the game waits for input, and Avernum 5's in `src/agent/avernum5/events.zig` before each frame.
 In the server, a thread reads stdin, so that while a `watch` call waits, the main thread asks the agent for events every 250 milliseconds between the other requests, and answers the call when `src/mcp/watch.zig` says it is due.
+
+The `run` and `watch` commands (`src/mcp/cli.zig`) go through the same code as the server.
+Each tool is a command of `run`, made at compile time from its schema, whose properties become options of the same names, and the command calls the tool with `callTool` in `src/mcp/tools.zig`.
+`watch` calls `src/mcp/watch.zig` over and over, and takes each result through `watch.on_result` in place of a JSON-RPC response.
+`run` has no `watch` command, since a new process starts from where the agent's events stand and can't keep its place between calls.
 
 A backend is a `Backend` (`src/agent/core.zig`, and `src/agent/core.h` for C):
 

@@ -94,6 +94,7 @@ pub const PIPE_WAIT = 0x0;
 pub const PIPE_REJECT_REMOTE_CLIENTS = 0x8;
 pub const GENERIC_READ = 0x80000000;
 pub const GENERIC_WRITE = 0x40000000;
+pub const CREATE_ALWAYS = 2;
 pub const OPEN_EXISTING = 3;
 pub const STD_INPUT_HANDLE: DWORD = @bitCast(@as(i32, -10));
 pub const STD_OUTPUT_HANDLE: DWORD = @bitCast(@as(i32, -11));
@@ -141,6 +142,17 @@ pub const RECT = extern struct {
 pub const FILETIME = extern struct {
 	low: u32,
 	high: u32,
+};
+
+pub const SYSTEMTIME = extern struct {
+	year: u16,
+	month: u16,
+	day_of_week: u16,
+	day: u16,
+	hour: u16,
+	minute: u16,
+	second: u16,
+	milliseconds: u16,
 };
 
 pub const WIN32_FIND_DATAW = extern struct {
@@ -241,8 +253,9 @@ pub extern "kernel32" fn DeleteFileW(name: [*:0]const u16) callconv(.winapi) BOO
 pub extern "kernel32" fn FindClose(search: HANDLE) callconv(.winapi) BOOL;
 pub extern "kernel32" fn FindFirstFileW(pattern: [*:0]const u16, found: *WIN32_FIND_DATAW) callconv(.winapi) HANDLE;
 pub extern "kernel32" fn FindNextFileW(search: HANDLE, found: *WIN32_FIND_DATAW) callconv(.winapi) BOOL;
-pub extern "kernel32" fn GetCommandLineW() callconv(.winapi) [*:0]const u16;
-pub extern "kernel32" fn LocalFree(memory: ?*anyopaque) callconv(.winapi) ?*anyopaque;
+pub extern "kernel32" fn GetConsoleMode(console: HANDLE, mode: *DWORD) callconv(.winapi) BOOL;
+pub extern "kernel32" fn GetLocalTime(time: *SYSTEMTIME) callconv(.winapi) void;
+pub extern "kernel32" fn WriteConsoleW(console: HANDLE, text: [*]const u16, length: DWORD, written: ?*DWORD, reserved: ?*anyopaque) callconv(.winapi) BOOL;
 pub extern "kernel32" fn GetEnvironmentVariableW(name: [*:0]const u16, buffer: [*]u16, size: DWORD) callconv(.winapi) DWORD;
 pub extern "kernel32" fn GetExitCodeThread(thread: HANDLE, code: *DWORD) callconv(.winapi) BOOL;
 pub extern "kernel32" fn GetModuleFileNameW(module: ?HMODULE, name: [*]u16, size: DWORD) callconv(.winapi) DWORD;
@@ -310,8 +323,6 @@ pub extern "gdi32" fn SelectObject(dc: HDC, object: HGDIOBJ) callconv(.winapi) ?
 pub extern "gdi32" fn SetBrushOrgEx(dc: HDC, x: c_int, y: c_int, previous: ?*POINT) callconv(.winapi) BOOL;
 pub extern "gdi32" fn SetStretchBltMode(dc: HDC, mode: c_int) callconv(.winapi) c_int;
 pub extern "gdi32" fn StretchBlt(dc: HDC, x: c_int, y: c_int, width: c_int, height: c_int, source: HDC, source_x: c_int, source_y: c_int, source_width: c_int, source_height: c_int, operation: DWORD) callconv(.winapi) BOOL;
-
-pub extern "shell32" fn CommandLineToArgvW(command_line: [*:0]const u16, count: *c_int) callconv(.winapi) ?[*][*:0]u16;
 
 pub extern "ole32" fn CreateStreamOnHGlobal(memory: ?HGLOBAL, delete_on_release: BOOL, stream: *?*IStream) callconv(.winapi) HRESULT;
 pub extern "ole32" fn GetHGlobalFromStream(stream: *IStream, memory: *HGLOBAL) callconv(.winapi) HRESULT;
