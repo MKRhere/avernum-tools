@@ -376,10 +376,40 @@ static void write_item_information(struct json_writer *out, const int *items, in
 	buffer_free(&line);
 }
 
+/* Whether dialog item a shows above b, or level with it and to its left. */
+static int shows_before(int a, int b)
+{
+	RECT first = dialog_item_rect(a), second = dialog_item_rect(b);
+
+	return first.top < second.top || (first.top == second.top && first.left < second.left);
+}
+
+/*
+ * A dialog's text items in the order it shows them, top to bottom: the item
+ * numbers don't always follow it, as in a sign's dialog (1014), whose heading
+ * "You read the sign:" comes after the sign's text.
+ */
+static int text_items(const int *items, int count, int *texts)
+{
+	int found = 0, i, j;
+
+	for (i = 0; i < count; i++) {
+		int type = GAME_BYTE(DIALOG_ITEM_TYPE + items[i]);
+
+		if (item_is_button(items[i]) || type == ITEM_PICTURE || type == ITEM_TEXT_FIELD)
+			continue;
+		for (j = found; j > 0 && shows_before(items[i], texts[j - 1]); j--)
+			texts[j] = texts[j - 1];
+		texts[j] = items[i];
+		found++;
+	}
+	return found;
+}
+
 void write_dialog(struct json_writer *out)
 {
 	int slot = top_dialog();
-	int items[64], count, i;
+	int items[64], texts[64], count, text_count, i;
 
 	if (slot < 0) {
 		json_write_null(out);
@@ -393,14 +423,11 @@ void write_dialog(struct json_writer *out)
 	json_array_begin(out);
 	if (dialog_template(slot) == ITEM_INFORMATION)
 		write_item_information(out, items, count);
-	else for (i = 0; i < count; i++) {
-		int type = GAME_BYTE(DIALOG_ITEM_TYPE + items[i]);
+	text_count = dialog_template(slot) == ITEM_INFORMATION ? 0 : text_items(items, count, texts);
+	for (i = 0; i < text_count; i++) {
 		size_t size;
-		const char *text;
+		const char *text = item_text(texts[i], &size);
 
-		if (item_is_button(items[i]) || type == ITEM_PICTURE || type == ITEM_TEXT_FIELD)
-			continue;
-		text = item_text(items[i], &size);
 		if (size && text[0] && text[0] != ' ') {
 			char copy[GAME_TEXT_SIZE(256)];
 			size_t length = text_from_game(text, size, copy, sizeof(copy)), c;
