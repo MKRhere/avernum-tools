@@ -614,7 +614,7 @@ const tools = [_]Tool{
 			\\{[last_events]s}
 			\\area also has town when the party enters a town, and left_town when it leaves one for the outdoors; the log leaves out the game's "Now entering:" line, which says the same.
 		, .{ .log_event = watch.log_event, .common_events = watch.common_events, .last_events = watch.last_events }),
-			\\mode, area, position, each member's health and spell points, the party's gold, and in combat the acting member and the enemies' names.
+			\\mode, area, position, each member's health and spell points, the party's gold, the date, which a result also gives as each day begins, and in combat the acting member and the enemies' names.
 		),
 		.schema = watch.schema,
 	},

@@ -372,6 +372,8 @@ int automap_begin(struct action *action);
 /* terrain: the terrain area as pixels, as the game last drew it. */
 int terrain_begin(struct action *action);
 void write_summary(struct json_writer *out);
+/* The date as the game shows it under the map: "Evermoon 20, Year 833 (Day 79)". */
+void game_date(char *text, int size);
 const char *mode_name(int mode);
 /* A creature's status as a word: absent, alive, dead, dust or stone. */
 const char *status_name(int status);

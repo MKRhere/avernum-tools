@@ -100,11 +100,14 @@ var urgent = false;
 var first_event_time: u32 = 0;
 var last_event_time: u32 = 0;
 
-/// The party's state that the agent last sent, and its position member.
+/// The party's state that the agent last sent, and its position and date members.
 var now: json.Buffer = .{};
 var position: json.Buffer = .{};
-/// The party's state as the last result that gave now had it, which the next result's now is compared with.
+var date: json.Buffer = .{};
+/// The party's state as the last result that gave now had it, which the next result's now is compared with, and its
+/// date.
 var sent_now: json.Buffer = .{};
+var sent_date: json.Buffer = .{};
 var now_tokens: [1024]json.Token = undefined;
 var sent_tokens: [1024]json.Token = undefined;
 /// Whether a result has gone out since the server started, and when and where the last one that said anything did.
@@ -379,6 +382,9 @@ fn fetch(game: *const Game, time: u32) bool {
 			position.clear();
 			if (message.get(now_token, "position") >= 0)
 				position.append(rawValue(&message, message.get(now_token, "position")));
+			date.clear();
+			if (message.get(now_token, "date") >= 0)
+				date.append(rawValue(&message, message.get(now_token, "date")));
 		}
 		if (agent_load == null or skipping) {
 			// The first answer only says where the agent's events stand; the call starts from there.
@@ -411,6 +417,9 @@ fn due(time: u32) bool {
 	// The first result says at once where the party is, or that the game isn't running.
 	if (!reported)
 		return now.length > 0 or running == false;
+	// A new day begins: a result's now line gives the date. In combat, the first now line after the fight gives it.
+	if (running == true and !inCombat() and date.length > 0 and !std.mem.eql(u8, date.items(), sent_date.items()))
+		return true;
 	// While the party walks about with nothing else happening, now and then a result says where it is.
 	return now.length > 0 and running == true and !inCombat() and
 		!std.mem.eql(u8, position.items(), result_position.items()) and time -% result_time >= place_interval;
@@ -1078,6 +1087,8 @@ fn respond(time: u32) void {
 		appendNow(&text);
 		sent_now.clear();
 		sent_now.append(now.items());
+		sent_date.clear();
+		sent_date.append(date.items());
 	}
 	if (text.length == 0)
 		text.append("nothing happened");

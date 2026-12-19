@@ -684,7 +684,7 @@ static void write_log_tail(struct json_writer *out, unsigned count)
 }
 
 /* The date as the game shows it under the map, worked out the way 0x42E1D0 does: 5000 turns a day. */
-static void game_date(char *text, int size)
+void game_date(char *text, int size)
 {
 	int days = (int16_t)((int32_t)GAME_U32(PARTY_AGE) / 5000);
 	int day_of_year = (days + GAME_I16(CALENDAR_OFFSET)) % 280;

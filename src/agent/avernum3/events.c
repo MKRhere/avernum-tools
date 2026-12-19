@@ -734,11 +734,20 @@ static int moment_changed(void)
 static void write_snapshot(void)
 {
 	struct json_writer *out = snapshot_begin();
+	int mode = GAME_I16(MODE);
 
 	write_summary(out);
 	json_key(out, "gold");
 	json_write_int(out, GAME_I16(GOLD));
-	if (GAME_I16(MODE) == MODE_COMBAT)
+	/* For watch, which tells the date as a result's now starts and as each day begins. */
+	if (mode == MODE_OUTDOORS || mode == MODE_TOWN || mode == MODE_COMBAT) {
+		char date[128];
+
+		game_date(date, sizeof(date));
+		json_key(out, "date");
+		json_write_string(out, date);
+	}
+	if (mode == MODE_COMBAT)
 		write_enemy_names(out);
 	snapshot_end();
 	last_snapshot = GetTickCount();
