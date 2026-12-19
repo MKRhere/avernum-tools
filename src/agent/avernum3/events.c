@@ -41,10 +41,8 @@ static DWORD last_snapshot;
 static struct moment last_moment;
 /* For purchases and sales: the gold, the shop's line and whether a shop was open. */
 static int last_gold, last_in_shop;
-/* Every member's items now and at the last call, for purchases, sales and the inventory. */
+/* Every member's items now and at the last call, for purchases and sales. */
 static struct game_item items[PARTY_SIZE][CREATURE_ITEM_COUNT], last_items[PARTY_SIZE][CREATURE_ITEM_COUNT];
-/* The items on the ground now and at the last call, which tell a drop from an item used up. */
-static struct game_item ground[GROUND_ITEM_COUNT], last_ground[GROUND_ITEM_COUNT];
 static char last_shop_message[GAME_TEXT_SIZE(SHOP_MESSAGE_SIZE)];
 /*
  * The party's tile in town or outdoors as record_events last saw it, which
@@ -454,181 +452,263 @@ static int record_trade(void)
 	return recorded;
 }
 
-/* An item that moved: amount of a kind, between two members (the same one for equipping) and, once equipped, its slot. */
+/*
+ * What happens to the party's items, as the game's item routines do it, which
+ * backend.c's hooks tell of: an item used up, given to another member,
+ * equipped, unequipped, dropped, or thrown away by a drop outdoors, where the
+ * game warns that the item will be gone forever. The game's log tells finds,
+ * such as "Tamsin gets Fish.", but not who used, gave or dropped what. An item
+ * put on the cursor is only noted as lifted, with where it came from: where
+ * it lands decides the event, and Escape, which puts it back, makes none.
+ * Purchases and sales have their own events, and a charge used up from an
+ * equipped slot, such as an arrow fired, isn't counted, so that a fight
+ * doesn't add an event for every shot.
+ */
+enum move_kind { MOVE_USED, MOVE_GIVEN, MOVE_EQUIPPED, MOVE_UNEQUIPPED, MOVE_DROPPED, MOVE_THROWN_AWAY, MOVE_KINDS };
+static const char *const move_keys[MOVE_KINDS] = {"used", "given", "equipped", "unequipped", "dropped", "thrown_away"};
+
+/* An item that moved, as it was, between two members (the same one but for a give), and how much of it. */
 struct item_move {
-	int type, from, to, amount, slot;
+	struct game_item item;
+	int from, to, amount;
 };
 
 #define MAX_MOVES 32
+/* The moves since the last inventory event. */
+static struct item_move moves[MOVE_KINDS][MAX_MOVES];
+static int move_counts[MOVE_KINDS];
 
-/* The first slot from first to end - 1 of a member that holds a kind of item, or -1. */
-static int slot_of(const struct game_item *member, int type, int first, int end)
+/* The item on the cursor as it was lifted: from which member, -1 for the ground, and whether from an equipped slot. */
+struct lift {
+	int active, member, equipped;
+	struct game_item item;
+};
+static struct lift lifted;
+
+/* The calls of the item routines that are running: the kind, the arguments, and the mode, cursor and lift as each began. */
+#define ITEM_CALLS 8
+static struct {
+	int kind, mode;
+	uint32_t arguments[6];
+	struct game_item cursor;
+	struct lift lifted;
+} item_calls[ITEM_CALLS];
+static int item_call_count;
+
+/* How much of an item a move tells of: a stack's size or a wand's charges, or 1. */
+static int amount_of(const struct game_item *item)
 {
-	int slot;
-
-	for (slot = first; slot < end; slot++)
-		if (member[slot].type == type)
-			return slot;
-	return -1;
+	return item->charges > 1 || (item->charges == 1 && item_variety(item->type) == VARIETY_WAND) ? item->charges : 1;
 }
 
-/*
- * Writes moves as a list under key, each with its name from the item in the
- * members' slots of source: where it is now, or for an item used up or
- * dropped, where it was. Moves between members name them as from and to, and
- * the others name the member as by.
- */
-static void write_moves(struct json_writer *out, const char *key, const struct item_move *moves, int count, int between,
-	struct game_item (*source)[CREATURE_ITEM_COUNT])
+static int same_item(const struct game_item *a, const struct game_item *b)
+{
+	return a->type == b->type && a->charges == b->charges && a->flags == b->flags && a->enchantment == b->enchantment;
+}
+
+static void add_move(enum move_kind kind, const struct game_item *item, int from, int to, int amount)
 {
 	int i;
 
-	if (count == 0)
+	if (item->type <= 0 || from < 0 || from >= PARTY_SIZE || to < 0 || to >= PARTY_SIZE)
 		return;
-	json_key(out, key);
+	for (i = 0; i < move_counts[kind]; i++) {
+		struct item_move *move = &moves[kind][i];
+
+		if (move->item.type == item->type && move->from == from && move->to == to) {
+			move->amount += amount;
+			return;
+		}
+	}
+	if (move_counts[kind] < MAX_MOVES)
+		moves[kind][move_counts[kind]++] = (struct item_move){*item, from, to, amount};
+}
+
+void note_unequipped(int pc, const struct game_item *item)
+{
+	add_move(MOVE_UNEQUIPPED, item, pc, pc, amount_of(item));
+}
+
+/*
+ * Writes the moves of a kind as a list under its key, each with the item's
+ * name as it was, the members as from and to for a give and as by otherwise,
+ * and how many uses, or for the others how much moved.
+ */
+static void write_moves(struct json_writer *out, enum move_kind kind)
+{
+	int i;
+
+	if (move_counts[kind] == 0)
+		return;
+	json_key(out, move_keys[kind]);
 	json_array_begin(out);
-	for (i = 0; i < count; i++) {
-		const struct game_item *member = source[moves[i].to];
-		int slot = moves[i].slot >= 0 ? moves[i].slot : slot_of(member, moves[i].type, 0, CREATURE_ITEM_COUNT);
+	for (i = 0; i < move_counts[kind]; i++) {
+		const struct item_move *move = &moves[kind][i];
 		char name[GAME_TEXT_SIZE(ITEM_TYPE_NAME_SIZE)];
 
-		item_name(&member[slot], name, sizeof(name));
+		item_name(&move->item, name, sizeof(name));
 		json_object_begin(out);
 		json_key(out, "name");
 		json_write_string(out, name);
-		if (between) {
+		if (kind == MOVE_GIVEN) {
 			json_key(out, "from");
-			write_member_name(out, moves[i].from);
+			write_member_name(out, move->from);
 			json_key(out, "to");
-			write_member_name(out, moves[i].to);
+			write_member_name(out, move->to);
 		} else {
 			json_key(out, "by");
-			write_member_name(out, moves[i].to);
+			write_member_name(out, move->to);
 		}
-		if (moves[i].slot >= 0) {
-			json_key(out, "slot");
-			json_write_int(out, moves[i].slot);
+		/* Each use takes one, whatever the item holds. */
+		if (kind == MOVE_USED) {
+			if (move->amount > 1) {
+				json_key(out, "count");
+				json_write_int(out, move->amount);
+			}
+		} else {
+			write_amount(out, &move->item, move->amount);
 		}
-		write_amount(out, &member[slot], moves[i].amount);
 		json_object_end(out);
 	}
 	json_array_end(out);
 }
 
-/* The kind of item at a place in a member's slots now (0 to 31) and at the last call (32 to 63). */
-static int kind_at(int pc, int place)
+static struct game_item cursor_item(void)
 {
-	return place < CREATURE_ITEM_COUNT ? items[pc][place].type : last_items[pc][place - CREATURE_ITEM_COUNT].type;
+	return load_item((const void *)(uintptr_t)CURSOR_ITEM);
 }
 
-/* Whether a kind of item is at an earlier place, so that each kind is looked at once. */
-static int kind_seen_before(int pc, int place, int type)
+void item_call_entered(int kind, const uint32_t *stack)
 {
-	int other, earlier;
+	if (kind == HOOK_USE_CHARGE) {
+		int pc = (int16_t)stack[1], slot = (int16_t)stack[2];
 
-	for (other = 0; other <= pc; other++)
-		for (earlier = 0; earlier < (other < pc ? CREATURE_ITEM_COUNT * 2 : place); earlier++)
-			if (kind_at(other, earlier) == type)
-				return 1;
-	return 0;
+		/* Named as it is before the charge goes, since the last one takes the item away. */
+		if (pc >= 0 && pc < PARTY_SIZE && slot >= FIRST_PACK_SLOT && slot < CREATURE_ITEM_COUNT) {
+			struct game_item item = load_item(item_slot(pc, slot));
+
+			add_move(MOVE_USED, &item, pc, pc, 1);
+		}
+		return;
+	}
+	if (item_call_count < ITEM_CALLS) {
+		item_calls[item_call_count].kind = kind;
+		item_calls[item_call_count].mode = GAME_I16(MODE);
+		memcpy(item_calls[item_call_count].arguments, stack + 1, sizeof(item_calls[0].arguments));
+		item_calls[item_call_count].cursor = cursor_item();
+		item_calls[item_call_count].lifted = lifted;
+	}
+	item_call_count++;
 }
 
 /*
- * What happened to the party's items that the game's log tells as a find
- * ("Tamsin gets ...") or not at all, for each kind of item:
- *
- * - equipped and unequipped: a member with more of it equipped and less in the
- *   pack equipped some, and the other way round;
- * - given: what one member lost and another gained went between them;
- * - dropped and used: what left a pack otherwise, dropped when as much turned
- *   up on the ground, used up (drunk, eaten, read, zapped) when it didn't. The
- *   log says "Use: Healing Potion" but not who.
- *
- * What leaves an equipped slot, such as arrows fired, isn't counted, so that
- * a fight doesn't add an event for every shot; nor are sales (sold: the gold
- * went up while a shop is open) and purchases, which have their own events, or
- * finds, which the log tells.
+ * What a call of an item routine did, as it returns: result is what it
+ * returned, for a give or an equip whether it worked. The agent's tools call
+ * give, equip and drop without lifting the item, so where no item was lifted,
+ * the member the routine is given is whose the item is.
  */
-static int record_inventory(int sold)
+void item_call_returned(int kind, int returned, uint32_t result)
 {
-	struct item_move given[MAX_MOVES], equipped[MAX_MOVES], unequipped[MAX_MOVES], used[MAX_MOVES], dropped[MAX_MOVES];
-	int given_count = 0, equipped_count = 0, unequipped_count = 0, used_count = 0, dropped_count = 0;
-	int pc, slot, from, to;
+	struct game_item cursor = cursor_item();
 
-	if (!started)
-		return 0;
-	for (pc = 0; pc < PARTY_SIZE; pc++) {
-		for (slot = 0; slot < CREATURE_ITEM_COUNT * 2; slot++) {
-			int type = kind_at(pc, slot), change[PARTY_SIZE], packed_left[PARTY_SIZE], member, on_ground;
+	if (item_call_count == 0)
+		return;
+	item_call_count--;
+	if (item_call_count >= ITEM_CALLS || !returned)
+		return;
+	{
+		const uint32_t *arguments = item_calls[item_call_count].arguments;
+		const struct lift *lift = &item_calls[item_call_count].lifted;
+		const struct game_item before = item_calls[item_call_count].cursor;
+		int mode = item_calls[item_call_count].mode;
 
-			if (type <= 0 || kind_seen_before(pc, slot, type))
-				continue;
-			for (member = 0; member < PARTY_SIZE; member++) {
-				int worn = held(items[member], type, 0, FIRST_PACK_SLOT) - held(last_items[member], type, 0, FIRST_PACK_SLOT);
-				int packed = held(items[member], type, FIRST_PACK_SLOT, CREATURE_ITEM_COUNT) -
-					held(last_items[member], type, FIRST_PACK_SLOT, CREATURE_ITEM_COUNT);
+		switch (kind) {
+		case HOOK_PICK_UP: {
+			int pc = (int16_t)arguments[0], slot = (int16_t)arguments[1], source = (int16_t)arguments[2];
 
-				if (worn > 0 && packed < 0 && equipped_count < MAX_MOVES) {
-					int amount = worn < -packed ? worn : -packed;
+			if (cursor.type <= 0)
+				break;
+			/* pc -1 takes the item from the ground, for the get items window. */
+			lifted.active = 1;
+			lifted.member = pc >= 0 && source >= 0 && source < PARTY_SIZE ? source : -1;
+			lifted.equipped = lifted.member >= 0 && slot < FIRST_PACK_SLOT;
+			lifted.item = cursor;
+			break;
+		}
+		case HOOK_GIVE: {
+			int from = (int16_t)arguments[0], to = (int16_t)arguments[1];
+			struct game_item item = load_item(&arguments[2]);
 
-					equipped[equipped_count++] = (struct item_move){type, member, member, amount,
-						slot_of(items[member], type, 0, FIRST_PACK_SLOT)};
-					worn -= amount;
-					packed += amount;
-				} else if (worn < 0 && packed > 0 && unequipped_count < MAX_MOVES) {
-					int amount = -worn < packed ? -worn : packed;
+			if (!(result & 0xFF))
+				break;
+			if (lift->active)
+				from = lift->member;
+			/* Back into its own pack: from an equipped slot, that unequips it. */
+			if (to != from)
+				add_move(MOVE_GIVEN, &item, from, to, amount_of(&item));
+			else if (lift->active && lift->equipped)
+				add_move(MOVE_UNEQUIPPED, &item, to, to, amount_of(&item));
+			lifted.active = 0;
+			break;
+		}
+		case HOOK_EQUIP: {
+			int pc = (int16_t)arguments[0], from = lift->active && lift->member >= 0 ? lift->member : pc;
+			struct game_item item = load_item(&arguments[1]);
 
-					unequipped[unequipped_count++] = (struct item_move){type, member, member, amount, -1};
-					worn += amount;
-					packed -= amount;
-				}
-				change[member] = worn + packed;
-				packed_left[member] = packed;
+			if (result & 0xFF) {
+				if (from != pc)
+					add_move(MOVE_GIVEN, &item, from, pc, amount_of(&item));
+				add_move(MOVE_EQUIPPED, &item, pc, pc, amount_of(&item));
+				lifted.active = 0;
+			} else if (before.type > 0 && cursor.type > 0 && !same_item(&before, &cursor)) {
+				/* A swap: the cursor's item went into the slot, and the one that was there is on the cursor now. */
+				if (from != pc)
+					add_move(MOVE_GIVEN, &before, from, pc, amount_of(&before));
+				add_move(MOVE_EQUIPPED, &before, pc, pc, amount_of(&before));
+				lifted = (struct lift){1, pc, 1, cursor};
 			}
-			for (from = 0; from < PARTY_SIZE; from++)
-				for (to = 0; to < PARTY_SIZE && change[from] < 0; to++) {
-					int amount;
+			break;
+		}
+		case HOOK_DROP: {
+			int member = lift->active ? lift->member : (int16_t)arguments[0];
+			struct game_item item = load_item(&arguments[1]);
 
-					if (change[to] <= 0 || given_count == MAX_MOVES)
-						continue;
-					amount = -change[from] < change[to] ? -change[from] : change[to];
-					given[given_count++] = (struct item_move){type, from, to, amount, -1};
-					change[from] += amount;
-					change[to] -= amount;
-				}
-			/* What a sale took is in the sale event. */
-			if (sold)
-				continue;
-			on_ground = held(ground, type, 0, GROUND_ITEM_COUNT) - held(last_ground, type, 0, GROUND_ITEM_COUNT);
-			for (member = 0; member < PARTY_SIZE; member++) {
-				int lost = change[member] < 0 ? -change[member] : 0, from_pack, drop;
-
-				/* Only what left the pack; a loss from an equipped slot is a shot fired or the like. */
-				from_pack = packed_left[member] < 0 ? (lost < -packed_left[member] ? lost : -packed_left[member]) : 0;
-				if (from_pack <= 0)
-					continue;
-				drop = on_ground > 0 ? (from_pack < on_ground ? from_pack : on_ground) : 0;
-				if (drop > 0 && dropped_count < MAX_MOVES) {
-					dropped[dropped_count++] = (struct item_move){type, member, member, drop, -1};
-					on_ground -= drop;
-				}
-				if (from_pack > drop && used_count < MAX_MOVES)
-					used[used_count++] = (struct item_move){type, member, member, from_pack - drop, -1};
-			}
+			/* Outdoors the game asks first, and a yes clears the cursor; the drop tool takes the item from its slot. */
+			if (mode == MODE_TOWN || mode == MODE_COMBAT)
+				add_move(MOVE_DROPPED, &item, member, member, amount_of(&item));
+			else if (mode == MODE_OUTDOORS && (before.type <= 0 || cursor.type <= 0))
+				add_move(MOVE_THROWN_AWAY, &item, member, member, amount_of(&item));
+			if (cursor.type <= 0)
+				lifted.active = 0;
+			break;
+		}
+		case HOOK_RELEASE:
+			/* An item that found no room to go back to stays on the cursor. */
+			if (cursor.type > 0)
+				break;
+			/* Back to where it came from: from an equipped slot, that is the pack, which unequips it. */
+			if (lift->active && lift->equipped && (arguments[0] & 0xFF))
+				add_move(MOVE_UNEQUIPPED, &lift->item, lift->member, lift->member, amount_of(&lift->item));
+			lifted.active = 0;
+			break;
 		}
 	}
-	if (!given_count && !equipped_count && !unequipped_count && !used_count && !dropped_count)
-		return 0;
-	{
-		struct json_writer *out = party_event_begin("inventory");
+}
 
-		write_moves(out, "used", used, used_count, 0, last_items);
-		write_moves(out, "given", given, given_count, 1, items);
-		write_moves(out, "equipped", equipped, equipped_count, 0, items);
-		write_moves(out, "unequipped", unequipped, unequipped_count, 0, items);
-		write_moves(out, "dropped", dropped, dropped_count, 0, last_items);
-		event_end();
-	}
+static int record_moves(void)
+{
+	struct json_writer *out;
+	int kind, any = 0;
+
+	for (kind = 0; kind < MOVE_KINDS; kind++)
+		any |= move_counts[kind] > 0;
+	if (!any)
+		return 0;
+	out = party_event_begin("inventory");
+	for (kind = 0; kind < MOVE_KINDS; kind++)
+		write_moves(out, kind);
+	event_end();
+	memset(move_counts, 0, sizeof(move_counts));
 	return 1;
 }
 
@@ -776,7 +856,7 @@ static void write_snapshot(void)
 
 void record_events(void)
 {
-	int recorded = 0, due, moved, pc, slot, sold, mode = GAME_I16(MODE);
+	int recorded = 0, due, moved, pc, slot, mode = GAME_I16(MODE);
 
 	if (!started)
 		last_log = transcript_position();
@@ -796,14 +876,9 @@ void record_events(void)
 	for (pc = 0; pc < PARTY_SIZE; pc++)
 		for (slot = 0; slot < CREATURE_ITEM_COUNT; slot++)
 			items[pc][slot] = load_item(item_slot(pc, slot));
-	for (slot = 0; slot < GROUND_ITEM_COUNT; slot++)
-		ground[slot] = load_item((const void *)(uintptr_t)(GROUND_ITEMS + slot * ITEM_SIZE));
-	/* Read before record_trade moves the last gold on. */
-	sold = GAME_I16(SCREEN) == SCREEN_SHOP && last_in_shop && GAME_I16(GOLD) > last_gold;
 	recorded |= record_trade();
-	recorded |= record_inventory(sold);
+	recorded |= record_moves();
 	memcpy(last_items, items, sizeof(items));
-	memcpy(last_ground, ground, sizeof(ground));
 	recorded |= record_shop();
 	recorded |= record_beams();
 	moved = moment_changed();

@@ -893,6 +893,7 @@ fn appendInventory(message: *const json.Json, event: c_int, out: *json.Buffer) v
 		.{ .key = "equipped", .verb = "equips" },
 		.{ .key = "unequipped", .verb = "unequips" },
 		.{ .key = "dropped", .verb = "drops" },
+		.{ .key = "thrown_away", .verb = "throws away" },
 	};
 	var first = true;
 

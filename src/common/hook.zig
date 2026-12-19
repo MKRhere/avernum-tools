@@ -33,9 +33,9 @@ pub const Hook = extern struct {
 	/// Called as the function starts, with its stack: the return address, then the arguments. Returns whether to
 	/// call exit when this call returns.
 	enter: ?*const fn (hook: *Hook, stack: [*]u32) callconv(.c) c_int,
-	/// Called as a call that enter asked for returns, with returned 1, or with 0 for one that a jump left instead,
-	/// found when a call it was inside returns.
-	exit: ?*const fn (hook: *Hook, returned: c_int) callconv(.c) void,
+	/// Called as a call that enter asked for returns, with returned 1 and what the function returned in eax, or with
+	/// returned 0 and result 0 for one that a jump left instead, found when a call it was inside returns.
+	exit: ?*const fn (hook: *Hook, returned: c_int, result: u32) callconv(.c) void,
 	/// The user's, such as which kind of call the hook is for.
 	data: c_int,
 	/// Set by hook_install: the bytes the jump replaced, the stub, and whether the hook is installed.
@@ -81,12 +81,15 @@ fn returnCall(hook: *Hook, slot: *u32) callconv(.c) void {
 		if (returns[found].slot == slot)
 			break;
 	}
+	// Until the return address goes in, the slot holds eax as the function returned it, which the exit pushed there.
+	const result = slot.*;
 	slot.* = returns[found].address;
 	while (return_count > found) {
 		return_count -= 1;
 		const entry = returns[return_count];
+		const returned = return_count == found;
 		if (entry.hook.exit) |exit|
-			exit(entry.hook, @intFromBool(return_count == found));
+			exit(entry.hook, @intFromBool(returned), if (returned) result else 0);
 	}
 }
 

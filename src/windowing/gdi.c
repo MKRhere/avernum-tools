@@ -2147,7 +2147,7 @@ static void write_item_lore(void)
 		log(line);
 }
 
-static void __cdecl lore_returned(struct hook *hook, int returned)
+static void __cdecl lore_returned(struct hook *hook, int returned, uint32_t result)
 {
 	if (--lore_depth > 0)
 		return;
@@ -2587,7 +2587,7 @@ static int __cdecl quest_script_entered(struct hook *hook, uint32_t *stack)
 	return 1;
 }
 
-static void __cdecl quest_script_returned(struct hook *hook, int returned)
+static void __cdecl quest_script_returned(struct hook *hook, int returned, uint32_t result)
 {
 	int i;
 

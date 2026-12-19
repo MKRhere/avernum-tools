@@ -26,11 +26,12 @@ struct hook {
 	 */
 	int (*enter)(struct hook *hook, uint32_t *stack);
 	/*
-	 * Called as a call that enter asked for returns, with returned 1, or with
-	 * 0 for one that a jump left instead, found when a call it was inside
-	 * returns. NULL for a hook that only needs enter.
+	 * Called as a call that enter asked for returns, with returned 1 and what
+	 * the function returned in eax, or with returned 0 and result 0 for one
+	 * that a jump left instead, found when a call it was inside returns. NULL
+	 * for a hook that only needs enter.
 	 */
-	void (*exit)(struct hook *hook, int returned);
+	void (*exit)(struct hook *hook, int returned, uint32_t result);
 	/* The user's, such as which kind of call the hook is for. */
 	int data;
 	/* Set by hook_install. */

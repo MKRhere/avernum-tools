@@ -250,7 +250,7 @@ static void unpatch_calls(void)
  * return. Each call hooked around keeps the agent loaded until it returns.
  */
 static int __cdecl function_entered(struct hook *hook, uint32_t *stack);
-static void __cdecl function_returned(struct hook *hook, int returned);
+static void __cdecl function_returned(struct hook *hook, int returned, uint32_t result);
 
 /* The first instructions of most of the functions: push ebp; mov ebp, esp; push ebx; push esi; push edi. */
 #define SAVES_REGISTERS .start = {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, .length = 6
@@ -299,6 +299,20 @@ static struct hook function_hooks[] = {
 	AROUND(0x444FE0u, HOOK_GET_ITEMS),
 	/* Describe a tile in the log, for Look: (place). */
 	AROUND(0x4A4DF0u, HOOK_LOOK),
+	/*
+	 * The routines that move the party's items, for the inventory event: put
+	 * one on the cursor, (member, slot, source, whole stack); give one, (from,
+	 * to, item); equip one, (member, item, print); drop one, (member, item,
+	 * place); let go of the cursor's item, (back to where it came from); and
+	 * use up a charge, (member, slot).
+	 */
+	AROUND(0x447210u, HOOK_PICK_UP),
+	AROUND(0x444AC0u, HOOK_GIVE),
+	AROUND(0x443EC0u, HOOK_EQUIP),
+	AROUND(0x444490u, HOOK_DROP),
+	{.function = 0x447060u, .start = {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF}, .length = 7, .enter = function_entered,
+		.exit = function_returned, .data = HOOK_RELEASE},
+	{.function = 0x443E10u, SAVES_REGISTERS, .enter = function_entered, .data = HOOK_USE_CHARGE},
 };
 #define FUNCTION_HOOK_COUNT (sizeof(function_hooks) / sizeof(function_hooks[0]))
 static int functions_patched;
@@ -307,7 +321,10 @@ static int __cdecl function_entered(struct hook *hook, uint32_t *stack)
 {
 	if (GetCurrentThreadId() != game_thread)
 		return 0;
-	transcript_enter(hook->data, stack);
+	if (hook->data >= FIRST_ITEM_HOOK)
+		item_call_entered(hook->data, stack);
+	else
+		transcript_enter(hook->data, stack);
 	if (!hook->exit)
 		return 0;
 	enter_wrapper();
@@ -315,9 +332,12 @@ static int __cdecl function_entered(struct hook *hook, uint32_t *stack)
 }
 
 /* A call that a jump left, which the game would only do to leave it, ends as the call it was inside returns. */
-static void __cdecl function_returned(struct hook *hook, int returned)
+static void __cdecl function_returned(struct hook *hook, int returned, uint32_t result)
 {
-	transcript_exit(returned ? hook->data : -1);
+	if (hook->data >= FIRST_ITEM_HOOK)
+		item_call_returned(hook->data, returned, result);
+	else
+		transcript_exit(returned ? hook->data : -1);
 	leave_wrapper();
 }
 

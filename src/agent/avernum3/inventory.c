@@ -203,6 +203,8 @@ static void run_unequip(void)
 	if (!give_item_to_pc(request.pc, item, 1, 0)) {
 		store_item(item_slot(request.pc, request.slot), &item);
 		call_failed("the item can't go into the pack (see the log)");
+	} else {
+		note_unequipped(request.pc, &item);
 	}
 	redraw_inventory();
 }

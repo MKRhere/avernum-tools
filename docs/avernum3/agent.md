@@ -503,7 +503,20 @@ The agent doesn't apply this rule itself: `buy` reports the level the shopper ha
 `buy` clears the first byte of that text before calling the routine, reads it back afterwards, and takes a purchase as made when the party's gold went down.
 Selling adds the price to the gold and caps it at 15,000, as the inventory's click handler does, so near the cap the shop takes the item and pays less than its price; `sell` refuses a sale that would go over.
 The click handler's sale (`0x49465B`) writes nothing to the log or the shop's line, so for `watch`, `record_trade` (`events.c`) takes a rise in gold while a shop is open as a sale and a drop as a purchase, and finds the items by comparing each member's items, kind by kind, with the last time.
-`record_inventory` makes the same comparison for the `inventory` event: within a member between equipped slots and pack, then between members, then what left a pack, as a drop when as much of that kind turned up on the ground and as used otherwise.
 Using an item logs "Use: Healing Potion" without the user's name, giving an item logs "Tamsin gets Bread." as a find does, and dropping, equipping and unequipping log nothing.
+
+So the `inventory` event comes from the item routines themselves, which the backend hooks (`item_call_entered` and `item_call_returned` in `events.c`), rather than from comparing packs, which took an item on the cursor for one used up:
+
+| Routine | Arguments | Event |
+|---|---|---|
+| `0x447210` pick up | `(member, slot, source, whole stack)`, member -1 for the ground | none: the item on the cursor is noted as lifted, with its member, or the ground, and whether from an equipped slot |
+| `0x444AC0` give | `(from, to, item)`, returning 1 when it went | given, from the member it was lifted from; to the member it came from, unequipped if it was lifted from an equipped slot, otherwise none |
+| `0x443EC0` equip | `(member, item, print)`, returning 1 when it went into an empty slot | equipped, and given before it when lifted from another member; returning 0 with another item on the cursor, it swapped them, and the old one is lifted from the equipped slot |
+| `0x444490` drop | `(member, item, place)` | dropped in town and combat; outdoors, where the game asks first, thrown away once the cursor is empty |
+| `0x447060` let go | `(back to where it came from)` | unequipped when an item lifted from an equipped slot goes back, into the pack; otherwise none |
+| `0x443E10` use a charge | `(member, slot)` | used, named as it is before the charge goes; not for an equipped slot, so that arrows fired don't count |
+
+Where no item was lifted, as when the agent's tools call give, equip and drop, the routine's member is whose the item is; the unequip tool moves the item without these routines and notes the move itself.
+For a give or an equip to count only when it worked, the hooks' exit has what the function returned in eax, which the exit stub pushes into the slot that then takes the return address (`src/common/hook.zig`).
 
 After an action that takes time, the game's click handler runs the tail at `0x491C3D`, which the agent repeats in `after_action`.

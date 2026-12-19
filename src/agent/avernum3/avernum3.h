@@ -96,6 +96,12 @@ int command_begin(struct action *action, const char *op);
 void record_events(void);
 /* Starts an event, with the party's tile in town or outdoors, where the fight began in combat, as at. */
 struct json_writer *party_event_begin(const char *kind);
+/* A call of an item routine starts, with its stack, and returns, with what it returned, for the inventory event. */
+void item_call_entered(int kind, const uint32_t *stack);
+void item_call_returned(int kind, int returned, uint32_t result);
+/* The unequip tool's move, which goes through no item routine that a hook follows. */
+struct game_item;
+void note_unequipped(int pc, const struct game_item *item);
 /* The dialog button with this number in the dialog on top was picked; called as the game takes it. */
 void note_dialog_choice(int number);
 /* Conversation option number, with this text, was picked; called as the game takes it. */
@@ -403,7 +409,10 @@ enum hook_kind {
 	HOOK_LOG, HOOK_LOG_FLAGGED, HOOK_DAMAGE, HOOK_KILL, HOOK_HEAL, HOOK_EFFECT, HOOK_MELEE, HOOK_MISSILE,
 	HOOK_SPELL, HOOK_SPECIAL, HOOK_MONSTER_TURN, HOOK_UPKEEP, HOOK_ROUND, HOOK_STEP, HOOK_PARTY_MOVE, HOOK_SUMMON,
 	HOOK_GET_ITEMS, HOOK_LOOK,
+	/* The item routines, which go to events.c rather than the transcript. */
+	HOOK_PICK_UP, HOOK_GIVE, HOOK_EQUIP, HOOK_DROP, HOOK_RELEASE, HOOK_USE_CHARGE,
 };
+#define FIRST_ITEM_HOOK HOOK_PICK_UP
 void transcript_enter(int kind, const uint32_t *stack);
 void transcript_exit(int kind);
 /* Whether the game's log functions are hooked; without them, the transcript copies the game's ring as it is. */
