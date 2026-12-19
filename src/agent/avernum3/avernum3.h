@@ -374,6 +374,8 @@ const char *status_name(int status);
 unsigned log_position(void);
 /* Reads a message log line, counted round the ring, into text; returns its length. */
 size_t log_line(unsigned line, char *text, size_t size);
+/* backend.c: whether a screen other than the normal one, or a dialog, was open when the current action began. */
+int action_began_with_screen(void);
 /* Whether a log line says nothing about the game: two party members switching places, a prompt to pick a target, or its cancellation. */
 int log_line_routine(const char *line);
 /* Writes the log lines written since log_position returned start (at most a full ring). */

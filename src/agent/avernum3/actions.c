@@ -22,6 +22,15 @@ void write_outcome(struct action *action)
 	if (GAME_I16(MODE) == MODE_COMBAT)
 		write_enemies(action->out);
 	write_summary(action->out);
+	/*
+	 * The summary leaves the normal screen out, so a result that closed a
+	 * screen or dialog says so: sessions pressed Escape to close a screen that
+	 * the call had already closed, which opens the file menu.
+	 */
+	if (screen == SCREEN_NORMAL && top_dialog() < 0 && action_began_with_screen()) {
+		json_key(action->out, "screen");
+		json_write_string(action->out, "normal");
+	}
 	json_key(action->out, "log");
 	write_log_since(action->out, action->log_start);
 	if (top_dialog() >= 0) {
@@ -204,10 +213,33 @@ static int chooses_buff(const struct key *key, char *text, int size)
 	return 1;
 }
 
+/*
+ * Whether a key is Escape on the map, where it only opens the file menu: in a
+ * game, with no dialog, screen, target, wait loop or item on the cursor for it
+ * to close. Sessions pressed it to close a screen that an earlier call had
+ * already closed, and save and load make the menu unnecessary.
+ */
+static int escape_opens_file_menu(const struct key *key)
+{
+	int mode = GAME_I16(MODE);
+
+	return key->code == VK_ESCAPE && !key->character && !key->modifiers &&
+		(mode == MODE_OUTDOORS || mode == MODE_TOWN || mode == MODE_COMBAT) && GAME_I16(SCREEN) == SCREEN_NORMAL &&
+		top_dialog() < 0 && !targeting() && GAME_I16(CURSOR_ITEM) <= 0 && at_main_loop();
+}
+
 static enum step_result keys_step(struct action *action)
 {
 	if (action->stage < action->count) {
-		if (chooses_buff(&parsed_keys[action->stage], action->text, sizeof(action->text))) {
+		const struct key *key = &parsed_keys[action->stage];
+		int refused = escape_opens_file_menu(key);
+
+		if (refused)
+			snprintf(action->text, sizeof(action->text), "nothing is open for escape to close: on the map it opens the "
+				"file menu, which save and load make unnecessary");
+		else
+			refused = chooses_buff(key, action->text, sizeof(action->text));
+		if (refused) {
 			fail(action, action->text);
 			json_key(action->out, "pressed");
 			json_write_int(action->out, action->stage);

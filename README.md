@@ -149,6 +149,8 @@ Positions are `[x, y]` on the map: x grows to the east and y to the south, so no
 The game draws north towards the upper right of the screen; the tools never use screen directions.
 
 Every action waits until the game is ready for input again and returns the mode, the party's position and condition, and the message log lines it caused.
+A result gives `screen` only when it isn't `normal`, or as `normal` when the action closed a screen or dialog, such as `get_items` closing the window that looking at the items opened.
+`press` refuses `escape` with nothing open for it to close, since on the map it only opens the file menu.
 Log lines, there and in `state` and `watch`, leave out what says nothing about the game: a prompt to pick a space or a target, the line that says one was cancelled, and party members switching places.
 
 | Tool | What it does |

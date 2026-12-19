@@ -642,9 +642,18 @@ static void wake(void)
 	PostThreadMessageA(game_thread, wake_message, 0, 0);
 }
 
+/* Whether a screen other than the normal one, or a dialog, was open when the action began. */
+static int began_with_screen;
+
+int action_began_with_screen(void)
+{
+	return began_with_screen;
+}
+
 static int begin(struct action *action)
 {
 	action->log_start = log_position();
+	began_with_screen = GAME_I16(SCREEN) != SCREEN_NORMAL || top_dialog() >= 0;
 	return action_begin(action);
 }
 

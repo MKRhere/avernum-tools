@@ -12,6 +12,7 @@ pub const description = game.Game{
 		\\Plays Avernum 3 (Spiderweb Software, 2002) through an agent inside the running game.
 		\\Call state to see the party and the map, move to walk, and press for the game's keyboard commands.
 		\\Every action returns once the game is ready for input again, with the new message log lines.
+		\\A result gives screen only when it isn't normal, or as normal when the action closed a screen or dialog.
 		\\To follow a person playing instead, call watch, and call it again after each result.
 	,
 	.window_class = "Avernum 3",
@@ -268,6 +269,7 @@ const tools = [_]Tool{
 			\\skip_outdoor_loot is refused when no items would be left behind.
 			\\In combat, d (defend) ends the acting party member's turn, so it is refused while that member has action points left and an enemy is adjacent, or a missile is ready and an enemy is in missile range, unless skip_attack_and_defend is true; that flag is refused otherwise.
 			\\Outside combat, a key that chooses a buff from the open spell or abilities list is refused, and the keys before it stay pressed.
+			\\escape with nothing open for it to close (no dialog, screen, target, wait or item on the mouse cursor) is refused the same way, since on the map it only opens the file menu.
 			\\{[buffs]s}
 			\\{[combat_turns]s}
 		, .{ .buffs = buffs, .combat_turns = combat_turns }),
