@@ -404,19 +404,45 @@ static void write_party_member(struct json_writer *out, int pc)
 	json_write_int(out, field32(record, CREATURE_EXPERIENCE));
 	json_key(out, "skill_points");
 	json_write_int(out, field16(record, CREATURE_SKILL_POINTS));
-	json_key(out, "weight");
-	write_pounds(out, carried_weight(pc));
-	json_key(out, "weight_max");
-	write_pounds(out, weight_capacity(pc));
+	/* The items themselves are in the inventory, which the state leaves out: most calls don't need them. */
 	if (carried_weight(pc) > weight_capacity(pc)) {
 		json_key(out, "overloaded");
 		json_write_bool(out, 1);
 	}
-	json_key(out, "equipped");
-	write_items(out, pc, 0, FIRST_PACK_SLOT - 1);
-	json_key(out, "pack");
-	write_pack(out, pc);
 	json_object_end(out);
+}
+
+void write_inventory(struct json_writer *out, int only)
+{
+	int pc;
+
+	json_key(out, "party");
+	json_array_begin(out);
+	for (pc = 0; pc < PARTY_SIZE; pc++) {
+		const uint8_t *record = creature(pc);
+
+		if (!field16(record, CREATURE_STATUS) || (only >= 0 && pc != only))
+			continue;
+		json_object_begin(out);
+		json_key(out, "pc");
+		json_write_int(out, pc);
+		json_key(out, "name");
+		write_game_text(out, (const char *)record + CREATURE_NAME, CREATURE_NAME_SIZE);
+		json_key(out, "weight");
+		write_pounds(out, carried_weight(pc));
+		json_key(out, "weight_max");
+		write_pounds(out, weight_capacity(pc));
+		if (carried_weight(pc) > weight_capacity(pc)) {
+			json_key(out, "overloaded");
+			json_write_bool(out, 1);
+		}
+		json_key(out, "equipped");
+		write_items(out, pc, 0, FIRST_PACK_SLOT - 1);
+		json_key(out, "pack");
+		write_pack(out, pc);
+		json_object_end(out);
+	}
+	json_array_end(out);
 }
 
 static void write_creature(struct json_writer *out, int index)
@@ -493,7 +519,7 @@ static int item_in_reach(int x, int y)
 	return reach;
 }
 
-static void write_ground_items(struct json_writer *out, int center_x, int center_y, int radius)
+void write_ground_items(struct json_writer *out, int center_x, int center_y, int radius)
 {
 	int i;
 
@@ -959,14 +985,11 @@ void write_state(struct json_writer *out, const struct json *request)
 			write_creature(out, i);
 		}
 		json_array_end(out);
-		json_key(out, "items");
-		write_ground_items(out, x, y, reach);
 	}
 	if (mode == MODE_OUTDOORS) {
 		json_key(out, "groups");
 		write_outdoor_groups(out);
 	}
-	write_frontiers(out);
 	if (screen == SCREEN_SHOP) {
 		json_key(out, "shop");
 		write_shop(out, 0);

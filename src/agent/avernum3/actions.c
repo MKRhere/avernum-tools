@@ -65,6 +65,12 @@ static enum step_result state_step(struct action *action)
 	return STEP_DONE;
 }
 
+static enum step_result inventory_step(struct action *action)
+{
+	write_inventory(action->out, action->values[0]);
+	return STEP_DONE;
+}
+
 static enum step_result quests_step(struct action *action)
 {
 	write_quests(action->out);
@@ -1252,6 +1258,18 @@ int action_begin(struct action *action)
 	}
 	if (strcmp(op, "state") == 0) {
 		action->step = state_step;
+		return 1;
+	}
+	if (strcmp(op, "inventory") == 0) {
+		int pc = request_int(action, "pc", -1);
+
+		/* A dead member's items are listed too, since the party can take them. */
+		if (json_get(action->request, 0, "pc") >= 0 && (pc < 0 || pc >= PARTY_SIZE || !*(const int16_t *)creature(pc))) {
+			fail(action, "pc must be the number (0 to 3) of a party member");
+			return 0;
+		}
+		action->values[0] = pc;
+		action->step = inventory_step;
 		return 1;
 	}
 	if (strcmp(op, "quests") == 0) {

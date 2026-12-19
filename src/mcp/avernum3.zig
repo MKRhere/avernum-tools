@@ -10,7 +10,7 @@ pub const description = game.Game{
 	.server_name = "avernum3",
 	.instructions =
 		\\Plays Avernum 3 (Spiderweb Software, 2002) through an agent inside the running game.
-		\\Call state to see the party and the map, move to walk, and press for the game's keyboard commands.
+		\\Call state to see the party, inventory for its items and map for the ground around it, move to walk, and press for the game's keyboard commands.
 		\\Every action returns once the game is ready for input again, with the new message log lines.
 		\\The log gives each creature outside the party its id, as "Rogue Warrior #40", and in combat adds what the game's lines leave out: whom an attack was aimed at, free attacks, the health a hit left, deaths, effects with their turns as they take hold or wear off, healing, the moves of the creatures in sight, and at the start of each round the health and effects of the party, its allies and the enemies. Look's line gives the tile it describes, as "You look at [12,14] and see:". When the get items window opens, the log lists the items it shows and where, as "Get items at [26,36]:" for a container and "Get items around [19,33]:" for the g key.
 		\\A result gives screen only when it isn't normal, or as normal when the action closed a screen or dialog.
@@ -28,9 +28,9 @@ const no_arguments = "{\"type\":\"object\",\"properties\":{}}";
 const pc_property = "\"pc\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3,\"description\":\"Party member number from the state.\"}";
 
 const slot_property = "\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":31," ++
-	"\"description\":\"Item slot from the state: 0 to 12 equipped, 13 to 31 in the pack. Pack slots shift after every change.\"}";
+	"\"description\":\"Item slot from inventory: 0 to 12 equipped, 13 to 31 in the pack. Pack slots shift after every change.\"}";
 
-/// The frontiers member of state, map, move and goto.
+/// The frontiers member of map, move and goto.
 const frontiers_meaning =
 	\\In town and outdoors, frontiers lists up to 20 spots where explored ground meets unexplored ground that a step can reach, nearest first by walking distance over explored ground: in each stretch of such ground, the tile nearest its middle that goto can walk to.
 	\\A stretch the party can't walk to isn't listed.
@@ -44,7 +44,7 @@ const buffs =
 	\\Buffs wear off as time passes, so they are refused outside combat: the spells Haste, Arcane Shield, War Blessing and Radiant Shield, the abilities Go Berzerk and Divine Aid, and the Strength, Haste, Invulnerability and Resistance Potions and Elixirs, Protection Brew, Heroic Brew, Bliss Elixir and Rogue's Elixir.
 ;
 
-const item_property = "\"item\":{\"type\":\"string\",\"description\":\"The item's name as the state gives it for that " ++
+const item_property = "\"item\":{\"type\":\"string\",\"description\":\"The item's name as inventory gives it for that " ++
 	"slot. The action is refused when the slot holds another item, such as after the pack has shifted.\"}";
 
 const item_arguments = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "," ++ slot_property ++ "," ++ item_property ++
@@ -106,9 +106,10 @@ const tools = [_]Tool{
 	.{
 		.name = "state",
 		.kind = .{ .agent = "state" },
-		.description = text(
-			\\Returns the game state as JSON: mode (outdoors, town, combat), screen, area, date, gold, reputation, the number of current quests (the quests tool lists them), the party (HP, SP, conditions, equipped items and pack; weight and weight_max in pounds, with overloaded when over the limit, and each item's weight), the creatures the game's view shows with their attitude, items on the ground in view, the open dialog, conversation, shop or targets, and the latest log lines.
+		.description =
+			\\Returns the game state as JSON: mode (outdoors, town, combat), screen, area, date, gold, reputation, the number of current quests (the quests tool lists them), the party (HP, SP, conditions, level and skill points, with overloaded when a member carries more than it can), the creatures the game's view shows with their attitude, the open dialog, conversation, shop or targets, and the latest log lines.
 			\\
+			\\The inventory tool lists the items the party carries, and the map tool draws the map and lists the items on the ground.
 			\\screen is normal when the map takes keys and clicks, or else one of: look: choose a target, talk: choose who, talking, shopping, getting items, spell: choose targets, spell: choose a party member, fire: choose a target, first aid: choose a party member, mage spells, priest spells, potion recipes, abilities, character info, help, file menu; a screen the agent doesn't name comes as a number.
 			\\The view reaches 8 tiles from the party, or 9 in town and 10 outdoors with the game's larger view.
 			\\Every enemy that can go for the party is listed too, even beyond the view.
@@ -116,12 +117,23 @@ const tools = [_]Tool{
 			\\An invisible one, which the game never draws or offers as a target though it attacks, has invisible.
 			\\light has turns, the party's light, which the Light spell raises and each turn lowers by 1; in town and in combat in town also radius, the party's light reaching the tiles closer than that to a party member (2 without Light, and up to 9 as turns rise), and lighting: lit, where every tile has light, or dark, drains_light (the party's light runs out faster) or no_light (it goes out each turn), where an underground tile has only the light of lamps and of the party.
 			\\underground marks a town the sky doesn't light; elsewhere the sky lights every tile, day and night, and nothing is in the dark.
-			\\{[frontiers_meaning]s}
-			\\The map tool draws the map.
 			\\Positions are [x, y]: x grows to the east and y to the south, so north is y - 1; outdoors they are world coordinates.
-		, .{ .frontiers_meaning = frontiers_meaning }),
+		,
 		.schema = "{\"type\":\"object\",\"properties\":{" ++
 			"\"log_lines\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":69,\"description\":\"Default 12.\"}}}",
+	},
+	.{
+		.name = "inventory",
+		.kind = .{ .agent = "inventory" },
+		.description =
+			\\Lists the items each party member carries, by slot: equipped (0 to 12) and pack (13 to 31), with the pounds carried (weight) and the limit (weight_max), and overloaded when over it.
+			\\
+			\\An item has its name, charges for a stack or an item with uses, its weight in pounds, identified false until it is identified, cursed when it is, and not_yours when taking it is stealing.
+			\\While a shop that buys items is open, each pack item has sell_price, for the whole stack, or sellable false.
+			\\Pack slots shift after every change, such as a give, drop or sale.
+		,
+		.schema = "{\"type\":\"object\",\"properties\":{\"pc\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3," ++
+			"\"description\":\"Only this party member. Default: every member.\"}}}",
 	},
 	.{
 		.name = "map",
@@ -145,6 +157,8 @@ const tools = [_]Tool{
 			\\A scripted event over more than 4 tiles, mostly a room with a message on entering, isn't drawn as ?, and features lists it without a symbol; goto keeps out of it all the same.
 			\\The map leaves out an event that won't run again: one the game has marked done, or a description of the place that has already shown.
 			\\Most others, such as a wheel, a lever or beds, run each time the party steps in.
+			\\
+			\\In a town and in combat, items lists the items on the ground in the map that the party has seen, each with its position and what inventory gives for an item, and in_reach false when get_items can't pick it up from where the party stands; what lies in a container shows once it has been searched.
 			\\
 			\\In a town, the map draws only what the party has seen; with include_far_sight it also draws the ground that only Far Sight revealed, with its walls and terrain, its open ground as ;, and its features marked far_sight, though no items or spell fields there, since the party hasn't seen them.
 			\\goto and frontiers count that ground as explored either way.
@@ -216,7 +230,7 @@ const tools = [_]Tool{
 			\\{[free_attack_step]s}
 			\\It doesn't walk into a crate, barrel or mirror, which would push it: such a first step is refused, and a walk under way stops before one (stopped: crate ahead, barrel ahead or mirror ahead); use push.
 			\\In the same way it doesn't walk into a beam where beams block steps (stopped: beam ahead).
-			\\Returns the number of steps taken, why it stopped, the enemies ({[enemies_meaning]s}, or outdoors the wandering groups the view shows; left out when there are none), in town explored as the map tool gives it, frontiers as the state gives them, the new position and the new message log lines.
+			\\Returns the number of steps taken, why it stopped, the enemies ({[enemies_meaning]s}, or outdoors the wandering groups the view shows; left out when there are none), in town explored as the map tool gives it, frontiers as the map tool gives them, the new position and the new message log lines.
 		, .{ .enemy_stop = enemy_stop, .harmful_step = harmful_step, .harmful_step_safe = harmful_step_safe, .free_attack_step = free_attack_step, .enemies_meaning = enemies_meaning }),
 		.schema = "{\"type\":\"object\",\"properties\":{" ++
 			"\"direction\":{\"type\":\"string\",\"enum\":[\"n\",\"ne\",\"e\",\"se\",\"s\",\"sw\",\"w\",\"nw\"]}," ++
@@ -261,7 +275,7 @@ const tools = [_]Tool{
 			\\It steps into a scripted event's rectangle only when the position is inside it, or when the way around is about 30 steps longer or there is none; that includes larger rectangles that the map doesn't draw as ?, such as the one on a portal's dais.
 			\\The game starts an event when a step enters its rectangle from outside, so steps within one or out of it start nothing.
 			\\It stops when it arrives, when the mode changes (combat, a town entered), when a dialog or screen opens, in town when {[enemy_stop]s} (before the first step too, unless ignore_enemies is true), when a message appears, or when the way is blocked; stopped says which, and steps_left how far the position still is.
-			\\enemies lists {[enemies_meaning]s}, or outdoors the wandering groups the view shows, and is left out when there are none; in town, explored is as the map tool gives it; frontiers is as the state gives it.
+			\\enemies lists {[enemies_meaning]s}, or outdoors the wandering groups the view shows, and is left out when there are none; in town, explored is as the map tool gives it; frontiers is as the map tool gives it.
 			\\Not in combat or in a boat.
 		, .{ .harmful_step_safe = harmful_step_safe, .free_attack_step = free_attack_step, .enemy_stop = enemy_stop, .enemies_meaning = enemies_meaning }),
 		.schema = "{\"type\":\"object\",\"properties\":{\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"}," ++
@@ -533,7 +547,7 @@ const tools = [_]Tool{
 		.description =
 			\\Sells an identified, uncursed item from a pack to the open shop, if the shop buys items.
 			\\
-			\\The state gives each pack item's sell_price while such a shop is open; the price is for the whole stack.
+			\\inventory gives each pack item's sell_price while such a shop is open; the price is for the whole stack.
 			\\The result has the party's gold and the seller's pack after the sale, because the items after the sold one move up a slot.
 			\\A party can't have more than 15,000 gold and the game drops the rest, so sell is refused when the price would take the party's gold over that.
 			\\Refused for the Orb of Thralni, a quest item.

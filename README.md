@@ -107,7 +107,7 @@ Each tool's description tells the model what it does.
 
 | Purpose | Avernum 3 | Avernum 5 |
 |---|---|---|
-| Reading the game | `state`, `map`, `quests`, `skills`, `spells`, `screenshot`, `automap`, `terrain` | `state`, `map`, `quests`, `skills`, `spells`, `screenshot` |
+| Reading the game | `state`, `inventory`, `map`, `quests`, `skills`, `spells`, `screenshot`, `automap`, `terrain` | `state`, `map`, `quests`, `skills`, `spells`, `screenshot` |
 | Moving | `goto`, `move`, `push` | `goto`, `move` |
 | Talking and exploring | `talk`, `choose`, `look`, `get_items` | `talk`, `use`, `get_items` |
 | Combat | `attack`, `fire`, `cast` | `attack`, `fire`, `cast` |

@@ -379,6 +379,10 @@ const char *skill_name(int skill);
 /* Returns the skill with this name, or -1. */
 int skill_number(const char *name);
 void write_state(struct json_writer *out, const struct json *request);
+/* inventory: the items each party member carries, or only those of member only when it isn't -1. */
+void write_inventory(struct json_writer *out, int only);
+/* The items on the ground within radius of a position, that the party has seen. */
+void write_ground_items(struct json_writer *out, int center_x, int center_y, int radius);
 void write_quests(struct json_writer *out);
 /* automap: the game's AutoMap as pixels, drawn without showing it. */
 int automap_begin(struct action *action);

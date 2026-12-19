@@ -1157,8 +1157,11 @@ void write_map(struct json_writer *out, int radius, int far_sight)
 	json_key(out, "features");
 	write_features(out, &view);
 	draw_far_sight = 0;
-	if (!view.outdoors)
+	if (!view.outdoors) {
 		write_beams(out, view.left, view.top, right, bottom);
+		json_key(out, "items");
+		write_ground_items(out, x, y, radius);
+	}
 	write_exploration(out);
 	write_frontiers(out);
 }
