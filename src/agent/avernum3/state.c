@@ -573,7 +573,7 @@ void write_shop_entry(struct json_writer *out, int entry)
 	json_object_end(out);
 }
 
-void write_shop(struct json_writer *out)
+void write_shop(struct json_writer *out, int by_name)
 {
 	int i;
 
@@ -581,7 +581,10 @@ void write_shop(struct json_writer *out)
 	json_key(out, "title");
 	write_game_text(out, (const char *)SHOP_TITLE, 64);
 	json_key(out, "shopper");
-	json_write_int(out, GAME_I16(ACTIVE_PC));
+	if (by_name)
+		write_game_text(out, (const char *)creature(GAME_I16(ACTIVE_PC)) + CREATURE_NAME, CREATURE_NAME_SIZE);
+	else
+		json_write_int(out, GAME_I16(ACTIVE_PC));
 	json_key(out, "entries");
 	json_array_begin(out);
 	for (i = 0; i < SHOP_ENTRY_COUNT; i++)
@@ -966,7 +969,7 @@ void write_state(struct json_writer *out, const struct json *request)
 	write_frontiers(out);
 	if (screen == SCREEN_SHOP) {
 		json_key(out, "shop");
-		write_shop(out);
+		write_shop(out, 0);
 	}
 	if (screen == SCREEN_TALK) {
 		json_key(out, "conversation");

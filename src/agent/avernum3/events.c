@@ -317,13 +317,19 @@ static int quantity(const struct game_item *member, int type)
 	return held(member, type, 0, CREATURE_ITEM_COUNT);
 }
 
+static void write_member_name(struct json_writer *out, int pc)
+{
+	write_game_text(out, (const char *)creature(pc) + CREATURE_NAME, CREATURE_NAME_SIZE);
+}
+
 /*
- * Writes the items that more of are in to than in from, each with the member
- * holding them and, for more than one, how many. Comparing by kind rather than
- * by slot keeps a pack that closed up after a sale from counting as changed.
+ * Writes the items that more of are in to than in from, each with the name of
+ * the member holding them in to, under member_key, and, for more than one, how
+ * many. Comparing by kind rather than by slot keeps a pack that closed up after
+ * a sale from counting as changed.
  */
 static void write_items_gained(struct json_writer *out, struct game_item (*from)[CREATURE_ITEM_COUNT],
-	struct game_item (*to)[CREATURE_ITEM_COUNT])
+	struct game_item (*to)[CREATURE_ITEM_COUNT], const char *member_key)
 {
 	int pc, slot, other, listed = 0;
 
@@ -349,10 +355,10 @@ static void write_items_gained(struct json_writer *out, struct game_item (*from)
 			}
 			item_name(&to[pc][slot], name, sizeof(name));
 			json_object_begin(out);
-			json_key(out, "pc");
-			json_write_int(out, pc);
 			json_key(out, "name");
 			json_write_string(out, name);
+			json_key(out, member_key);
+			write_member_name(out, pc);
 			if (to[pc][slot].charges) {
 				json_key(out, "charges");
 				json_write_int(out, gained);
@@ -391,12 +397,12 @@ static int record_trade(void)
 				json_key(out, "message");
 				json_write_string(out, message);
 			}
-			write_items_gained(out, last_items, items);
+			write_items_gained(out, last_items, items, "to");
 		} else if (gold > last_gold) {
 			out = event_begin("sale");
 			json_key(out, "price");
 			json_write_int(out, gold - last_gold);
-			write_items_gained(out, items, last_items);
+			write_items_gained(out, items, last_items, "from");
 		} else if (message[0] && strcmp(message, last_shop_message) != 0) {
 			out = event_begin("shop_message");
 			json_key(out, "message");
@@ -438,7 +444,8 @@ static int slot_of(const struct game_item *member, int type, int first, int end)
 /*
  * Writes moves as a list under key, each with its name from the item in the
  * members' slots of source: where it is now, or for an item used up or
- * dropped, where it was.
+ * dropped, where it was. Moves between members name them as from and to, and
+ * the others name the member as by.
  */
 static void write_moves(struct json_writer *out, const char *key, const struct item_move *moves, int count, int between,
 	struct game_item (*source)[CREATURE_ITEM_COUNT])
@@ -460,12 +467,12 @@ static void write_moves(struct json_writer *out, const char *key, const struct i
 		json_write_string(out, name);
 		if (between) {
 			json_key(out, "from");
-			json_write_int(out, moves[i].from);
+			write_member_name(out, moves[i].from);
 			json_key(out, "to");
-			json_write_int(out, moves[i].to);
+			write_member_name(out, moves[i].to);
 		} else {
-			json_key(out, "pc");
-			json_write_int(out, moves[i].to);
+			json_key(out, "by");
+			write_member_name(out, moves[i].to);
 		}
 		if (moves[i].slot >= 0) {
 			json_key(out, "slot");
@@ -644,11 +651,11 @@ static int record_shop(void)
 	if (started && open && (!last_shop_open || strcmp(title, last_shop_title) != 0)) {
 		out = event_begin("shop");
 		json_key(out, "shop");
-		write_shop(out);
+		write_shop(out, 1);
 	} else if (started && open) {
 		if (shopper != last_shopper) {
 			json_key(shop_change(&out), "shopper");
-			json_write_int(out, shopper);
+			write_game_text(out, (const char *)creature(shopper) + CREATURE_NAME, CREATURE_NAME_SIZE);
 		}
 		for (i = 0, listed = 0; i < SHOP_ENTRY_COUNT; i++) {
 			if (last_entries[i].code <= 0 || find_entry(entries, last_entries[i].code) >= 0)
