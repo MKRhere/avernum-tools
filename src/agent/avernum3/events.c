@@ -582,8 +582,9 @@ static struct game_item cursor_item(void)
  * Skill levels bought on the character screen in a training hall, as Done
  * closes it: the levels each member has then against the screen's own
  * backups from when it opened, which Cancel would put back, with the skill
- * points left and the gold paid. Levels bought in the visit and given back in
- * it come to nothing.
+ * points left, the gold paid and the gold left. One visit can train several
+ * members, which the screen steps through. Levels bought in the visit and
+ * given back in it come to nothing.
  */
 static void record_training(void)
 {
@@ -639,6 +640,9 @@ static void record_training(void)
 		json_key(out, "paid");
 		json_write_int(out, paid);
 	}
+	/* What the party has left, which a reader keeps track of. */
+	json_key(out, "gold");
+	json_write_int(out, GAME_I16(GOLD));
 	event_end();
 }
 

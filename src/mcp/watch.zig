@@ -905,12 +905,14 @@ fn appendInventory(message: *const json.Json, event: c_int, out: *json.Buffer) v
 	}
 }
 
-/// Skill levels bought in a training hall: "Ysolde trains Strength from 0 to 2 (4 with bonuses) for 40 gold, with 1
-/// skill point left.", a sentence for each member, and where more than one trained, the gold after them.
+/// Skill levels bought in one visit to a training hall: "Ysolde trains Strength from 0 to 2 (4 with bonuses), with 1
+/// skill point left.", a sentence for each member, then the gold paid and what the party has left, "Paid 40 gold,
+/// 10513 left.".
 fn appendTraining(message: *const json.Json, event: c_int, out: *json.Buffer) void {
 	const members = message.get(event, "members");
 	const count = arrayLength(message, members);
 	const paid = message.int(message.get(event, "paid"), 0);
+	const gold = message.int(message.get(event, "gold"), -1);
 	var number: [64]u8 = undefined;
 
 	for (0..count) |i| {
@@ -936,12 +938,12 @@ fn appendTraining(message: *const json.Json, event: c_int, out: *json.Buffer) vo
 			if (level != to)
 				out.append(std.fmt.bufPrint(&number, " ({d} with bonuses)", .{level}) catch unreachable);
 		}
-		if (count == 1 and paid > 0)
-			out.append(std.fmt.bufPrint(&number, " for {d} gold", .{paid}) catch unreachable);
 		out.append(std.fmt.bufPrint(&number, ", with {d} skill point{s} left.", .{ points, if (points == 1) "" else "s" }) catch unreachable);
 	}
-	if (count > 1 and paid > 0)
-		out.append(std.fmt.bufPrint(&number, " Training costs {d} gold.", .{paid}) catch unreachable);
+	if (paid > 0 and gold >= 0)
+		out.append(std.fmt.bufPrint(&number, " Paid {d} gold, {d} left.", .{ paid, gold }) catch unreachable)
+	else if (paid > 0)
+		out.append(std.fmt.bufPrint(&number, " Paid {d} gold.", .{paid}) catch unreachable);
 }
 
 /// A purchase or a sale: "Garrick buys Bread for 7 gold.", "Wren sells Iron Chain Mail for 270 gold.", with the
