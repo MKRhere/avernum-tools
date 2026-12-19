@@ -394,6 +394,7 @@ void write_log_since(struct json_writer *out, unsigned start);
 enum hook_kind {
 	HOOK_LOG, HOOK_LOG_FLAGGED, HOOK_DAMAGE, HOOK_KILL, HOOK_HEAL, HOOK_EFFECT, HOOK_MELEE, HOOK_MISSILE,
 	HOOK_SPELL, HOOK_SPECIAL, HOOK_MONSTER_TURN, HOOK_UPKEEP, HOOK_ROUND, HOOK_STEP, HOOK_PARTY_MOVE, HOOK_SUMMON,
+	HOOK_GET_ITEMS,
 };
 void transcript_enter(int kind, const uint32_t *stack);
 void transcript_exit(int kind);

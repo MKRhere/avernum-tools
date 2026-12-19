@@ -318,6 +318,8 @@ static struct function_hook {
 	{0x46D840u, {0x55, 0x89, 0xE5, 0x53, 0x56}, 5, HOOK_STEP, 1, NULL, 0},
 	{0x47F440u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_PARTY_MOVE, 1, NULL, 0},
 	{0x45F410u, {0x55, 0x89, 0xE5, 0x53, 0x56}, 5, HOOK_SUMMON, 1, NULL, 0},
+	/* Open the get items window, from Look or the g key, with the items at or around a place. */
+	{0x444FE0u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_GET_ITEMS, 1, NULL, 0},
 };
 #define FUNCTION_HOOK_COUNT (sizeof(function_hooks) / sizeof(function_hooks[0]))
 static int functions_patched;

@@ -60,6 +60,7 @@ The agent's own checks, such as whether a walk met a message, read the game's ri
 | `0x40DD70` | start a round, writing "Starting new round." |
 | `0x46D840`, `0x47F440` | a creature's step, `(creature, position, dx, dy)`, and the party's move |
 | `0x45F410` | summon a creature |
+| `0x444FE0` | open the get items window, from Look (`0x482C60`) or the g key (`0x494780`), with the items at or around a place; while it gathers them, Item Lore may identify some, and it writes "(Item Lore ID's some items.)" |
 
 The game writes the line for a hit after the damage, so the transcript holds the lines a hooked call writes until the outermost one returns, then puts each death and the health a hit left after the line that tells it.
 A creature the party summons has attitude 0, below the allies' 4 to 9, with the turns it has left at +0x2E0.

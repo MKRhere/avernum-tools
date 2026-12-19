@@ -198,7 +198,8 @@ static void take(int index, struct snapshot *snapshot)
 #define CANDIDATE_COUNT 3
 
 struct frame {
-	int kind, actor, target, free_attack;
+	/* screen: the screen as the call began, for the get items window. */
+	int kind, actor, target, free_attack, screen;
 	int candidates[CANDIDATE_COUNT];
 	struct snapshot before[CANDIDATE_COUNT];
 	/* The first line the call wrote, and how many of its own lines an attack put before what it caused. */
@@ -785,6 +786,52 @@ static void tell_round(const struct frame *frame)
 		add(&line);
 }
 
+/*
+ * The items the get items window shows as it opens, which the game shows
+ * nowhere else: "Get items: Candle (2), Stone Javelin (3), Necklace (not
+ * identified)." Each item the party takes from it, the game's log tells as a
+ * find, "Garrick gets Candle.".
+ */
+static void tell_get_items(void)
+{
+	struct pending line = {0};
+	int entry, any = 0;
+
+	line.mover = -1;
+	line.subject = -1;
+	put(&line.text, "Get items: ");
+	for (entry = 0; entry < GROUND_ITEM_COUNT; entry++) {
+		int index = get_items_entry(entry);
+		struct game_item item;
+		struct text notes = {0};
+		char name[GAME_TEXT_SIZE(ITEM_TYPE_NAME_SIZE)];
+
+		if (index < 0)
+			continue;
+		item = load_item((const void *)(uintptr_t)(GROUND_ITEMS + index * ITEM_SIZE));
+		item_name(&item, name, sizeof(name));
+		if (any)
+			put(&line.text, ", ");
+		any = 1;
+		put(&line.text, name);
+		if (item.charges > 1)
+			put_number(&notes, "%d", item.charges);
+		if (!item_identified(&item))
+			put(&notes, notes.length ? ", not identified" : "not identified");
+		if (item.flags & ITEM_NOT_YOURS)
+			put(&notes, notes.length ? ", not yours" : "not yours");
+		if (notes.length) {
+			put(&line.text, " (");
+			put(&line.text, notes.data);
+			put(&line.text, ")");
+		}
+	}
+	if (!any)
+		return;
+	put(&line.text, ".");
+	add(&line);
+}
+
 static int argument(const uint32_t *stack, int number)
 {
 	return (int16_t)(stack[number] & 0xFFFF);
@@ -814,6 +861,7 @@ void transcript_enter(int kind, const uint32_t *stack)
 	frame->kind = kind;
 	frame->actor = frame->target = -1;
 	frame->free_attack = 0;
+	frame->screen = GAME_I16(SCREEN);
 	frame->first_pending = pending_count;
 	frame->direct = 0;
 	for (i = 0; i < CANDIDATE_COUNT; i++)
@@ -909,6 +957,10 @@ static void finish(const struct frame *frame)
 	case HOOK_ROUND:
 		if (combat)
 			tell_round(frame);
+		break;
+	case HOOK_GET_ITEMS:
+		if (frame->screen != SCREEN_GET_ITEMS && GAME_I16(SCREEN) == SCREEN_GET_ITEMS)
+			tell_get_items();
 		break;
 	}
 }
