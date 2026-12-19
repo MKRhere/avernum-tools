@@ -613,6 +613,12 @@ int log_line_routine(const char *line)
 	if (strncmp(line, "You switch places.", 18) == 0)
 		return 1;
 	/*
+	 * Picking the targets of a spell: the line after the prompt and a line for
+	 * each target picked. The line that says who cast what tells the outcome.
+	 */
+	if (strncmp(line, "  Hit space (or use up all targets)", 35) == 0 || strncmp(line, "  Target added.", 15) == 0)
+		return 1;
+	/*
 	 * A prompt to pick a space or a target, such as "Talk: Select a friendly
 	 * character. Press Escape to cancel.", and the line that says it was
 	 * cancelled, such as "Talk: Canceled.": the lines after a prompt tell what
