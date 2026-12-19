@@ -61,10 +61,15 @@ The agent's own checks, such as whether a walk met a message, read the game's ri
 | `0x40DD70` | start a round, writing "Starting new round." |
 | `0x46D840`, `0x47F440` | a creature's step, `(creature, position, dx, dy)`, and the party's move |
 | `0x45F410` | summon a creature |
-| `0x444FE0` | open the get items window, from Look (`0x482C60`) or the g key (`0x494780`), with the items at or around a place; while it gathers them, Item Lore may identify some, and it writes "(Item Lore ID's some items.)" |
+| `0x444FE0` | open the get items window, `(member, at, place)`: from Look (`0x482C60`) with `at` 1 and the tile looked at, or from the g key (`0x494780`) with `at` 0 and the member's tile, around which it gathers the items; while it gathers them, Item Lore may identify some, and it writes "(Item Lore ID's some items.)" |
+| `0x4A4DF0` | describe a tile for Look, `(place)`, writing "You look at this space and see:" first |
 
 The game writes the line for a hit after the damage, so the transcript holds the lines a hooked call writes until the outermost one returns, then puts each death and the health a hit left after the line that tells it.
 A creature the party summons has attitude 0, below the allies' 4 to 9, with the turns it has left at +0x2E0.
+
+So that a reader can place what the party finds, the transcript gives tiles where the game's lines leave them out: Look's line as "You look at [12,14] and see:", and the items the get items window opens with as "Get items at [26,36]:" or "Get items around [19,33]:".
+The game passes a tile as x in the low byte and y in the high byte, outdoors counted from the loaded window, so the transcript adds the window's corner, as the state does.
+The conversation in the state and in `watch`'s events has the speaker's position, which `watch` writes as "Talking to Provisioner at [12,14]".
 
 ## 2. Input
 

@@ -295,8 +295,10 @@ static struct hook function_hooks[] = {
 	AROUND(0x47F440u, HOOK_PARTY_MOVE),
 	{.function = 0x45F410u, .start = {0x55, 0x89, 0xE5, 0x53, 0x56}, .length = 5, .enter = function_entered,
 		.exit = function_returned, .data = HOOK_SUMMON},
-	/* Open the get items window, from Look or the g key, with the items at or around a place. */
+	/* Open the get items window, from Look or the g key, with the items at or around a place: (member, at, place). */
 	AROUND(0x444FE0u, HOOK_GET_ITEMS),
+	/* Describe a tile in the log, for Look: (place). */
+	AROUND(0x4A4DF0u, HOOK_LOOK),
 };
 #define FUNCTION_HOOK_COUNT (sizeof(function_hooks) / sizeof(function_hooks[0]))
 static int functions_patched;

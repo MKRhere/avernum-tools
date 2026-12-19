@@ -25,7 +25,7 @@ pub fn description(comptime kinds: []const u8, comptime state: []const u8) []con
 		\\Follows a person playing the game: waits until something happens and returns what happened since the last result, as text with a line for each event, in order. The events are:
 		\\{[kinds]s}
 		\\A log line comes as the game wrote it, a dialog as "dialog:" and its text, a button picked in a dialog as "You pick" and its name, shops, trades and what happened to items as sentences, such as "Garrick buys Bread for 7 gold.", and any other event as its kind and what it holds, such as "area: Lair of Athron".
-		\\A conversation comes as a script: "Talking to" and the name when it starts, each text as the name and what was said, each option picked as "You:" and the option, and "Conversation ended" at its end. A shop opened from a conversation comes in between, and then "Talking to" the name "again" when the conversation comes back.
+		\\A conversation comes as a script: "Talking to" the name and, where the game has it, "at" where they stand when it starts, each text as the name and what was said, each option picked as "You:" and the option, and "Conversation ended" at its end. A shop opened from a conversation comes in between, and then "Talking to" the name "again" when the conversation comes back.
 		\\The last line, "now:", is the party's state as the result goes out: {[state]s}
 		\\The first result gives all of it; after that, now has only what changed since the last result's now: not the turn, which each step changes, or the area, which area events tell, and of the party only the members whose line changed. Something that went away comes as none, and the screen as normal. In combat, results after the first have no now line: the log lines tell the fight.
 		\\While the party walks about with nothing else happening, a result with only the now line says where the party is, every few minutes at most.
@@ -582,7 +582,7 @@ fn appendText(message: *const json.Json, body: c_int, out: *json.Buffer) void {
 		out.append(" ");
 		appendIndented(message, message.element(text, line), out);
 	}
-	appendMembers(message, body, &.{ "with", "text", "speaker", "template" }, &rest);
+	appendMembers(message, body, &.{ "with", "text", "speaker", "position", "template" }, &rest);
 	if (rest.length > 0) {
 		out.append(" (");
 		out.append(rest.items());
@@ -590,9 +590,9 @@ fn appendText(message: *const json.Json, body: c_int, out: *json.Buffer) void {
 	}
 }
 
-/// Appends a conversation's text as the name of whom it is with and what was said, after "Talking to" the name for its
-/// first text, or "Talking to" the name "again" after a shop opened from it closes. The conversation shows its last
-/// text again then, which is left out.
+/// Appends a conversation's text as the name of whom it is with and what was said, after "Talking to" the name and
+/// where they stand for its first text, or "Talking to" the name "again" after a shop opened from it closes. The
+/// conversation shows its last text again then, which is left out.
 fn appendConversation(message: *const json.Json, body: c_int, out: *json.Buffer) void {
 	var heading: json.Buffer = .{};
 	defer heading.free();
@@ -609,8 +609,14 @@ fn appendConversation(message: *const json.Json, body: c_int, out: *json.Buffer)
 
 	conversation_shopping = false;
 	if (starts or resumes) {
+		const place = message.get(body, "position");
+
 		out.append("Talking to ");
 		out.append(name);
+		if (starts and place >= 0) {
+			out.append(" at ");
+			out.append(message.raw(place));
+		}
 		if (resumes)
 			out.append(" again");
 		if (resumes and std.mem.eql(u8, said.items(), conversation_text.items()))

@@ -12,7 +12,7 @@ pub const description = game.Game{
 		\\Plays Avernum 3 (Spiderweb Software, 2002) through an agent inside the running game.
 		\\Call state to see the party and the map, move to walk, and press for the game's keyboard commands.
 		\\Every action returns once the game is ready for input again, with the new message log lines.
-		\\The log gives each creature outside the party its id, as "Rogue Warrior #40", and in combat adds what the game's lines leave out: whom an attack was aimed at, free attacks, the health a hit left, deaths, effects with their turns as they take hold or wear off, healing, the moves of the creatures in sight, and at the start of each round the health and effects of the party, its allies and the enemies. When the get items window opens, the log lists the items it shows.
+		\\The log gives each creature outside the party its id, as "Rogue Warrior #40", and in combat adds what the game's lines leave out: whom an attack was aimed at, free attacks, the health a hit left, deaths, effects with their turns as they take hold or wear off, healing, the moves of the creatures in sight, and at the start of each round the health and effects of the party, its allies and the enemies. Look's line gives the tile it describes, as "You look at [12,14] and see:". When the get items window opens, the log lists the items it shows and where, as "Get items at [26,36]:" for a container and "Get items around [19,33]:" for the g key.
 		\\A result gives screen only when it isn't normal, or as normal when the action closed a screen or dialog.
 		\\To follow a person playing instead, call watch, and call it again after each result.
 	,
@@ -297,7 +297,7 @@ const tools = [_]Tool{
 		.name = "look",
 		.kind = .{ .agent = "look" },
 		.description =
-			\\Writes to the log what is on a tile: "You look at this space and see:", then any creatures, party members, items, crates, webs, blood stains, bones or rubble, and the terrain.
+			\\Writes to the log what is on a tile: "You look at [x,y] and see:", then any creatures, party members, items, crates, webs, blood stains, bones or rubble, and the terrain.
 			\\Takes a creature id from the state or a position, on a tile the view draws now.
 			\\Outdoors, a tile of a town or dungeon entrance also returns town_entrance, town_name and town (the town's number).
 			\\It only reports the tile it is given: to find where a place or an object is, read map and automap.

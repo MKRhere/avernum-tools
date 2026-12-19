@@ -558,13 +558,25 @@ int talk_option(int i, char *text, int size)
 
 void write_conversation(struct json_writer *out)
 {
-	int i;
+	int speaker = GAME_I16(TALK_SPEAKER), i;
 
 	json_object_begin(out);
 	json_key(out, "with");
 	write_game_text(out, (const char *)TALK_HEADER, 64);
 	json_key(out, "speaker");
-	json_write_int(out, GAME_I16(TALK_SPEAKER));
+	json_write_int(out, speaker);
+	/* Where the speaker stands, so that a reader of the conversation can find them again. */
+	if (speaker >= 0 && speaker < CREATURE_COUNT && GAME_I16((uintptr_t)creature(speaker) + CREATURE_STATUS) != 0) {
+		const uint8_t *place = creature(speaker) + CREATURE_POSITION;
+		int offset_x, offset_y;
+
+		map_offset(&offset_x, &offset_y);
+		json_key(out, "position");
+		json_array_begin(out);
+		json_write_int(out, place[0] + offset_x);
+		json_write_int(out, place[1] + offset_y);
+		json_array_end(out);
+	}
 	json_key(out, "text");
 	json_array_begin(out);
 	if (GAME_I16(TALK_TEXT_1))

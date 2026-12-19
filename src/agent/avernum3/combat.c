@@ -60,6 +60,15 @@ static void put_number(struct text *text, const char *format, int value)
 	put(text, number);
 }
 
+/* A position as the state writes it: "[12,17]". */
+static void put_place(struct text *text, int x, int y)
+{
+	char place[32];
+
+	snprintf(place, sizeof(place), "[%d,%d]", x, y);
+	put(text, place);
+}
+
 static void append_line(const char *line, int mover)
 {
 	snprintf(lines[next_line], TRANSCRIPT_LINE_SIZE, "%s", line);
@@ -200,6 +209,12 @@ static void take(int index, struct snapshot *snapshot)
 struct frame {
 	/* screen: the screen as the call began, for the get items window. */
 	int kind, actor, target, free_attack, screen;
+	/*
+	 * For Look and the get items window: the tile, as the state reports
+	 * positions, and whether the window takes the items around it, for the g
+	 * key, rather than on it.
+	 */
+	int x, y, around;
 	int candidates[CANDIDATE_COUNT];
 	struct snapshot before[CANDIDATE_COUNT];
 	/* The first line the call wrote, and how many of its own lines an attack put before what it caused. */
@@ -210,6 +225,16 @@ struct frame {
 static struct frame frames[FRAME_COUNT];
 /* May go past FRAME_COUNT, when the deepest calls aren't followed. */
 static int depth;
+
+/* A tile the game passes as x in the low byte and y in the high byte, which outdoors counts from the loaded window. */
+static void set_place(struct frame *frame, uint32_t place)
+{
+	int offset_x, offset_y;
+
+	map_offset(&offset_x, &offset_y);
+	frame->x = (int)(place & 0xFF) + offset_x;
+	frame->y = (int)((place >> 8) & 0xFF) + offset_y;
+}
 
 /*
  * The lines written while a hooked call runs, with the creatures each names,
@@ -514,6 +539,14 @@ static void note_line(const char *game_text)
 	}
 	if (frame && frame->kind == HOOK_DAMAGE)
 		line.subject = frame->target;
+	/* The game's Look line doesn't say which tile it describes. */
+	if (frame && frame->kind == HOOK_LOOK && strcmp(body.data, "You look at this space and see:") == 0) {
+		body.length = 0;
+		body.data[0] = 0;
+		put(&body, "You look at ");
+		put_place(&body, frame->x, frame->y);
+		put(&body, " and see:");
+	}
 	fix_chances(&body);
 	if (frame && is_effect(frame->kind) && under_action())
 		indent = 2;
@@ -788,18 +821,21 @@ static void tell_round(const struct frame *frame)
 
 /*
  * The items the get items window shows as it opens, which the game shows
- * nowhere else: "Get items: Candle (2), Stone Javelin (3), Necklace (not
- * identified)." Each item the party takes from it, the game's log tells as a
- * find, "Garrick gets Candle.".
+ * nowhere else, and where they are: "Get items at [12,17]: Candle (2), Stone
+ * Javelin (3), Necklace (not identified)." for a container that Look opens,
+ * or "Get items around [19,33]:" for the g key. Each item the party takes
+ * from it, the game's log tells as a find, "Garrick gets Candle.".
  */
-static void tell_get_items(void)
+static void tell_get_items(const struct frame *frame)
 {
 	struct pending line = {0};
 	int entry, any = 0;
 
 	line.mover = -1;
 	line.subject = -1;
-	put(&line.text, "Get items: ");
+	put(&line.text, frame->around ? "Get items around " : "Get items at ");
+	put_place(&line.text, frame->x, frame->y);
+	put(&line.text, ": ");
 	for (entry = 0; entry < GROUND_ITEM_COUNT; entry++) {
 		int index = get_items_entry(entry);
 		struct game_item item;
@@ -906,6 +942,13 @@ void transcript_enter(int kind, const uint32_t *stack)
 		for (i = 0; i < CREATURE_COUNT; i++)
 			frame->present[i] = field(i, CREATURE_STATUS) != 0;
 		break;
+	case HOOK_LOOK:
+		set_place(frame, stack[1]);
+		break;
+	case HOOK_GET_ITEMS:
+		frame->around = (stack[2] & 0xFF) == 0;
+		set_place(frame, stack[3]);
+		break;
 	}
 	if (!is_creature(frame->actor))
 		frame->actor = -1;
@@ -963,7 +1006,7 @@ static void finish(const struct frame *frame)
 		break;
 	case HOOK_GET_ITEMS:
 		if (frame->screen != SCREEN_GET_ITEMS && GAME_I16(SCREEN) == SCREEN_GET_ITEMS)
-			tell_get_items();
+			tell_get_items(frame);
 		break;
 	}
 }
