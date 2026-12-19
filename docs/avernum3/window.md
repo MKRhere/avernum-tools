@@ -17,7 +17,8 @@ The window behaviour and the tool results come from running a copy of the game o
 9. Cutscenes
 10. Background pattern
 11. Windows display scaling
-12. Existing tools
+12. Item Lore
+13. Existing tools
 
 ## 1. Executable
 
@@ -152,7 +153,16 @@ At 175% scaling, Windows stretches the 800×600 window to 1400×1050 with smooth
 In a DPI-aware process the main window draws the same pixels: the party creation screen is identical to the unmodified game's with "Avernum takes up full screen" off.
 The Settings dialog is 443×425 in a DPI-aware process and 444×424 otherwise.
 
-## 12. Existing tools
+## 12. Item Lore
+
+Two routines identify items with the party's Item Lore: `0x444FE0`, as the get items window opens, for the items it shows, and `0x446B90`, after an item goes into a pack (`0x442E80`), for the party's items.
+For each item that isn't identified, they call the Item Lore check (`0x446D90`), which compares the party's total Item Lore with the item's value divided by 6 or 9.
+The first time it passes, they write "(Item Lore ID's some items.)" (`0x445480`) or "(Item Lore identifies some items in your inventory.)" (`0x446D32`), and they mark each item identified with `0x4422C0(item, 1)` (`0x445497`, `0x446D4D`).
+
+So that the log says which items, `gdi.c` hooks both routines (`src/common/hook.zig`), leaves out their lines, and notes each item as they mark it, with the party member whose pack holds it.
+As a routine returns, it writes "(Item Lore identifies Garrick's Wand of Ice, Wand of Fire and Health Charm.)" through the log function (`0x4A57D0`), in lines of at most the 69 characters the log shows, so the agent's transcript has the line too.
+
+## 13. Existing tools
 
 Tested on 2026-12-01.
 Each run used "Avernum takes up full screen" on.

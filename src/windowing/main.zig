@@ -13,6 +13,11 @@ const directdraw = @import("directdraw.zig");
 /// Inside the game there is nowhere to show a panic's message, and the default handler's stack traces add over 300 KB.
 pub const panic = std.debug.no_panic;
 
+comptime {
+	// gdi.c hooks the game's functions through hook.h.
+	_ = common.hook;
+}
+
 /// The window code of the games that draw with GDI, in gdi.c.
 extern fn avernum1_window_start(instance: windows.HINSTANCE) void;
 extern fn avernum2_window_start(instance: windows.HINSTANCE) void;

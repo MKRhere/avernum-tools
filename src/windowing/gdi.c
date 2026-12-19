@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include "gdi.h"
+#include "hook.h"
 
 #define GAME_WIDTH 800
 #define GAME_HEIGHT 600
@@ -92,6 +93,27 @@ struct automap_game {
 	const char *frame_vertical;
 };
 
+/*
+ * Where a game identifies items with Item Lore, so that its message log can
+ * name them. Each of the two routines that do it, for the get items window's
+ * items and for the party's, writes a line that says only that some items were
+ * identified, as the first one passes, and then marks each identified item with
+ * mark(item, 1).
+ */
+struct item_lore {
+	/* The routines, which both start with the same instructions. */
+	DWORD window, party;
+	BYTE start[6];
+	/* In each routine, the call that writes its line and the call that marks an item. */
+	DWORD window_line, party_line, window_mark, party_mark;
+	/* The log function (text), and mark. */
+	DWORD log, mark;
+	/* A pointer to the item types, a type's size, and its name's place and size. */
+	DWORD item_types, item_type_size, item_type_name, item_type_name_size;
+	/* The creatures, for whose an item is: where they start, a creature's size, its name's place and size, and how many the party may have. */
+	DWORD creatures, creature_size, creature_name, creature_name_size, party_size;
+};
+
 /* What differs between the games. */
 struct game {
 	const char *main_class;
@@ -101,6 +123,8 @@ struct game {
 	size_t patch_count;
 	/* NULL for a game without the big AutoMap. */
 	const struct automap_game *automap;
+	/* NULL for a game whose Item Lore lines the DLL leaves as they are. */
+	const struct item_lore *item_lore;
 };
 
 static const struct game *game;
@@ -1841,10 +1865,19 @@ static const struct game avernum2 = {
 	&avernum2_automap,
 };
 
+static const struct item_lore avernum3_item_lore = {
+	0x444FE0, 0x446B90, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57},
+	0x445480, 0x446D32, 0x445497, 0x446D4D,
+	0x4A57D0, 0x4422C0,
+	0xC69C88, 0x58, 0x26, 30,
+	0xC1BF70, 0x3D0, 0x02, 20, 6,
+};
+
 static const struct game avernum3 = {
 	"Avernum 3", "Avernum 3 Dialogs",
 	avernum3_patches, sizeof(avernum3_patches) / sizeof(avernum3_patches[0]),
 	&avernum3_automap,
+	&avernum3_item_lore,
 };
 
 /*
@@ -1877,6 +1910,143 @@ static void patch_code(void)
 		VirtualProtect(code, patch->length, protection, &protection);
 		FlushInstructionCache(GetCurrentProcess(), code, patch->length);
 	}
+}
+
+/*
+ * The Item Lore lines name the items identified: "(Item Lore identifies
+ * Garrick's Basic Charm and Ring of Skill.)", with whose each party member's
+ * is, in place of "(Item Lore ID's some items.)" and "(Item Lore identifies
+ * some items in your inventory.)". The routines' own lines are left out, each
+ * item is noted as the routine marks it, and the line goes to the log as the
+ * routine returns, through the game's log function, so the agent's transcript
+ * has it as well.
+ */
+#define ITEM_LORE_ITEMS 64
+#define ITEM_LORE_NAME 64
+#define LOG_LINE_LENGTH 69
+
+static struct hook lore_window_hook, lore_party_hook;
+/*
+ * While a routine that identifies items runs: how deep, and the items marked,
+ * each with whose it is where that changes from the item before.
+ */
+static int lore_depth;
+static char lore_names[ITEM_LORE_ITEMS][ITEM_LORE_NAME];
+static int lore_count;
+static char lore_owner[ITEM_LORE_NAME];
+
+/* Copies a name of the game's, which a zero or spaces end, into out. */
+static void copy_game_name(char *out, const BYTE *name, size_t size)
+{
+	size_t length = 0;
+
+	while (length < size && name[length])
+		length++;
+	while (length > 0 && name[length - 1] == ' ')
+		length--;
+	memcpy(out, name, length);
+	out[length] = 0;
+}
+
+static int __cdecl lore_entered(struct hook *hook, uint32_t *stack)
+{
+	lore_depth++;
+	return 1;
+}
+
+/* Replaces the routines' line that says only that some items were identified. */
+static void __cdecl lore_line(const char *text)
+{
+}
+
+/* Replaces the routines' call of mark: notes the item's name, and whose it is, then marks it. */
+static void __cdecl lore_mark(BYTE *item, int identified)
+{
+	const struct item_lore *lore = game->item_lore;
+	DWORD address = (DWORD)(DWORD_PTR)item, party_end = lore->creatures + lore->party_size * lore->creature_size;
+	short type;
+
+	memcpy(&type, item, sizeof(type));
+	if (identified && type > 0 && lore_count < ITEM_LORE_ITEMS) {
+		const BYTE *types = *(const BYTE **)(DWORD_PTR)lore->item_types;
+		char name[ITEM_LORE_NAME], owner[ITEM_LORE_NAME] = "";
+
+		copy_game_name(name, types + type * lore->item_type_size + lore->item_type_name, lore->item_type_name_size);
+		if (address >= lore->creatures && address < party_end) {
+			const BYTE *member = (const BYTE *)(DWORD_PTR)(lore->creatures +
+				(address - lore->creatures) / lore->creature_size * lore->creature_size);
+
+			copy_game_name(owner, member + lore->creature_name, lore->creature_name_size);
+			strcat(owner, "'s ");
+		}
+		wsprintfA(lore_names[lore_count++], "%s%s", lstrcmpA(owner, lore_owner) ? owner : "", name);
+		lstrcpyA(lore_owner, owner);
+	}
+	((void (__cdecl *)(BYTE *, int))(DWORD_PTR)lore->mark)(item, identified);
+}
+
+/* Writes "(Item Lore identifies A, B and C.)" to the log, in lines of at most LOG_LINE_LENGTH characters. */
+static void write_item_lore(void)
+{
+	void (__cdecl *log)(const char *) = (void (__cdecl *)(const char *))(DWORD_PTR)game->item_lore->log;
+	char sentence[ITEM_LORE_ITEMS * (ITEM_LORE_NAME + 2) + 32] = "(Item Lore identifies ";
+	const char *at = sentence;
+	int i, first = 1;
+
+	for (i = 0; i < lore_count; i++) {
+		if (i > 0)
+			strcat(sentence, i == lore_count - 1 ? " and " : ", ");
+		strcat(sentence, lore_names[i]);
+	}
+	strcat(sentence, ".)");
+	while (*at) {
+		char line[LOG_LINE_LENGTH + 1] = "  ";
+		size_t indent = first ? 0 : 2, room = LOG_LINE_LENGTH - indent, cut = strlen(at);
+
+		if (cut > room) {
+			cut = room;
+			while (cut > 0 && at[cut] != ' ')
+				cut--;
+			if (cut == 0)
+				cut = room;
+		}
+		memcpy(line + indent, at, cut);
+		line[indent + cut] = 0;
+		log(line);
+		at += cut;
+		while (*at == ' ')
+			at++;
+		first = 0;
+	}
+}
+
+static void __cdecl lore_returned(struct hook *hook, int returned)
+{
+	if (--lore_depth > 0)
+		return;
+	if (lore_count > 0)
+		write_item_lore();
+	lore_count = 0;
+	lore_owner[0] = 0;
+}
+
+static void start_item_lore(const struct item_lore *lore)
+{
+	struct hook hook = {.length = sizeof(lore->start), .enter = lore_entered, .exit = lore_returned};
+
+	memcpy(hook.start, lore->start, sizeof(lore->start));
+	lore_window_hook = hook;
+	lore_window_hook.function = lore->window;
+	lore_party_hook = hook;
+	lore_party_hook.function = lore->party;
+	if (!hook_install(&lore_window_hook) || !hook_install(&lore_party_hook)) {
+		hook_remove(&lore_window_hook);
+		return;
+	}
+	redirect_call(lore->window_line, lore->log, lore_line);
+	redirect_call(lore->party_line, lore->log, lore_line);
+	redirect_call(lore->window_mark, lore->mark, lore_mark);
+	redirect_call(lore->party_mark, lore->mark, lore_mark);
 }
 
 static void start(HINSTANCE instance, const struct game *started)
@@ -1917,6 +2087,8 @@ static void start(HINSTANCE instance, const struct game *started)
 	automap.available = game->automap && check_routine(&game->automap->draw) && check_routine(&game->automap->blit);
 	if (automap.available && game->automap->panel_copy)
 		redirect_call(game->automap->panel_copy, game->automap->blit.address, copy_panel);
+	if (game->item_lore)
+		start_item_lore(game->item_lore);
 }
 
 void avernum1_window_start(HINSTANCE instance)

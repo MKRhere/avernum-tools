@@ -40,6 +40,7 @@ The DLL also:
 
 - keeps the game running, with its sound, while its window isn't focused;
 - in Avernum 1, 2 and 3 and Blades of Avernum, scrolls the list under the pointer with the mouse wheel, and shows the AutoMap enlarged with Tab;
+- in Avernum 3, names the items that Item Lore identifies in the message log, where the game says only that it identified some;
 - in Avernum 4, stops the crash at startup on current Windows;
 - in Avernum 5 and 6, scrolls the view when the pointer is at the window's edge, and Ctrl-click in the inventory drops an item from the pack onto the ground or into the open container;
 - in Avernum 6, lays the game out to fill the window, with Interface Size (1x, 2x or 3x) in the preferences in place of Game Area Size.
