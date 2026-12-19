@@ -20,7 +20,7 @@
 #define HEADER_BLOCK_SIZES 0x89E
 /* Five sizes for each town. */
 #define HEADER_TOWN_SIZES 0xCE
-/* A byte for each town: 0, 1 or 2 for 64, 48 or 32 tiles across. */
+/* A byte for each town: 0, 1 or 2 for 64, 48 or 32 tiles across, or 3 for a town whose terrain takes 0xF8 bytes. */
 #define HEADER_SIZE_CLASSES 6
 /* The town record, which the loader reads into 0xC89570, and the lengths of the town's 140 strings in it. */
 #define TOWN_RECORD_SIZE 0x18F2
@@ -47,8 +47,8 @@ static int big_endian16(const unsigned char *bytes)
 
 static void read_name(int town, char *name, int size)
 {
-	/* Bytes of terrain between the town record and its strings, by size class (0x426185). */
-	static const int terrain_sizes[] = {0x4000, 0x2400, 0x1000};
+	/* Bytes of terrain between the town record and its strings, by size class (0x426185); 60 towns, such as Delan, are class 3. */
+	static const int terrain_sizes[] = {0x4000, 0x2400, 0x1000, 0xF8};
 	char folder[MAX_PATH * 3], path[MAX_PATH * 3];
 	wchar_t wide[MAX_PATH * 2];
 	unsigned char length, text[255];
@@ -64,7 +64,7 @@ static void read_name(int town, char *name, int size)
 	file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
 	if (file == INVALID_HANDLE_VALUE)
 		return;
-	if (read_at(file, 0, header, sizeof(header)) && header[HEADER_SIZE_CLASSES + index] < 3) {
+	if (read_at(file, 0, header, sizeof(header)) && header[HEADER_SIZE_CLASSES + index] < 4) {
 		size_class = header[HEADER_SIZE_CLASSES + index];
 		offset = HEADER_SIZE + FIRST_TOWN;
 		for (i = 0; i < TOWNS_PER_FILE; i++)
