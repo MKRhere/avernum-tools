@@ -203,6 +203,12 @@ While a script routine runs, the reward and level lines are held back, and the q
 As the outermost one returns, a completed quest goes to the log as "Quest completed: Meet Empress Prazac. Reward: 250 experience each, reputation +2 (now 54)." with flag 3, followed by the level lines; without one, the held lines go as the game wrote them.
 An added quest goes last, as "Quest added: Get Things From Dragons.", so that a quest that a script adds as it completes another comes after that one.
 The reputation in the line is the change the script made, after the game kept it between 0 and 100, and the total after it.
+
+The character screen (`0x460170`) names the reputation with a word, string resource 1600 plus the reputation divided by 6: "Loathed" from 0, then "Unpopular", "Disliked", "Neutral", "Liked", "Well Liked", "Well Known", "Popular", "More Popular", "Very Popular", "Famous", "Very Famous", "Beloved", "Adored", "Worshipped", "Legendary", and "True Heroes" from 96.
+`0x47D990` is the only routine that changes the reputation while a game is under way.
+`gdi.c` hooks it to note the reputation before each change, and when a change reaches another word, says so after the game's line, with its colour: "Your reputation is now "Very Popular".".
+In a completed quest's line, the sentence comes last.
+The word is quoted as the game writes it, since some words only rank one step against the next: after a fall from "Very Popular", "You are now more popular" would read wrongly.
 Other lines of a script, such as an item the party gets, go to the log as the game writes them, before the quest's line.
 
 ## 16. Existing tools

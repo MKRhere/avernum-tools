@@ -163,18 +163,21 @@ struct hooked_routine {
  * "You all gain experience. (150)", followed by "Garrick is now level 27!"
  * for each member who goes up a level, and reputation(change) "Your
  * reputation has just increased. (54)" with coloured_line(text..., amount,
- * text, colour).
+ * text, colour). The character screen names the reputation with a word, such
+ * as "Well Known", which changes every reputation_step points.
  */
 struct quest_lines {
 	/* The routines that complete quests. */
 	const struct hooked_routine *scripts;
 	size_t script_count;
-	struct hooked_routine set;
+	struct hooked_routine set, reputation_change;
 	/* The calls that write the added quest, the completed quest, the gold, the experience, the level and the reputation lines. */
 	DWORD added_line, completed_line, gold_line, experience_line, level_line, reputation_line;
 	DWORD log, line, coloured_line;
 	/* The party's reputation (i16), and the string resource of quest 0's name. */
 	DWORD reputation, quest_names;
+	/* The string resource of the reputation's word from 0, and how many points each word covers. */
+	DWORD reputation_words, reputation_step;
 };
 
 /* What differs between the games. */
@@ -1974,9 +1977,11 @@ static const struct hooked_routine avernum3_quest_scripts[] = {
 static const struct quest_lines avernum3_quest_lines = {
 	avernum3_quest_scripts, sizeof(avernum3_quest_scripts) / sizeof(avernum3_quest_scripts[0]),
 	{0x4838D0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6},
+	{0x47D990, {0x55, 0x89, 0xE5, 0x53, 0x8B, 0x5D, 0x08}, 7},
 	0x483908, 0x483934, 0x443A90, 0x47B1CD, 0x47B45E, 0x47DA02,
 	0x4A58A0, 0x4A56D0, 0x4A5750,
 	0xC5CA9C, 600,
+	1600, 6,
 };
 
 static const struct game avernum3 = {
@@ -2317,7 +2322,9 @@ static void start_save_lines(const struct save_lines *save)
  * completed, followed by the level lines, and otherwise the held lines go as
  * the game wrote them. An added quest comes as "Quest added: Get Research
  * Books.", after those, so that a quest that follows on from a completed one
- * comes after it.
+ * comes after it. A reputation change that reaches another word says so:
+ * "Your reputation is now "Well Known".", at the end of the quest's line or
+ * after the game's reputation line.
  */
 #define QUEST_SCRIPTS 16
 #define HELD_LINES 32
@@ -2325,19 +2332,27 @@ static void start_save_lines(const struct save_lines *save)
 
 enum reward { REWARD_GOLD, REWARD_EXPERIENCE, REWARD_LEVEL, REWARD_REPUTATION };
 
-/* A reward line held back: what it gives, and the arguments of the call that writes it. */
+/*
+ * A reward line held back: what it gives, the arguments of the call that
+ * writes it, and for a reputation change, the reputation before it.
+ */
 struct held_line {
 	enum reward reward;
 	DWORD arguments[7];
+	int reputation_before;
 };
 
 typedef void (__cdecl *line_function)(DWORD, DWORD, DWORD, DWORD, DWORD, DWORD);
 typedef void (__cdecl *coloured_line_function)(DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD);
 
-static struct hook quest_script_hooks[QUEST_SCRIPTS], quest_set_hook;
-/* How many script routines the game is inside, and the quest that set last started on. */
+static struct hook quest_script_hooks[QUEST_SCRIPTS], quest_set_hook, reputation_change_hook;
+/*
+ * How many script routines the game is inside, the quest that set last
+ * started on, and the reputation as the last reputation change started.
+ */
 static int quest_depth;
 static int quest_number;
+static int reputation_change_before;
 /*
  * While a script runs: the held lines, the quests completed and added and the
  * flag of their lines, and the reputation as it started.
@@ -2353,14 +2368,43 @@ static int party_reputation(void)
 	return *(const short *)(DWORD_PTR)game->quest_lines->reputation;
 }
 
+/*
+ * Writes "Your reputation is now "Well Known"." into sentence, which holds
+ * size bytes, if the reputation's word changed from before to after, and
+ * otherwise leaves it empty. The word is quoted as the character screen shows
+ * it: some only rank one step against the next, such as "More Popular" below
+ * "Very Popular", which would read wrongly as a plain adjective after a fall.
+ */
+static void reputation_word_sentence(int before, int after, char *sentence, int size)
+{
+	const struct quest_lines *quests = game->quest_lines;
+	char word[64], text[128];
+
+	sentence[0] = 0;
+	if (before < 0 || after < 0 || before / (int)quests->reputation_step == after / (int)quests->reputation_step)
+		return;
+	if (LoadStringA(GetModuleHandleW(NULL), quests->reputation_words + after / quests->reputation_step, word, sizeof(word)) <= 0)
+		return;
+	wsprintfA(text, "Your reputation is now \"%s\".", word);
+	lstrcpynA(sentence, text, size);
+}
+
 static void write_held_line(const struct held_line *held)
 {
 	const DWORD *a = held->arguments;
+	char sentence[128];
 
-	if (held->reward == REWARD_GOLD)
+	if (held->reward == REWARD_GOLD) {
 		((line_function)(DWORD_PTR)game->quest_lines->line)(a[0], a[1], a[2], a[3], a[4], a[5]);
-	else
-		((coloured_line_function)(DWORD_PTR)game->quest_lines->coloured_line)(a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
+		return;
+	}
+	((coloured_line_function)(DWORD_PTR)game->quest_lines->coloured_line)(a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
+	/* The game takes the total as 16 bits; the word's line has the reputation line's colour. */
+	if (held->reward == REWARD_REPUTATION) {
+		reputation_word_sentence(held->reputation_before, (short)a[4], sentence, sizeof(sentence));
+		if (sentence[0])
+			((void (__cdecl *)(const char *, int))(DWORD_PTR)game->quest_lines->log)(sentence, (int)a[6]);
+	}
 }
 
 /* Holds a reward line while a script runs, or else writes it. */
@@ -2369,6 +2413,7 @@ static void hold_line(enum reward reward, const DWORD arguments[7])
 	struct held_line held;
 
 	held.reward = reward;
+	held.reputation_before = reputation_change_before;
 	memcpy(held.arguments, arguments, sizeof(held.arguments));
 	if (quest_depth == 0 || held_count == HELD_LINES) {
 		write_held_line(&held);
@@ -2409,6 +2454,12 @@ static void __cdecl reputation_line(DWORD a, DWORD b, DWORD c, DWORD d, DWORD to
 static int __cdecl quest_set_entered(struct hook *hook, uint32_t *stack)
 {
 	quest_number = (short)stack[1];
+	return 0;
+}
+
+static int __cdecl reputation_change_entered(struct hook *hook, uint32_t *stack)
+{
+	reputation_change_before = party_reputation();
 	return 0;
 }
 
@@ -2486,7 +2537,7 @@ static void __cdecl completed_line(const char *text, int flag)
 /* Writes "Quest completed: <name> Reward: <reward>." to the log. */
 static void write_quest_completed(void)
 {
-	char sentence[1024], part[64];
+	char sentence[1024], part[128];
 	int gold = 0, experience = 0, parts = 0, i;
 	int reputation = party_reputation() - reputation_before;
 
@@ -2517,6 +2568,11 @@ static void write_quest_completed(void)
 	}
 	if (parts > 0)
 		append_text(sentence, sizeof(sentence), ".");
+	reputation_word_sentence(reputation_before, party_reputation(), part, sizeof(part));
+	if (part[0]) {
+		append_text(sentence, sizeof(sentence), " ");
+		append_text(sentence, sizeof(sentence), part);
+	}
 	write_quest_sentence(sentence, quest_flag);
 }
 
@@ -2553,14 +2609,22 @@ static void __cdecl quest_script_returned(struct hook *hook, int returned)
 static void start_quest_lines(const struct quest_lines *quests)
 {
 	struct hook set = {.function = quests->set.address, .length = quests->set.length, .enter = quest_set_entered};
+	struct hook change = {.function = quests->reputation_change.address, .length = quests->reputation_change.length,
+		.enter = reputation_change_entered};
 	size_t i, installed = 0;
 
 	if (quests->script_count > QUEST_SCRIPTS)
 		return;
 	memcpy(set.start, quests->set.start, quests->set.length);
+	memcpy(change.start, quests->reputation_change.start, quests->reputation_change.length);
 	quest_set_hook = set;
+	reputation_change_hook = change;
 	if (!hook_install(&quest_set_hook))
 		return;
+	if (!hook_install(&reputation_change_hook)) {
+		hook_remove(&quest_set_hook);
+		return;
+	}
 	for (i = 0; i < quests->script_count; i++) {
 		struct hook script = {.function = quests->scripts[i].address, .length = quests->scripts[i].length,
 			.enter = quest_script_entered, .exit = quest_script_returned};
@@ -2575,6 +2639,7 @@ static void start_quest_lines(const struct quest_lines *quests)
 	if (installed < quests->script_count) {
 		for (i = 0; i < installed; i++)
 			hook_remove(&quest_script_hooks[i]);
+		hook_remove(&reputation_change_hook);
 		hook_remove(&quest_set_hook);
 		return;
 	}
