@@ -505,7 +505,7 @@ Selling adds the price to the gold and caps it at 15,000, as the inventory's cli
 The click handler's sale (`0x49465B`) writes nothing to the log or the shop's line, so for `watch`, `record_trade` (`events.c`) takes a rise in gold while a shop is open as a sale and a drop as a purchase, and finds the items by comparing each member's items, kind by kind, with the last time.
 Using an item logs "Use: Healing Potion" without the user's name, giving an item logs "Tamsin gets Bread." as a find does, and dropping, equipping and unequipping log nothing.
 
-So the `inventory` event comes from the item routines themselves, which the backend hooks (`item_call_entered` and `item_call_returned` in `events.c`), rather than from comparing packs, which took an item on the cursor for one used up:
+So the `inventory` event comes from the item routines themselves, which the backend hooks (`event_call_entered` and `event_call_returned` in `events.c`), rather than from comparing packs, which took an item on the cursor for one used up:
 
 | Routine | Arguments | Event |
 |---|---|---|
@@ -518,5 +518,10 @@ So the `inventory` event comes from the item routines themselves, which the back
 
 Where no item was lifted, as when the agent's tools call give, equip and drop, the routine's member is whose the item is; the unequip tool moves the item without these routines and notes the move itself.
 For a give or an equip to count only when it worked, the hooks' exit has what the function returned in eax, which the exit stub pushes into the slot that then takes the return address (`src/common/hook.zig`).
+
+Training writes nothing to the log either.
+Opening the character screen (`0x415F40(mode, member)`) backs up every member's trained skill levels at `0xC59920` (`i16[6][50]`), their skill points at `0xC67F5C` and the gold at `0xC6C46C`, and its mode is at `0xC8AEC8`: 1 in a training hall, where each level costs skill points and gold and can be given back until the screen closes.
+`0x416240(cancel)` closes it, restoring the backups for Cancel (1).
+So the `training` event comes from a hook at the start of `0x416240`: for Done (0) in mode 1, each level that differs from its backup, the member's skill points left and the gold paid, with the level with the bonuses of items and traits (+0x16) that the screen shows.
 
 After an action that takes time, the game's click handler runs the tail at `0x491C3D`, which the agent repeats in `after_action`.

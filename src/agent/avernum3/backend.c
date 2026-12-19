@@ -313,6 +313,9 @@ static struct hook function_hooks[] = {
 	{.function = 0x447060u, .start = {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF}, .length = 7, .enter = function_entered,
 		.exit = function_returned, .data = HOOK_RELEASE},
 	{.function = 0x443E10u, SAVES_REGISTERS, .enter = function_entered, .data = HOOK_USE_CHARGE},
+	/* Close the character screen, for the training event: (cancel), 0 for Done, 1 for Cancel. */
+	{.function = 0x416240u, .start = {0x55, 0x89, 0xE5, 0x53, 0x56}, .length = 5, .enter = function_entered,
+		.data = HOOK_CLOSE_CHARACTER_SCREEN},
 };
 #define FUNCTION_HOOK_COUNT (sizeof(function_hooks) / sizeof(function_hooks[0]))
 static int functions_patched;
@@ -321,8 +324,8 @@ static int __cdecl function_entered(struct hook *hook, uint32_t *stack)
 {
 	if (GetCurrentThreadId() != game_thread)
 		return 0;
-	if (hook->data >= FIRST_ITEM_HOOK)
-		item_call_entered(hook->data, stack);
+	if (hook->data >= FIRST_EVENT_HOOK)
+		event_call_entered(hook->data, stack);
 	else
 		transcript_enter(hook->data, stack);
 	if (!hook->exit)
@@ -334,8 +337,8 @@ static int __cdecl function_entered(struct hook *hook, uint32_t *stack)
 /* A call that a jump left, which the game would only do to leave it, ends as the call it was inside returns. */
 static void __cdecl function_returned(struct hook *hook, int returned, uint32_t result)
 {
-	if (hook->data >= FIRST_ITEM_HOOK)
-		item_call_returned(hook->data, returned, result);
+	if (hook->data >= FIRST_EVENT_HOOK)
+		event_call_returned(hook->data, returned, result);
 	else
 		transcript_exit(returned ? hook->data : -1);
 	leave_wrapper();

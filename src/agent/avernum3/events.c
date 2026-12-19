@@ -578,8 +578,78 @@ static struct game_item cursor_item(void)
 	return load_item((const void *)(uintptr_t)CURSOR_ITEM);
 }
 
-void item_call_entered(int kind, const uint32_t *stack)
+/*
+ * Skill levels bought on the character screen in a training hall, as Done
+ * closes it: the levels each member has then against the screen's own
+ * backups from when it opened, which Cancel would put back, with the skill
+ * points left and the gold paid. Levels bought in the visit and given back in
+ * it come to nothing.
+ */
+static void record_training(void)
 {
+	struct json_writer *out = NULL;
+	int paid = GAME_I16(CHARACTER_SCREEN_GOLD) - GAME_I16(GOLD), pc, skill;
+
+	for (pc = 0; pc < PARTY_SIZE; pc++) {
+		const uint8_t *record = creature(pc);
+		int listed = 0;
+
+		for (skill = 0; skill < SKILL_COUNT; skill++) {
+			int before = GAME_I16(CHARACTER_SCREEN_SKILLS + 2 * (pc * SKILL_SLOTS + skill));
+			int after = GAME_I16((uintptr_t)record + CREATURE_BASE_SKILLS + 2 * skill);
+
+			if (before == after)
+				continue;
+			if (!out) {
+				out = party_event_begin("training");
+				json_key(out, "members");
+				json_array_begin(out);
+			}
+			if (!listed) {
+				json_object_begin(out);
+				json_key(out, "name");
+				write_member_name(out, pc);
+				json_key(out, "skills");
+				json_array_begin(out);
+				listed = 1;
+			}
+			json_object_begin(out);
+			json_key(out, "skill");
+			json_write_string(out, skill_name(skill));
+			json_key(out, "from");
+			json_write_int(out, before);
+			json_key(out, "to");
+			json_write_int(out, after);
+			/* What the character screen shows: the trained level with the bonuses of items and traits. */
+			json_key(out, "level");
+			json_write_int(out, GAME_I16((uintptr_t)record + CREATURE_SKILLS + 2 * skill));
+			json_object_end(out);
+		}
+		if (listed) {
+			json_array_end(out);
+			json_key(out, "skill_points");
+			json_write_int(out, GAME_I16((uintptr_t)record + CREATURE_SKILL_POINTS));
+			json_object_end(out);
+		}
+	}
+	if (!out)
+		return;
+	json_array_end(out);
+	if (paid > 0) {
+		json_key(out, "paid");
+		json_write_int(out, paid);
+	}
+	event_end();
+}
+
+void event_call_entered(int kind, const uint32_t *stack)
+{
+	/* Done keeps what the visit bought; Cancel puts the backups back, and looking or creating a character buys nothing. */
+	if (kind == HOOK_CLOSE_CHARACTER_SCREEN) {
+		if ((int16_t)stack[1] == 0 && GAME_I16(CHARACTER_SCREEN_MODE) == CHARACTER_SCREEN_TRAINING)
+			record_training();
+		return;
+	}
 	if (kind == HOOK_USE_CHARGE) {
 		int pc = (int16_t)stack[1], slot = (int16_t)stack[2];
 
@@ -607,7 +677,7 @@ void item_call_entered(int kind, const uint32_t *stack)
  * give, equip and drop without lifting the item, so where no item was lifted,
  * the member the routine is given is whose the item is.
  */
-void item_call_returned(int kind, int returned, uint32_t result)
+void event_call_returned(int kind, int returned, uint32_t result)
 {
 	struct game_item cursor = cursor_item();
 

@@ -508,6 +508,19 @@ enum terrain_special {
 
 /* Skills: 0..3 are Strength, Dexterity, Intelligence and Endurance. */
 #define SKILL_COUNT 30
+/* The i16s each member has for skills, of which the first SKILL_COUNT are trained. */
+#define SKILL_SLOTS 50
+/*
+ * The character screen's backups, made as it opens (0x415F40) for Cancel to
+ * put back (0x416240): every member's trained skill levels, i16[6][SKILL_SLOTS],
+ * skill points, i16[6], and the gold, i16. Its mode: 0 to look, 1 to train,
+ * which costs skill points and gold, 2 and 3 to create a character.
+ */
+#define CHARACTER_SCREEN_SKILLS 0xC59920u
+#define CHARACTER_SCREEN_SKILL_POINTS 0xC67F5Cu
+#define CHARACTER_SCREEN_GOLD 0xC6C46Cu
+#define CHARACTER_SCREEN_MODE 0xC8AEC8u
+#define CHARACTER_SCREEN_TRAINING 1
 /*
  * Skills 35 to 42 aren't trained: the game derives them from other skills and
  * items and traits raise them, such as Rune Reading (42). Their names are

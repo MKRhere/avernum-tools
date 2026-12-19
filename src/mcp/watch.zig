@@ -905,6 +905,45 @@ fn appendInventory(message: *const json.Json, event: c_int, out: *json.Buffer) v
 	}
 }
 
+/// Skill levels bought in a training hall: "Ysolde trains Strength from 0 to 2 (4 with bonuses) for 40 gold, with 1
+/// skill point left.", a sentence for each member, and where more than one trained, the gold after them.
+fn appendTraining(message: *const json.Json, event: c_int, out: *json.Buffer) void {
+	const members = message.get(event, "members");
+	const count = arrayLength(message, members);
+	const paid = message.int(message.get(event, "paid"), 0);
+	var number: [64]u8 = undefined;
+
+	for (0..count) |i| {
+		const member = message.element(members, @intCast(i));
+		const skills = message.get(member, "skills");
+		const skill_count = arrayLength(message, skills);
+		const points = message.int(message.get(member, "skill_points"), 0);
+
+		if (i > 0)
+			out.append(" ");
+		appendString(message, message.get(member, "name"), out);
+		out.append(" trains ");
+		for (0..skill_count) |k| {
+			const skill = message.element(skills, @intCast(k));
+
+			const to = message.int(message.get(skill, "to"), 0);
+			const level = message.int(message.get(skill, "level"), to);
+
+			appendSeparator(out, k, skill_count);
+			appendString(message, message.get(skill, "skill"), out);
+			out.append(std.fmt.bufPrint(&number, " from {d} to {d}", .{ message.int(message.get(skill, "from"), 0), to }) catch unreachable);
+			// The character screen shows the level with the bonuses of items and traits.
+			if (level != to)
+				out.append(std.fmt.bufPrint(&number, " ({d} with bonuses)", .{level}) catch unreachable);
+		}
+		if (count == 1 and paid > 0)
+			out.append(std.fmt.bufPrint(&number, " for {d} gold", .{paid}) catch unreachable);
+		out.append(std.fmt.bufPrint(&number, ", with {d} skill point{s} left.", .{ points, if (points == 1) "" else "s" }) catch unreachable);
+	}
+	if (count > 1 and paid > 0)
+		out.append(std.fmt.bufPrint(&number, " Training costs {d} gold.", .{paid}) catch unreachable);
+}
+
 /// A purchase or a sale: "Garrick buys Bread for 7 gold.", "Wren sells Iron Chain Mail for 270 gold.", with the
 /// shop's own line where it says more than that an item was bought, such as "Paid 20 gold: You pay the healer.".
 fn appendTrade(message: *const json.Json, event: c_int, purchase: bool, out: *json.Buffer) void {
@@ -1082,6 +1121,8 @@ fn appendEvent(message: *const json.Json, event: c_int, out: *json.Buffer) void 
 		return appendTrade(message, event, std.mem.eql(u8, kind, "purchase"), out);
 	if (std.mem.eql(u8, kind, "inventory"))
 		return appendInventory(message, event, out);
+	if (std.mem.eql(u8, kind, "training"))
+		return appendTraining(message, event, out);
 	// A conversation doesn't outlast the game.
 	if (std.mem.eql(u8, kind, "game"))
 		endConversation();
