@@ -2309,7 +2309,8 @@ static void start_save_lines(const struct save_lines *save)
 
 /*
  * A completed quest and its reward come as one line: "Quest completed: Get
- * Research Books. Reward: 100 coins, 150 experience each, reputation +1.", in
+ * Research Books. Reward: 100 coins, 150 experience each, reputation +1 (now
+ * 54).", in
  * place of "A quest has been completed." and the lines of the reward. While a
  * script routine runs, the reward lines and the level lines are held back; as
  * the outermost one returns, the line goes to the log if a quest was
@@ -2510,7 +2511,8 @@ static void write_quest_completed(void)
 		append_text(sentence, sizeof(sentence), part);
 	}
 	if (reputation != 0) {
-		wsprintfA(part, "%sreputation %s%d", parts++ ? ", " : " Reward: ", reputation > 0 ? "+" : "", reputation);
+		wsprintfA(part, "%sreputation %s%d (now %d)", parts++ ? ", " : " Reward: ", reputation > 0 ? "+" : "", reputation,
+			party_reputation());
 		append_text(sentence, sizeof(sentence), part);
 	}
 	if (parts > 0)

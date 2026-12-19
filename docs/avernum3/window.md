@@ -200,9 +200,9 @@ The quest lines have flag 3, magenta; flag 1 is red and flag 4 dark green (`0x4A
 
 So that the log names the quest, and one line tells a completed quest and its reward, `gdi.c` hooks the script routines and `0x4838D0`, and replaces the calls in the table and both quest lines.
 While a script routine runs, the reward and level lines are held back, and the quests added and completed are noted.
-As the outermost one returns, a completed quest goes to the log as "Quest completed: Meet Empress Prazac. Reward: 250 experience each, reputation +2." with flag 3, followed by the level lines; without one, the held lines go as the game wrote them.
+As the outermost one returns, a completed quest goes to the log as "Quest completed: Meet Empress Prazac. Reward: 250 experience each, reputation +2 (now 54)." with flag 3, followed by the level lines; without one, the held lines go as the game wrote them.
 An added quest goes last, as "Quest added: Get Things From Dragons.", so that a quest that a script adds as it completes another comes after that one.
-The reputation in the line is the change the script made, after the game kept it between 0 and 100.
+The reputation in the line is the change the script made, after the game kept it between 0 and 100, and the total after it.
 Other lines of a script, such as an item the party gets, go to the log as the game writes them, before the quest's line.
 
 ## 16. Existing tools
