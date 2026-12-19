@@ -24,7 +24,8 @@ pub fn description(comptime kinds: []const u8, comptime state: []const u8) []con
 	return @import("game.zig").text(
 		\\Follows a person playing the game: waits until something happens and returns what happened since the last result, as text with a line for each event, in order. The events are:
 		\\{[kinds]s}
-		\\A log line comes as the game wrote it, a dialog as "dialog:" and its text, a conversation as whom it is with and the text, a pick as "chose:" and the button or option, and any other event as its kind and what it holds, such as "area: Lair of Athron".
+		\\A log line comes as the game wrote it, a dialog as "dialog:" and its text, a button picked in a dialog as "You pick" and its name, and any other event as its kind and what it holds, such as "area: Lair of Athron".
+		\\A conversation comes as a script: "Talking to" and the name when it starts, each text as the name and what was said, each option picked as "You:" and the option, and "Conversation ended" at its end. A shop opened from a conversation comes in between, and then "Talking to" the name "again" when the conversation comes back.
 		\\The last line, "now:", is the party's state as the result goes out: {[state]s}
 		\\The first result gives all of it; after that, now has only what changed since the last result's now: not the turn, which each step changes, or the area, which area events tell, and of the party only the members whose line changed. Something that went away comes as none, and the screen as normal. In combat, results after the first have no now line: the log lines tell the fight.
 		\\While the party walks about with nothing else happening, a result with only the now line says where the party is, every few minutes at most.
@@ -113,6 +114,13 @@ var result_position: json.Buffer = .{};
 
 var tokens: [max_tokens]json.Token = undefined;
 
+/// The conversation that results have told of and that hasn't ended: whom it is with, its last text, and whether a
+/// shop opened from it since that text. A conversation spans results, so a result tells when it starts, each text after
+/// that as the name and what was said, and its end.
+var conversation_name: json.Buffer = .{};
+var conversation_text: json.Buffer = .{};
+var conversation_shopping = false;
+
 pub fn isWaiting() bool {
 	return waiting;
 }
@@ -146,6 +154,8 @@ pub fn begin(message: *const json.Json, id: []const u8, arguments: c_int) void {
 		missed = 0;
 		urgent = false;
 		skipping = true;
+		// The conversation may have ended in what was skipped; one still open starts again in the results.
+		endConversation();
 	}
 }
 
@@ -204,19 +214,25 @@ fn isPlainButton(message: *const json.Json, event: c_int) bool {
 		return true;
 	if (length < 0)
 		return false;
-	var text: []const u8 = label[0..@intCast(length)];
-	// The button's key comes first, as in "1 - OK.".
+	const text = buttonName(label[0..@intCast(length)]);
+	for (plain_buttons) |name| {
+		if (std.ascii.eqlIgnoreCase(text, name))
+			return true;
+	}
+	return false;
+}
+
+/// A button's label without the key that comes first and the full stop at the end: "Take it" for "2 - Take it.".
+fn buttonName(label: []const u8) []const u8 {
+	var text = label;
+
 	if (std.mem.find(u8, text, " - ")) |dash| {
 		if (dash <= 2)
 			text = text[dash + 3 ..];
 	}
 	while (text.len > 0 and (text[text.len - 1] == '.' or text[text.len - 1] == ' '))
 		text = text[0 .. text.len - 1];
-	for (plain_buttons) |name| {
-		if (std.ascii.eqlIgnoreCase(text, name))
-			return true;
-	}
-	return false;
+	return text;
 }
 
 fn noteEvent(time: u32) void {
@@ -502,9 +518,89 @@ fn appendMembers(message: *const json.Json, object: c_int, skip: []const []const
 	}
 }
 
-/// Appends an event as text: a log event's lines as the game wrote them; a dialog or conversation as who it is
-/// with, or "dialog", and its text; a choice as "chose:" and the button or option; and any other event as its kind,
-/// the member of the same name, such as an area event's area, and its other members.
+/// Appends a dialog's or conversation's text lines, each after a space, and its other members in brackets.
+fn appendText(message: *const json.Json, body: c_int, out: *json.Buffer) void {
+	const text = message.get(body, "text");
+	var rest: json.Buffer = .{};
+	defer rest.free();
+	var line: c_int = 0;
+
+	while (message.element(text, line) >= 0) : (line += 1) {
+		out.append(" ");
+		appendString(message, message.element(text, line), out);
+	}
+	appendMembers(message, body, &.{ "with", "text", "speaker", "template" }, &rest);
+	if (rest.length > 0) {
+		out.append(" (");
+		out.append(rest.items());
+		out.append(")");
+	}
+}
+
+/// Appends a conversation's text as the name of whom it is with and what was said, after "Talking to" the name for its
+/// first text, or "Talking to" the name "again" after a shop opened from it closes. The conversation shows its last
+/// text again then, which is left out.
+fn appendConversation(message: *const json.Json, body: c_int, out: *json.Buffer) void {
+	var heading: json.Buffer = .{};
+	defer heading.free();
+	var said: json.Buffer = .{};
+	defer said.free();
+
+	appendString(message, message.get(body, "with"), &heading);
+	// The game heads a conversation "Talking to" and the name.
+	const prefix = "Talking to ";
+	const name = if (std.mem.startsWith(u8, heading.items(), prefix)) heading.items()[prefix.len..] else heading.items();
+	appendText(message, body, &said);
+	const starts = conversation_name.length == 0 or !std.mem.eql(u8, name, conversation_name.items());
+	const resumes = !starts and conversation_shopping;
+
+	conversation_shopping = false;
+	if (starts or resumes) {
+		out.append("Talking to ");
+		out.append(name);
+		if (resumes)
+			out.append(" again");
+		if (resumes and std.mem.eql(u8, said.items(), conversation_text.items()))
+			return;
+		newLine(out);
+	}
+	out.append(name);
+	out.append(":");
+	out.append(said.items());
+	conversation_name.clear();
+	conversation_name.append(name);
+	conversation_text.clear();
+	conversation_text.append(said.items());
+}
+
+fn endConversation() void {
+	conversation_name.clear();
+	conversation_text.clear();
+	conversation_shopping = false;
+}
+
+/// Appends a chose event: an option picked in a conversation as "You:" and its text, and a dialog's button as
+/// "You pick" and its name in quotes.
+fn appendChoice(message: *const json.Json, event: c_int, out: *json.Buffer) void {
+	const label = message.get(event, "label");
+	var name: json.Buffer = .{};
+	defer name.free();
+
+	if (label < 0) {
+		out.append("You: ");
+		appendValue(message, message.get(event, "text"), out);
+		return;
+	}
+	appendString(message, label, &name);
+	out.append("You pick \"");
+	out.append(buttonName(name.items()));
+	out.append("\".");
+}
+
+/// Appends an event as text: a log event's lines as the game wrote them; a dialog as "dialog:" and its text; a
+/// conversation as a script (appendConversation), ending with "Conversation ended"; a choice as "You:" and the option,
+/// or "You pick" and the button; and any other event as its kind, the member of the same name, such as an area
+/// event's area, and its other members.
 fn appendEvent(message: *const json.Json, event: c_int, out: *json.Buffer) void {
 	const kind_token = message.get(event, "kind");
 	const kind = if (message.typeOf(kind_token) == .string) message.raw(kind_token) else "event";
@@ -529,33 +625,31 @@ fn appendEvent(message: *const json.Json, event: c_int, out: *json.Buffer) void 
 		return;
 	}
 	newLine(out);
-	if ((std.mem.eql(u8, kind, "dialog") or std.mem.eql(u8, kind, "conversation")) and message.typeOf(body) == .object) {
-		const text = message.get(body, "text");
-		var line: c_int = 0;
-
-		if (message.get(body, "with") >= 0)
-			appendString(message, message.get(body, "with"), out)
-		else
-			out.append(kind);
-		out.append(":");
-		while (message.element(text, line) >= 0) : (line += 1) {
-			out.append(" ");
-			appendString(message, message.element(text, line), out);
-		}
-		appendMembers(message, body, &.{ "with", "text", "speaker", "template" }, &rest);
-		if (rest.length > 0) {
-			out.append(" (");
-			out.append(rest.items());
-			out.append(")");
-		}
+	if (std.mem.eql(u8, kind, "conversation") and message.typeOf(body) == .object) {
+		appendConversation(message, body, out);
 		return;
 	}
-	out.append(kind);
+	if (std.mem.eql(u8, kind, "conversation_ended")) {
+		out.append("Conversation ended");
+		endConversation();
+		return;
+	}
 	if (std.mem.eql(u8, kind, "chose")) {
-		out.append(": ");
-		appendValue(message, if (message.get(event, "label") >= 0) message.get(event, "label") else message.get(event, "text"), out);
+		appendChoice(message, event, out);
 		return;
 	}
+	if (std.mem.eql(u8, kind, "dialog") and message.typeOf(body) == .object) {
+		out.append("dialog:");
+		appendText(message, body, out);
+		return;
+	}
+	// A shop opened from a conversation goes back to it when it closes.
+	if (std.mem.eql(u8, kind, "shop") and conversation_name.length > 0)
+		conversation_shopping = true;
+	// A conversation doesn't outlast the game.
+	if (std.mem.eql(u8, kind, "game"))
+		endConversation();
+	out.append(kind);
 	if (body >= 0)
 		appendValue(message, body, &rest);
 	var members: json.Buffer = .{};
