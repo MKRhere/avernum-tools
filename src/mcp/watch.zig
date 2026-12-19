@@ -26,6 +26,7 @@ pub fn description(comptime kinds: []const u8, comptime state: []const u8) []con
 		\\{[kinds]s}
 		\\A log line comes as the game wrote it, a dialog as "dialog:" and its text, a button picked in a dialog as "You pick" and its name, shops, trades and what happened to items as sentences, such as "Garrick buys Bread for 7 gold.", and any other event as its kind and what it holds, such as "area: Lair of Athron".
 		\\A conversation comes as a script: "Talking to" the name and, where the game has it, "at" where they stand when it starts, each text as the name and what was said, each option picked as "You:" and the option, and "Conversation ended" at its end. A shop opened from a conversation comes in between, and then "Talking to" the name "again" when the conversation comes back.
+		\\Where the game gives the party's tile with its events, an event away from the last tile a result gave comes after "At" and the tile where it happened, as "At [25,36]:", unless its own first line gives a tile, as Look's does; the events of a fight keep the tile where it began.
 		\\The last line, "now:", is the party's state as the result goes out: {[state]s}
 		\\The first result gives all of it; after that, now has only what changed since the last result's now: not the turn, which each step changes, or the area, which area events tell, and of the party only the members whose line changed. Something that went away comes as none, and the screen as normal. In combat, results after the first have no now line: the log lines tell the fight.
 		\\While the party walks about with nothing else happening, a result with only the now line says where the party is, every few minutes at most.
@@ -94,6 +95,8 @@ var events: json.Buffer = .{};
 var event_count: usize = 0;
 var lines: [max_lines]json.Buffer = @splat(.{});
 var line_count: usize = 0;
+/// The tile where the log lines in a row happened, as the agent's at gives it, or empty where the game has none.
+var lines_place: json.Buffer = .{};
 var missed: i64 = 0;
 /// Whether an event worth telling at once waits.
 var urgent = false;
@@ -114,6 +117,9 @@ var sent_tokens: [1024]json.Token = undefined;
 var reported = false;
 var result_time: u32 = 0;
 var result_position: json.Buffer = .{};
+/// The party's tile that a result last gave, in an "At" line or a now line outside combat, so that an event that
+/// happened elsewhere gets "At" and its tile.
+var told_place: json.Buffer = .{};
 
 var tokens: [max_tokens]json.Token = undefined;
 
@@ -254,6 +260,10 @@ fn closeLines() void {
 	out.objectBegin();
 	out.key("kind");
 	out.string("log");
+	if (lines_place.length > 0) {
+		out.key("at");
+		out.raw(lines_place.items());
+	}
 	out.key("lines");
 	out.arrayBegin();
 	const first = line_count -| max_lines;
@@ -305,8 +315,15 @@ fn takeEvents(message: *const json.Json, list: c_int, time: u32) void {
 
 		if (message.equals(message.get(event, "kind"), "log")) {
 			const event_lines = message.get(event, "lines");
+			const at = message.get(event, "at");
+			const place = if (at >= 0) rawValue(message, at) else "";
 			var line: c_int = 0;
 
+			// Lines in a row from different tiles stay apart, so that each keeps its tile.
+			if (line_count > 0 and !std.mem.eql(u8, place, lines_place.items()))
+				closeLines();
+			lines_place.clear();
+			lines_place.append(place);
 			while (message.element(event_lines, line) >= 0) : (line += 1)
 				addLine(rawValue(message, message.element(event_lines, line)), time);
 		} else if (message.equals(message.get(event, "kind"), "chose") and isPlainButton(message, event)) {
@@ -582,7 +599,7 @@ fn appendText(message: *const json.Json, body: c_int, out: *json.Buffer) void {
 		out.append(" ");
 		appendIndented(message, message.element(text, line), out);
 	}
-	appendMembers(message, body, &.{ "with", "text", "speaker", "position", "template" }, &rest);
+	appendMembers(message, body, &.{ "with", "text", "speaker", "position", "template", "at" }, &rest);
 	if (rest.length > 0) {
 		out.append(" (");
 		out.append(rest.items());
@@ -975,7 +992,7 @@ fn appendEvent(message: *const json.Json, event: c_int, out: *json.Buffer) void 
 		appendValue(message, body, &rest);
 	var members: json.Buffer = .{};
 	defer members.free();
-	appendMembers(message, event, &.{ "kind", kind }, &members);
+	appendMembers(message, event, &.{ "kind", kind, "at" }, &members);
 	if (rest.length > 0 and members.length > 0)
 		rest.append(", ");
 	rest.append(members.items());
@@ -1060,6 +1077,42 @@ fn appendNow(text: *json.Buffer) void {
 	}
 }
 
+/// Whether text holds a tile as the agent writes one, "[12,14]".
+fn hasTile(text: []const u8) bool {
+	var start: usize = 0;
+
+	while (std.mem.findScalarPos(u8, text, start, '[')) |open| : (start = open + 1) {
+		const close = std.mem.findScalarPos(u8, text, open, ']') orelse return false;
+		const inside = text[open + 1 .. close];
+		const comma = std.mem.findScalar(u8, inside, ',') orelse continue;
+
+		if (comma > 0 and comma + 1 < inside.len and allDigits(inside[0..comma]) and allDigits(inside[comma + 1 ..]))
+			return true;
+	}
+	return false;
+}
+
+fn allDigits(text: []const u8) bool {
+	for (text) |c| {
+		if (c < '0' or c > '9')
+			return false;
+	}
+	return true;
+}
+
+/// Whether an event's own first line gives a tile, as Look's "You look at [12,14] and see:", the get items window's
+/// and a conversation's start do, so that an "At" line before it would only repeat where the party is.
+fn givesTile(message: *const json.Json, event: c_int) bool {
+	const kind = message.get(event, "kind");
+
+	if (message.equals(kind, "conversation"))
+		return message.get(message.get(event, "conversation"), "position") >= 0;
+	if (!message.equals(kind, "log"))
+		return false;
+	const first = message.element(message.get(event, "lines"), 0);
+	return message.typeOf(first) == .string and hasTile(message.raw(first));
+}
+
 /// Answers the waiting call: the events, and the party's state with them, or after a
 /// wait with nothing to report, "nothing happened".
 fn respond(time: u32) void {
@@ -1077,8 +1130,24 @@ fn respond(time: u32) void {
 	if (list.parse(list_text.items(), &result_tokens) >= 0) {
 		var element: c_int = 0;
 
-		while (list.element(0, element) >= 0) : (element += 1)
-			appendEvent(&list, list.element(0, element), &text);
+		while (list.element(0, element) >= 0) : (element += 1) {
+			const event = list.element(0, element);
+			const at = list.get(event, "at");
+
+			// An event waits for its result, by when the party may have walked on: an event elsewhere says where,
+			// unless its own text does.
+			if (at >= 0 and !std.mem.eql(u8, list.raw(at), told_place.items())) {
+				if (!givesTile(&list, event)) {
+					newLine(&text);
+					text.append("At ");
+					text.append(list.raw(at));
+					text.append(":");
+				}
+				told_place.clear();
+				told_place.append(list.raw(at));
+			}
+			appendEvent(&list, event, &text);
+		}
 	} else {
 		// Too many tokens for the buffer: the events as JSON.
 		text.append(list_text.items());
@@ -1095,6 +1164,11 @@ fn respond(time: u32) void {
 		sent_now.append(now.items());
 		sent_date.clear();
 		sent_date.append(date.items());
+		// In combat, the position is on the combat map, and events keep the tile where the fight began.
+		if (!inCombat()) {
+			told_place.clear();
+			told_place.append(position.items());
+		}
 	}
 	if (text.length == 0)
 		text.append("nothing happened");

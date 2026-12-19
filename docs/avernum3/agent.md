@@ -28,6 +28,9 @@ The dialog, the conversation and the quests are compared as the JSON that `state
 The snapshot that goes with the events is the summary that actions return, with the party's gold, the date while a game is under way, and the enemies' names in combat; it is written again with each event, when the turn, the position, the mode, the screen or in combat the acting creature or its action points change, and otherwise once a second.
 The quests are compared with each event and once a second.
 While the game sits waiting in `GetMessageA`, the backend doesn't run, so nothing is recorded.
+Each event has the party's tile in town or outdoors as `at` (`party_event_begin`), since `watch` gives an event in a result that may go out after the party has walked on; in combat, events keep the tile where the fight began, since the party's moves are on the combat map and the log tells them.
+`watch` writes "At [25,36]:" before an event whose tile differs from the last one a result gave, in such a line or in a now line outside combat, and keeps the log lines of different tiles in separate events.
+An event whose first line gives a tile itself, as Look's, the get items window's and a conversation's start do, places the party well enough, so it gets no "At" line, and the party's tile counts as given.
 
 The backend also replaces one function in the game's code, the wrapper that passes a conversation's text to the drawing code.
 The game builds some answers in code and keeps them nowhere else, so the agent copies them on the way.
@@ -61,7 +64,7 @@ The agent's own checks, such as whether a walk met a message, read the game's ri
 | `0x40DD70` | start a round, writing "Starting new round." |
 | `0x46D840`, `0x47F440` | a creature's step, `(creature, position, dx, dy)`, and the party's move |
 | `0x45F410` | summon a creature |
-| `0x444FE0` | open the get items window, `(member, at, place)`: from Look (`0x482C60`) with `at` 1 and the tile looked at, or from the g key (`0x494780`) with `at` 0 and the member's tile, around which it gathers the items; while it gathers them, Item Lore may identify some, and it writes "(Item Lore ID's some items.)" |
+| `0x444FE0` | open the get items window, `(member, at, place)`: from Look (`0x482C60`) with `at` 1 and the tile looked at, or from the g key (`0x494780`) with `at` 0, which gathers around the first party member's position (`0x4A69D0`) instead of `place`; it keeps the tile it used at `0xC6C474`; while it gathers the items, Item Lore may identify some, and it writes "(Item Lore ID's some items.)" |
 | `0x4A4DF0` | describe a tile for Look, `(place)`, writing "You look at this space and see:" first |
 
 The game writes the line for a hit after the damage, so the transcript holds the lines a hooked call writes until the outermost one returns, then puts each death and the health a hit left after the line that tells it.

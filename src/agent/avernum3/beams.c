@@ -415,7 +415,7 @@ static void read_puzzle(struct puzzle *puzzle)
 static struct json_writer *event(struct json_writer **out)
 {
 	if (!*out)
-		*out = event_begin("beams");
+		*out = party_event_begin("beams");
 	return *out;
 }
 

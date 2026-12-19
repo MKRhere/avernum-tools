@@ -947,7 +947,6 @@ void transcript_enter(int kind, const uint32_t *stack)
 		break;
 	case HOOK_GET_ITEMS:
 		frame->around = (stack[2] & 0xFF) == 0;
-		set_place(frame, stack[3]);
 		break;
 	}
 	if (!is_creature(frame->actor))
@@ -1005,8 +1004,12 @@ static void finish(const struct frame *frame)
 			tell_round(frame);
 		break;
 	case HOOK_GET_ITEMS:
-		if (frame->screen != SCREEN_GET_ITEMS && GAME_I16(SCREEN) == SCREEN_GET_ITEMS)
-			tell_get_items(frame);
+		if (frame->screen != SCREEN_GET_ITEMS && GAME_I16(SCREEN) == SCREEN_GET_ITEMS) {
+			struct frame placed = *frame;
+
+			set_place(&placed, GAME_BYTE(GET_ITEMS_PLACE) | (uint32_t)GAME_BYTE(GET_ITEMS_PLACE + 1) << 8);
+			tell_get_items(&placed);
+		}
 		break;
 	}
 }

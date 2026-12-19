@@ -94,6 +94,8 @@ int command_begin(struct action *action, const char *op);
 
 /* events.c: records what changed since the last call, for the events request; called when the game waits for input. */
 void record_events(void);
+/* Starts an event, with the party's tile in town or outdoors, where the fight began in combat, as at. */
+struct json_writer *party_event_begin(const char *kind);
 /* The dialog button with this number in the dialog on top was picked; called as the game takes it. */
 void note_dialog_choice(int number);
 /* Conversation option number, with this text, was picked; called as the game takes it. */

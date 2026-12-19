@@ -572,6 +572,13 @@ enum terrain_special {
 /* The item on the mouse cursor, and where it came from (0..3 a party member, 10 the ground). */
 #define CURSOR_ITEM 0x4B4424u
 #define CURSOR_ITEM_SOURCE 0xC8956Au
+/*
+ * u8 x, y: the tile the get items window gathers at or around, in the game's
+ * own coordinates. 0x444FE0 sets it to the tile Look passes, or for the g key
+ * to the first party member's position (0x4A69D0), not to the tile the key
+ * passes.
+ */
+#define GET_ITEMS_PLACE 0xC6C474u
 /* Items on the ground of the current town or combat map. */
 #define GROUND_ITEMS 0xC01E28u
 #define GROUND_ITEM_COUNT 300
