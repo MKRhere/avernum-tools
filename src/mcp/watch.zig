@@ -22,12 +22,13 @@ const Game = @import("game.zig").Game;
 /// The tool's description, with the game's kinds of events and what its now holds.
 pub fn description(comptime kinds: []const u8, comptime state: []const u8) []const u8 {
 	return @import("game.zig").text(
-		\\Follows a person playing the game: waits until something happens and returns what happened since the last result.
-		\\events lists, in order:
+		\\Follows a person playing the game: waits until something happens and returns what happened since the last result, as text with a line for each event, in order. The events are:
 		\\{[kinds]s}
-		\\now is the party's state as the result goes out, with only the members that changed since the previous result's now, and null for one that went away; the first result gives all of it: {[state]s}
-		\\While the party walks about with nothing else happening, a result with no events and only now says where the party is, every few minutes at most.
-		\\Nothing is returned while the game sits idle: when wait seconds pass with nothing to report, events is empty and now is left out.
+		\\A log line comes as the game wrote it, a dialog as "dialog:" and its text, a conversation as whom it is with and the text, a pick as "chose:" and the button or option, and any other event as its kind and what it holds, such as "area: Lair of Athron".
+		\\The last line, "now:", is the party's state as the result goes out: {[state]s}
+		\\The first result gives all of it; after that, now has only what changed since the last result's now: not the turn, which each step changes, or the area, which area events tell, and of the party only the members whose line changed. Something that went away comes as none, and the screen as normal.
+		\\While the party walks about with nothing else happening, a result with only the now line says where the party is, every few minutes at most.
+		\\Nothing is returned while the game sits idle: when wait seconds pass with nothing to report, the result is "nothing happened".
 		\\The first call returns at once with now.
 		\\To keep watching, call watch again straight after each result, with any comment in the same message as that call, since ending the turn stops the watching.
 		\\Other tools answer while a watch call waits.
@@ -188,6 +189,30 @@ fn copyWithoutChoices(message: *const json.Json, object: c_int, depth: u8, out: 
 	out.append("}");
 }
 
+const plain_buttons = [_][]const u8{ "OK", "Done", "Leave", "Cancel" };
+
+/// Whether a chose event picked a button such as "1 - OK.", whose name is one of plain_buttons.
+fn isPlainButton(message: *const json.Json, event: c_int) bool {
+	var label: [64]u8 = undefined;
+	const length = message.string(message.get(event, "label"), &label);
+
+	if (length <= 0)
+		return false;
+	var text: []const u8 = label[0..@intCast(length)];
+	// The button's key comes first, as in "1 - OK.".
+	if (std.mem.find(u8, text, " - ")) |dash| {
+		if (dash <= 2)
+			text = text[dash + 3 ..];
+	}
+	while (text.len > 0 and (text[text.len - 1] == '.' or text[text.len - 1] == ' '))
+		text = text[0 .. text.len - 1];
+	for (plain_buttons) |name| {
+		if (std.ascii.eqlIgnoreCase(text, name))
+			return true;
+	}
+	return false;
+}
+
 fn noteEvent(time: u32) void {
 	if (event_count == 0 and line_count == 0)
 		first_event_time = time;
@@ -259,6 +284,8 @@ fn takeEvents(message: *const json.Json, list: c_int, time: u32) void {
 
 			while (message.element(event_lines, line) >= 0) : (line += 1)
 				addLine(rawValue(message, message.element(event_lines, line)), time);
+		} else if (message.equals(message.get(event, "kind"), "chose") and isPlainButton(message, event)) {
+			// It says no more than that the dialog closed.
 		} else if (message.equals(message.get(event, "kind"), "dialog") or message.equals(message.get(event, "kind"), "conversation")) {
 			// The person playing answers it, and chose tells what they picked; state gives the buttons or options.
 			var copy: json.Buffer = .{};
@@ -367,16 +394,196 @@ fn due(time: u32) bool {
 		time -% result_time >= place_interval;
 }
 
-/// Appends now with only the members that changed since the last result's now, and null for one that went away,
-/// such as the enemies after a fight; it leaves now out when nothing changed. The first result gives all of it.
-fn appendNowChanges(text: *json.Buffer) void {
+// A result is text, a line for each event and a last line for now: a model reads it as well as JSON, without the
+// quotes, keys and brackets.
+
+/// A string token unescaped, for writing it as text; a longer one is cut short.
+var decoded: [16384]u8 = undefined;
+var result_tokens: [max_tokens]json.Token = undefined;
+
+fn newLine(out: *json.Buffer) void {
+	if (out.length > 0)
+		out.append("\n");
+}
+
+/// Appends a string token unescaped, without the spaces at its end.
+fn appendString(message: *const json.Json, index: c_int, out: *json.Buffer) void {
+	const length = message.string(index, &decoded);
+
+	if (length <= 0)
+		return;
+	var text: []const u8 = decoded[0..@intCast(length)];
+	while (text.len > 0 and text[text.len - 1] == ' ')
+		text = text[0 .. text.len - 1];
+	out.append(text);
+}
+
+/// Appends a value as text: a string unescaped, an array of numbers, such as a position, as it stands, other
+/// arrays' elements separated by " · ", and an object's members as "key value" separated by ", ", or for an object
+/// with a name, such as an item, the name and its other members in brackets.
+fn appendValue(message: *const json.Json, index: c_int, out: *json.Buffer) void {
+	switch (message.typeOf(index)) {
+		.string => appendString(message, index, out),
+		.array => {
+			var element: c_int = 0;
+			var numbers = true;
+
+			while (message.element(index, element) >= 0) : (element += 1) {
+				if (message.typeOf(message.element(index, element)) != .number)
+					numbers = false;
+			}
+			if (numbers) {
+				out.append(rawValue(message, index));
+				return;
+			}
+			element = 0;
+			while (message.element(index, element) >= 0) : (element += 1) {
+				if (element > 0)
+					out.append(" · ");
+				appendValue(message, message.element(index, element), out);
+			}
+		},
+		.object => {
+			const name = message.get(index, "name");
+
+			if (message.typeOf(name) != .string) {
+				appendMembers(message, index, &.{}, out);
+				return;
+			}
+			appendString(message, name, out);
+			if (message.tokens[@intCast(index)].size > 1) {
+				out.append(" (");
+				appendMembers(message, index, &.{"name"}, out);
+				out.append(")");
+			}
+		},
+		else => out.append(rawValue(message, index)),
+	}
+}
+
+/// Appends an object's members as "key value", separated by ", ", without the members named in skip.
+fn appendMembers(message: *const json.Json, object: c_int, skip: []const []const u8, out: *json.Buffer) void {
+	var member = object + 1;
+	var written: usize = 0;
+
+	for (0..@intCast(message.tokens[@intCast(object)].size)) |_| {
+		const value = member + 1;
+		const key = message.raw(member);
+		const skipped = for (skip) |name| {
+			if (std.mem.eql(u8, key, name))
+				break true;
+		} else false;
+
+		if (!skipped) {
+			if (written > 0)
+				out.append(", ");
+			written += 1;
+			out.append(key);
+			out.append(" ");
+			appendValue(message, value, out);
+		}
+		member = message.tokens[@intCast(value)].next;
+	}
+}
+
+/// Appends an event as text: a log event's lines as the game wrote them; a dialog or conversation as who it is
+/// with, or "dialog", and its text; a choice as "chose:" and the button or option; and any other event as its kind,
+/// the member of the same name, such as an area event's area, and its other members.
+fn appendEvent(message: *const json.Json, event: c_int, out: *json.Buffer) void {
+	const kind_token = message.get(event, "kind");
+	const kind = if (message.typeOf(kind_token) == .string) message.raw(kind_token) else "event";
+	const body = message.get(event, kind);
+	var rest: json.Buffer = .{};
+	defer rest.free();
+
+	if (std.mem.eql(u8, kind, "log")) {
+		const event_lines = message.get(event, "lines");
+		var line: c_int = 0;
+
+		while (message.element(event_lines, line) >= 0) : (line += 1) {
+			newLine(out);
+			appendString(message, message.element(event_lines, line), out);
+		}
+		if (message.get(event, "earlier_lines") >= 0) {
+			newLine(out);
+			out.append("(");
+			out.append(rawValue(message, message.get(event, "earlier_lines")));
+			out.append(" earlier lines left out)");
+		}
+		return;
+	}
+	newLine(out);
+	if ((std.mem.eql(u8, kind, "dialog") or std.mem.eql(u8, kind, "conversation")) and message.typeOf(body) == .object) {
+		const text = message.get(body, "text");
+		var line: c_int = 0;
+
+		if (message.get(body, "with") >= 0)
+			appendString(message, message.get(body, "with"), out)
+		else
+			out.append(kind);
+		out.append(":");
+		while (message.element(text, line) >= 0) : (line += 1) {
+			out.append(" ");
+			appendString(message, message.element(text, line), out);
+		}
+		appendMembers(message, body, &.{ "with", "text", "speaker", "template" }, &rest);
+		if (rest.length > 0) {
+			out.append(" (");
+			out.append(rest.items());
+			out.append(")");
+		}
+		return;
+	}
+	out.append(kind);
+	if (std.mem.eql(u8, kind, "chose")) {
+		out.append(": ");
+		appendValue(message, if (message.get(event, "label") >= 0) message.get(event, "label") else message.get(event, "text"), out);
+		return;
+	}
+	if (body >= 0)
+		appendValue(message, body, &rest);
+	var members: json.Buffer = .{};
+	defer members.free();
+	appendMembers(message, event, &.{ "kind", kind }, &members);
+	if (rest.length > 0 and members.length > 0)
+		rest.append(", ");
+	rest.append(members.items());
+	if (rest.length > 0) {
+		out.append(": ");
+		out.append(rest.items());
+	}
+}
+
+/// Appends the elements of a party list that differ from the list before.
+fn appendChangedElements(current: *const json.Json, list: c_int, previous: *const json.Json, before: c_int, out: *json.Buffer) void {
+	var element: c_int = 0;
+	var written: usize = 0;
+
+	while (current.element(list, element) >= 0) : (element += 1) {
+		const old = previous.element(before, element);
+
+		if (old >= 0 and std.mem.eql(u8, rawValue(previous, old), rawValue(current, current.element(list, element))))
+			continue;
+		if (written > 0)
+			out.append(" · ");
+		written += 1;
+		appendValue(current, current.element(list, element), out);
+	}
+}
+
+/// Appends the now line. The first result gives all of the party's state; after that the line has only what changed
+/// since the last result's now: not the turn, which each step changes, or the area, which area events tell, and of
+/// the party only the members whose line changed. A member that went away comes as none, or the screen as normal;
+/// with nothing changed, there is no line.
+fn appendNow(text: *json.Buffer) void {
 	var current: json.Json = undefined;
 	var previous: json.Json = undefined;
-	var changes: json.Buffer = .{};
-	defer changes.free();
+	var line: json.Buffer = .{};
+	defer line.free();
 
 	if (current.parse(now.items(), &now_tokens) < 0 or current.typeOf(0) != .object) {
-		text.append(",\"now\":");
+		newLine(text);
+		text.append("now: ");
 		text.append(now.items());
 		return;
 	}
@@ -384,59 +591,79 @@ fn appendNowChanges(text: *json.Buffer) void {
 	var member: c_int = 1;
 	for (0..@intCast(current.tokens[0].size)) |_| {
 		const value = member + 1;
-		const key = current.tokens[@intCast(member)];
-		const before = if (compared) previous.get(0, current.text[@intCast(key.start)..@intCast(key.end)]) else -1;
+		const key = current.raw(member);
+		const before = if (compared) previous.get(0, key) else -1;
 
-		if (before < 0 or !std.mem.eql(u8, rawValue(&previous, before), rawValue(&current, value))) {
-			if (changes.length > 0)
-				changes.append(",");
-			changes.append(rawValue(&current, member));
-			changes.append(":");
-			changes.append(rawValue(&current, value));
-		}
 		member = current.tokens[@intCast(value)].next;
+		if (compared and (std.mem.eql(u8, key, "turn") or std.mem.eql(u8, key, "area")))
+			continue;
+		if (before >= 0 and std.mem.eql(u8, rawValue(&previous, before), rawValue(&current, value)))
+			continue;
+		if (line.length > 0)
+			line.append(", ");
+		line.append(key);
+		line.append(" ");
+		if (before >= 0 and std.mem.eql(u8, key, "party") and current.typeOf(value) == .array and previous.typeOf(before) == .array)
+			appendChangedElements(&current, value, &previous, before, &line)
+		else
+			appendValue(&current, value, &line);
 	}
 	if (compared) {
 		member = 1;
 		for (0..@intCast(previous.tokens[0].size)) |_| {
-			const key = previous.tokens[@intCast(member)];
-			if (current.get(0, previous.text[@intCast(key.start)..@intCast(key.end)]) < 0) {
-				if (changes.length > 0)
-					changes.append(",");
-				changes.append(rawValue(&previous, member));
-				changes.append(":null");
-			}
+			const key = previous.raw(member);
+
 			member = previous.tokens[@intCast(member + 1)].next;
+			if (current.get(0, key) >= 0)
+				continue;
+			if (line.length > 0)
+				line.append(", ");
+			line.append(key);
+			line.append(if (std.mem.eql(u8, key, "screen")) " normal" else " none");
 		}
 	}
-	if (changes.length > 0) {
-		text.append(",\"now\":{");
-		text.append(changes.items());
-		text.append("}");
+	if (line.length > 0) {
+		newLine(text);
+		text.append("now: ");
+		text.append(line.items());
 	}
 }
 
 /// Answers the waiting call: the events, and the party's state with them, or after a
-/// wait with nothing to report, an empty list of events alone.
+/// wait with nothing to report, "nothing happened".
 fn respond(time: u32) void {
 	var text: json.Buffer = .{};
 	defer text.free();
+	var list_text: json.Buffer = .{};
+	defer list_text.free();
+	var list: json.Json = undefined;
 
 	closeLines();
 	const telling = event_count > 0 or !reported or due(time);
-	text.append("{\"events\":[");
-	text.append(events.items());
-	text.append("]");
+	list_text.append("[");
+	list_text.append(events.items());
+	list_text.append("]");
+	if (list.parse(list_text.items(), &result_tokens) >= 0) {
+		var element: c_int = 0;
+
+		while (list.element(0, element) >= 0) : (element += 1)
+			appendEvent(&list, list.element(0, element), &text);
+	} else {
+		// Too many tokens for the buffer: the events as JSON.
+		text.append(list_text.items());
+	}
 	if (missed > 0) {
 		var number: [48]u8 = undefined;
-		text.append(std.fmt.bufPrint(&number, ",\"missed_events\":{d}", .{missed}) catch unreachable);
+		newLine(&text);
+		text.append(std.fmt.bufPrint(&number, "({d} events missed)", .{missed}) catch unreachable);
 	}
 	if (telling and now.length > 0) {
-		appendNowChanges(&text);
+		appendNow(&text);
 		sent_now.clear();
 		sent_now.append(now.items());
 	}
-	text.append("}");
+	if (text.length == 0)
+		text.append("nothing happened");
 	sendResult(text.items(), false);
 	events.clear();
 	event_count = 0;

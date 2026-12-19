@@ -283,7 +283,7 @@ A call waits until something happens and returns what happened since the last re
 Other tools answer while a `watch` call waits, and the first call returns at once with where the party is.
 Between two calls, the events wait in the game, so a model that played through the other tools in between gets its own play again in the next result, unless it passes `skip_pending`, which leaves out what happened before the call.
 
-A result's `events` list, in order, the game's message log lines, which tell each attack, hit, spell and find, combat starting and ending, the party entering an area, the dialogs and conversations the game shows, a party member's status changing, the current quests when they change, and the game closing or starting.
+A result is text, with a line for each event in order, which a model reads as well as JSON without its quotes, keys and brackets: the game's message log lines, which tell each attack, hit, spell and find, combat starting and ending, the party entering an area, the dialogs and conversations the game shows, a party member's status changing, the current quests when they change, and the game closing or starting.
 Avernum 5 shows a script's message and a conversation on the same screen, and both come as `dialog`.
 In Avernum 3, `chose` gives the dialog button or conversation option picked, before what it led to, and `conversation_ended` the conversation closing.
 In Avernum 3, `area` also has `town` when the party enters a town and `left_town` when it leaves one for the outdoors, so the log leaves out the game's "Now entering:" line.
@@ -293,13 +293,16 @@ In Avernum 3, `shop` gives a shop's list when it opens, and `shop_changed` only 
 `purchase` and `sale` tell gold changing hands while a shop is open, with the items that came into or left whose pack, and `shop_message` the shop's line when it changes with no gold spent, such as a refusal.
 `inventory` tells what the log leaves out about the party's items: who used up an item from a pack, such as a potion, items handed between party members, which the log tells as a find, items equipped and unequipped, and items dropped.
 Ammunition fired and other items used up from an equipped slot aren't counted, so a fight doesn't bring one for every shot.
-`now` gives the mode, area and position, each member's health and spell points (energy in Avernum 5), the party's gold in Avernum 3, and in combat the acting member and the enemies' names.
-The first result gives all of `now`; after that, `now` has only the members that changed since the previous result's, with `null` for one that went away, such as the enemies after a fight, and it's left out when nothing changed.
+A log line comes as the game wrote it, a dialog as `dialog:` and its text, a conversation as whom it is with and the text, a pick as `chose:`, and any other event as its kind and what it holds, such as `area: Lair of Athron`.
+In Avernum 3, a pick of a plain OK, Done, Leave or Cancel button is left out, since it says no more than the dialog closing.
+The last line, `now:`, gives the mode, area and position, each member's health and spell points (energy in Avernum 5), the party's gold in Avernum 3, and in combat the acting member and the enemies' names.
+The first result gives all of it; after that, `now:` has only what changed since the previous result's: not the turn, which each step changes, or the area, which `area` tells, and of the party only the members whose line changed.
+Something that went away, such as the enemies after a fight, comes as `none`, the screen as `normal`, and with nothing changed there is no `now:` line.
 
 A result goes out half a second after an event worth telling at once, such as combat starting or a conversation's next text, so that what follows straight after comes with it.
 Log lines alone, such as a fight's attacks, go out after two quiet seconds, or after 30 seconds while more keep coming, so a fight comes over several results.
-While the party walks about with nothing else happening, a result with only `now` says where it is, every three minutes at most.
-While the game sits idle, nothing goes out: when the call's `wait` passes, 50 seconds unless the call or the server's `AVERNUM_WATCH_WAIT` environment variable says otherwise, the result is an empty `events` list alone.
+While the party walks about with nothing else happening, a result with only the `now:` line says where it is, every three minutes at most.
+While the game sits idle, nothing goes out: when the call's `wait` passes, 50 seconds unless the call or the server's `AVERNUM_WATCH_WAIT` environment variable says otherwise, the result is `nothing happened`.
 A client that allows long tool calls can wait longer.
 
 ### Avernum 5's tools
