@@ -108,6 +108,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "state" },
 		.description = text(
 			\\Returns the game state as JSON: mode (outdoors, town, combat), screen, area, date, gold, reputation, the number of current quests (the quests tool lists them), the party (HP, SP, conditions, equipped items and pack; weight and weight_max in pounds, with overloaded when over the limit, and each item's weight), the creatures the game's view shows with their attitude, items on the ground in view, the open dialog, conversation, shop or targets, and the latest log lines.
+			\\
 			\\screen is normal when the map takes keys and clicks, or else one of: look: choose a target, talk: choose who, talking, shopping, getting items, spell: choose targets, spell: choose a party member, fire: choose a target, first aid: choose a party member, mage spells, priest spells, potion recipes, abilities, character info, help, file menu; a screen the agent doesn't name comes as a number.
 			\\The view reaches 8 tiles from the party, or 9 in town and 10 outdoors with the game's larger view.
 			\\Every enemy that can go for the party is listed too, even beyond the view.
@@ -127,6 +128,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "map" },
 		.description = text(
 			\\Draws the map around the party as text, with north at the top, and lists the features in view.
+			\\
 			\\Positions are [x, y] as in the state; position is the party's.
 			\\The rows run north to south and are labelled with y; the ruler lines above give the digits of x for each tile column.
 			\\Each tile is one character, and the character between two tiles says what separates them.
@@ -178,6 +180,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "skills" },
 		.description =
 			\\Lists a party member's skills.
+			\\
 			\\The trainable ones come under the character screen's headings (attributes, weaponry, magical, useful and special, where a special skill shows once the member has it), each with level, as the game uses it with the bonuses of equipped items and traits and the penalties of statuses, and trained, the level that training raises.
 			\\derived gives the skills the game works out from others and that items and traits raise, which can't be trained: Health, Spell Energy, Poison Resistance, Magic Resistance, Willpower, Resist Elements, Item Lore and Rune Reading.
 			\\Some count for the whole party, added up: learning a spell where the game teaches it needs the party's total Rune Reading.
@@ -202,6 +205,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "move" },
 		.description = text(
 			\\Moves the party one or more steps in a compass direction: n (y - 1), s (y + 1), e (x + 1), w (x - 1), or a diagonal.
+			\\
 			\\Each step waits until the game has finished with it.
 			\\Stops early when the party is blocked, when the mode changes (for example when combat starts) or when a dialog opens.
 			\\A step into a scripted event opens its dialog before the party moves (stopped: dialog opened, with moved 0), and the answer decides whether the party then takes the step; leaving often lets it.
@@ -225,6 +229,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "push" },
 		.description = text(
 			\\Pushes the crate, barrel or mirror next to the party in a compass direction one tile on.
+			\\
 			\\After a crate or barrel the party steps into the tile it left; after a mirror the party stays where it was, as in the game.
 			\\times repeats the push on the same object, and before each push of a mirror after the first, the party steps into the tile the mirror left, which a beam may now run through (stopped: beam ahead where beams block steps).
 			\\The object goes straight on unless something blocks the tile beyond: then the game puts it on a free tile next to it, chosen at random, or on the party's tile, and push stops (stopped: blocked beyond).
@@ -245,6 +250,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "goto" },
 		.description = text(
 			\\Walks the party to a position in the current town, or anywhere in the outdoor world, by the shortest route over tiles it has explored, opening closed doors on the way.
+			\\
 			\\Outdoors the game keeps only a 96 by 96 area around the party loaded, and loads the sections ahead once the party is within 9 tiles of its edge; for a position beyond it, or not yet explored, goto heads for the explored ground nearest the position and goes on as more loads, with distance_left giving the straight distance meanwhile, and stops with stopped: no closer route where the explored ground comes no nearer.
 			\\It keeps off damaging ground, spell fields, objects, trapdoors, creatures, the town's edge (X on the map, which leaves the town) and, outdoors, town entrances and wandering groups, unless the position is one of them; it never jumps off a ledge.
 			\\Outdoors it also keeps off the 8 tiles around a wandering group, where the game starts the group's encounter after every step, unless the position is one of them or the way around is about 30 steps longer; a group that moves can still reach the party.
@@ -269,6 +275,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "keys" },
 		.description = text(
 			\\Presses keys in the game one at a time, waiting after each until the game is ready for input again, so no key is dropped.
+			\\
 			\\Keys go to the open game dialog if there is one.
 			\\Key names: one character ("g", "1", "?"), left, right, up, down, escape, enter, space, tab, backspace, numpad0 to numpad9, f1 to f12, each with optional ctrl+ or shift+ prefixes (ctrl+s saves the game).
 			\\In an outdoor combat with items on the ground, e is refused unless skip_outdoor_loot is true, because ending the combat loses those items; pick them up with get_items first.
@@ -291,6 +298,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "choose" },
 		.description =
 			\\Answers the open dialog (a button by its number or part of its label) or the conversation (an option by its number or part of its text).
+			\\
 			\\For a dialog with a text box (text_field in the state), text fills the box and confirms it.
 			\\The result shows what the game shows next.
 		,
@@ -303,6 +311,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "look" },
 		.description =
 			\\Writes to the log what is on a tile: "You look at [x,y] and see:", then any creatures, party members, items, crates, webs, blood stains, bones or rubble, and the terrain.
+			\\
 			\\Takes a creature id from the state or a position, on a tile the view draws now.
 			\\Outdoors, a tile of a town or dungeon entrance also returns town_entrance, town_name and town (the town's number).
 			\\It only reports the tile it is given: to find where a place or an object is, read map and automap.
@@ -319,6 +328,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "talk" },
 		.description =
 			\\Starts a conversation with a creature in town, by its id from the state or its position.
+			\\
 			\\The result has the conversation: what is said and the numbered options for choose.
 			\\Escape (press) ends it.
 		,
@@ -329,6 +339,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "attack" },
 		.description = text(
 			\\Attacks a creature next to the attacker with the equipped melee weapon, the way the game does: by moving into it.
+			\\
 			\\In combat the attacker is the party member whose turn it is; in town it is the leader.
 			\\Returns the log with the hits and, in combat, whose turn it is now (the monsters may have acted in between).
 			\\Refuses creatures that aren't hostile unless force is true.
@@ -342,6 +353,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "fire" },
 		.description = text(
 			\\In combat, the acting party member shoots or throws the equipped missile weapon at a creature, by its id from the state or its position.
+			\\
 			\\Missiles reach creatures up to distance 8, with a clear line of fire.
 			\\{[combat_turns]s}
 		, .{ .combat_turns = combat_turns }),
@@ -352,6 +364,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "cast" },
 		.description = text(
 			\\Casts a spell.
+			\\
 			\\Outside combat the caster becomes the active party member; in combat the acting party member casts.
 			\\Give targets for spells on creatures, or target_pc for spells on a party member.
 			\\The spells tool lists the spells a party member can cast.
@@ -369,6 +382,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "get_items" },
 		.description =
 			\\Picks up items within reach, like the game's Get command, into the active party member's pack, from every page of the game's Get window.
+			\\
 			\\Without names it takes everything that is yours to take; items marked not_yours are left unless steal is true (taking them in sight of their owner turns the town hostile).
 			\\It stops at the first item the game refuses because the pack is full (stopped: pack full).
 			\\The result's left_behind lists what is still within reach afterwards.
@@ -383,6 +397,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "click" },
 		.description =
 			\\Clicks a point in the game.
+			\\
 			\\x and y are in the game's own coordinates: 0 to 799 and 0 to 599 in the main window, or the dialog's client area when window is "dialog".
 			\\Use the other tools where they cover what you need.
 		,
@@ -395,6 +410,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "scroll" },
 		.description =
 			\\Scrolls a list as the mouse wheel does: the message log, the inventory, a shop, or a list on the Character Info screen.
+			\\
 			\\Clicking a scrollbar doesn't scroll.
 			\\x and y are a point on the list's rows or on its scrollbar, in the coordinates click takes.
 			\\The result's scroll has the list's new position (0 at the top) and its maximum.
@@ -416,6 +432,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "equip" },
 		.description =
 			\\Equips an item from a party member's pack.
+			\\
 			\\An item already in that body position goes back to the pack.
 			\\In town and combat this takes a turn, as in the game.
 		,
@@ -434,6 +451,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "give" },
 		.description =
 			\\Gives an item to another party member, or part of a stack.
+			\\
 			\\In combat the two must stand next to each other, and it costs an action point.
 			\\For a stack, the result's note says how many moved.
 		,
@@ -446,6 +464,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "drop" },
 		.description =
 			\\Drops an item, or part of a stack, on the party member's tile, in town or combat.
+			\\
 			\\Refused outdoors, where the game destroys dropped items, and for the Orb of Thralni, a quest item.
 			\\For a stack, the result's note says how many moved.
 		,
@@ -457,6 +476,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "use" },
 		.description = text(
 			\\Uses an item from the pack, like its use button: potions, food, candles, scrolls and wands.
+			\\
 			\\A scroll or wand that needs a target leaves the game waiting for one; answer with press (party member numbers, target letters, space or escape).
 			\\{[buffs]s}
 		, .{ .buffs = buffs }),
@@ -475,6 +495,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "switch_places" },
 		.description =
 			\\Swaps two party members' places in the marching order.
+			\\
 			\\Not in combat.
 		,
 		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ ",\"with\":{\"type\":\"integer\",\"minimum\":0," ++
@@ -485,6 +506,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "train" },
 		.description =
 			\\Buys levels of a skill with skill points and gold.
+			\\
 			\\Only works in a training hall.
 		,
 		.schema = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ ",\"skill\":{\"type\":\"string\"," ++
@@ -496,6 +518,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "buy" },
 		.description =
 			\\Buys an entry from the open shop (items, spells, recipes, training or healing).
+			\\
 			\\The state lists the entries with their prices when a shop is open; a spell entry also has the level the shopper knows the spell at.
 			\\The result says how much gold was paid, with the shop's own line (message) and the party's gold afterwards, and for a spell which level the shopper learned.
 			\\When the shop refuses, for example for a skill above the level it teaches, buy fails with the shop's line as the reason.
@@ -509,6 +532,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "sell" },
 		.description =
 			\\Sells an identified, uncursed item from a pack to the open shop, if the shop buys items.
+			\\
 			\\The state gives each pack item's sell_price while such a shop is open; the price is for the whole stack.
 			\\The result has the party's gold and the seller's pack after the sale, because the items after the sold one move up a slot.
 			\\A party can't have more than 15,000 gold and the game drops the rest, so sell is refused when the price would take the party's gold over that.
@@ -521,6 +545,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "identify" },
 		.description =
 			\\Pays the fee to identify an item, after choosing the identification service in a conversation.
+			\\
 			\\Works on the active party member's pack.
 		,
 		.schema = item_arguments,
@@ -538,6 +563,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "save" },
 		.description =
 			\\Saves the game.
+			\\
 			\\Without a path it overwrites the file the game last loaded or saved, like Ctrl+S; with a path it saves to that file instead, like Save As, and later saves go there.
 			\\Returns the file.
 		,
@@ -549,6 +575,7 @@ const tools = [_]Tool{
 		.kind = .{ .agent = "load" },
 		.description =
 			\\Loads a saved game from a file.
+			\\
 			\\If the game asks to confirm first, the result has dialog_open true; answer the dialog with press.
 			\\On the death screen, after the whole party has died, it presses the screen's Restore, which loads the file and closes the screen.
 			\\Under any other dialog of a game in progress it is refused, since the game would still wait for that dialog's answer; answer it with choose first.
@@ -561,6 +588,7 @@ const tools = [_]Tool{
 		.kind = .window_screenshot,
 		.description =
 			\\Returns a picture of the game window and its open dialogs.
+			\\
 			\\The game doesn't need to be in front.
 			\\The state tool is the reliable source for positions and walls; use the picture for context.
 		,
@@ -572,6 +600,7 @@ const tools = [_]Tool{
 		.kind = .{ .picture = .{ .op = "automap", .tile_pixels = 4 } },
 		.description =
 			\\Returns the game's AutoMap as a picture, drawn by the game itself without showing it on screen: the explored part of the town, or of the outdoors around the party, 4 pixels per tile before scaling.
+			\\
 			\\The text part gives the party's position and the area, and in a town or dungeon explored, as the map tool gives it.
 		,
 		.schema = "{\"type\":\"object\",\"properties\":{\"scale\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":4," ++
@@ -582,6 +611,7 @@ const tools = [_]Tool{
 		.kind = .{ .picture = .{ .op = "terrain" } },
 		.description =
 			\\Returns the terrain area, the part of the screen that shows the party and what is around it, as the game last drew it: 496 by 376 game pixels before scaling, without the rest of the window.
+			\\
 			\\Use it to look closer than a screenshot shows.
 			\\The text part gives the party's position and the area.
 		,
@@ -593,6 +623,7 @@ const tools = [_]Tool{
 		.kind = .launch,
 		.description =
 			\\Starts Avernum 3 from executable, or takes the game already running from there, and keeps the server to that game's process, so that the agent never goes into another game, such as a copy. Returns the process id.
+			\\
 			\\With pid, keeps the server to the game already running in that process.
 			\\Without launch, the server keeps to the first game it finds, preferring one started from the default executable. Once the game exits, the server takes a game started again from the same executable, and no other.
 		,
@@ -631,6 +662,7 @@ const tools = [_]Tool{
 		.kind = .reload_agent,
 		.description =
 			\\Unloads the agent from the running game and loads the current build of it, and tells the client to fetch the tool list again, also when no game is running.
+			\\
 			\\For development.
 		,
 		.schema = no_arguments,
