@@ -323,6 +323,22 @@ static void write_member_name(struct json_writer *out, int pc)
 }
 
 /*
+ * How much of an item an event tells of: a wand's charges, which are uses, or
+ * for more than one, how many, as of a stack. The game takes every other item
+ * with charges for a stack (0x447210).
+ */
+static void write_amount(struct json_writer *out, const struct game_item *item, int amount)
+{
+	if (item->charges && item_variety(item->type) == VARIETY_WAND) {
+		json_key(out, "charges");
+		json_write_int(out, amount);
+	} else if (amount > 1) {
+		json_key(out, "count");
+		json_write_int(out, amount);
+	}
+}
+
+/*
  * Writes the items that more of are in to than in from, each with the name of
  * the member holding them in to, under member_key, and, for more than one, how
  * many. Comparing by kind rather than by slot keeps a pack that closed up after
@@ -359,13 +375,7 @@ static void write_items_gained(struct json_writer *out, struct game_item (*from)
 			json_write_string(out, name);
 			json_key(out, member_key);
 			write_member_name(out, pc);
-			if (to[pc][slot].charges) {
-				json_key(out, "charges");
-				json_write_int(out, gained);
-			} else if (gained > 1) {
-				json_key(out, "count");
-				json_write_int(out, gained);
-			}
+			write_amount(out, &to[pc][slot], gained);
 			json_object_end(out);
 		}
 	}
@@ -478,13 +488,7 @@ static void write_moves(struct json_writer *out, const char *key, const struct i
 			json_key(out, "slot");
 			json_write_int(out, moves[i].slot);
 		}
-		if (member[slot].charges) {
-			json_key(out, "charges");
-			json_write_int(out, moves[i].amount);
-		} else if (moves[i].amount > 1) {
-			json_key(out, "count");
-			json_write_int(out, moves[i].amount);
-		}
+		write_amount(out, &member[slot], moves[i].amount);
 		json_object_end(out);
 	}
 	json_array_end(out);

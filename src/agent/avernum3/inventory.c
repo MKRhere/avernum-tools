@@ -104,7 +104,7 @@ static struct game_item cursor_item(void)
 /* A stack the game splits with its How many? dialog (0x447210): more than one, and not a wand, whose charges are uses. */
 static int is_stack(const struct game_item *item)
 {
-	return item->charges > 1 && item_variety(item->type) != 9;
+	return item->charges > 1 && item_variety(item->type) != VARIETY_WAND;
 }
 
 static int moves_part(const struct game_item *item)

@@ -776,6 +776,8 @@ static inline const uint8_t *item_type(int type)
  */
 #define MISSILE_RANGE 8
 #define VARIETY_BOW 6
+/* A wand, whose charges are uses rather than how many a stack holds. */
+#define VARIETY_WAND 9
 #define VARIETY_CROSSBOW 22
 #define VARIETY_ARROWS 23
 #define VARIETY_BOLTS 24

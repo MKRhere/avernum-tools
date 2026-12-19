@@ -24,7 +24,7 @@ pub fn description(comptime kinds: []const u8, comptime state: []const u8) []con
 	return @import("game.zig").text(
 		\\Follows a person playing the game: waits until something happens and returns what happened since the last result, as text with a line for each event, in order. The events are:
 		\\{[kinds]s}
-		\\A log line comes as the game wrote it, a dialog as "dialog:" and its text, a button picked in a dialog as "You pick" and its name, and any other event as its kind and what it holds, such as "area: Lair of Athron".
+		\\A log line comes as the game wrote it, a dialog as "dialog:" and its text, a button picked in a dialog as "You pick" and its name, shops, trades and what happened to items as sentences, such as "Garrick buys Bread for 7 gold.", and any other event as its kind and what it holds, such as "area: Lair of Athron".
 		\\A conversation comes as a script: "Talking to" and the name when it starts, each text as the name and what was said, each option picked as "You:" and the option, and "Conversation ended" at its end. A shop opened from a conversation comes in between, and then "Talking to" the name "again" when the conversation comes back.
 		\\The last line, "now:", is the party's state as the result goes out: {[state]s}
 		\\The first result gives all of it; after that, now has only what changed since the last result's now: not the turn, which each step changes, or the area, which area events tell, and of the party only the members whose line changed. Something that went away comes as none, and the screen as normal. In combat, results after the first have no now line: the log lines tell the fight.
@@ -641,9 +641,213 @@ fn appendChoice(message: *const json.Json, event: c_int, out: *json.Buffer) void
 	out.append("\".");
 }
 
+// Avernum 3's shop, trade and inventory events, as sentences: the game's log tells a find, such as "Wren gets Fish.",
+// and these say who did what.
+
+/// A member's text as it stands in the JSON, or nothing when the object doesn't have it.
+fn memberText(message: *const json.Json, object: c_int, key: []const u8) []const u8 {
+	const index = message.get(object, key);
+
+	return if (index >= 0) message.raw(index) else "";
+}
+
+fn arrayLength(message: *const json.Json, array: c_int) usize {
+	var length: usize = 0;
+
+	while (message.element(array, @intCast(length)) >= 0)
+		length += 1;
+	return length;
+}
+
+/// The separator before the phrase at index among count: ", ", or " and " before the last.
+fn appendSeparator(out: *json.Buffer, index: usize, count: usize) void {
+	if (index > 0)
+		out.append(if (index == count - 1) " and " else ", ");
+}
+
+/// An item of an event: its name, how many where more than one, as "Bread (2)", and a wand's charges, as "Wand of Ice
+/// (3 charges)".
+fn appendItem(message: *const json.Json, item: c_int, out: *json.Buffer) void {
+	var number: [32]u8 = undefined;
+	const count = message.int(message.get(item, "count"), 0);
+	const charges = message.int(message.get(item, "charges"), 0);
+
+	appendString(message, message.get(item, "name"), out);
+	if (count > 1)
+		out.append(std.fmt.bufPrint(&number, " ({d})", .{count}) catch unreachable);
+	if (charges > 0)
+		out.append(std.fmt.bufPrint(&number, " ({d} charge{s})", .{ charges, if (charges == 1) "" else "s" }) catch unreachable);
+}
+
+/// The items of one inventory list, a sentence for each party member and, for given items, each receiver: "Garrick
+/// drops Bread (2) and Candle.", "Garrick gives Fish (6) to Wren.".
+fn appendActions(message: *const json.Json, list: c_int, verb: []const u8, given: bool, first: *bool, out: *json.Buffer) void {
+	const member_key = if (given) "from" else "by";
+	var told: [64]bool = @splat(false);
+	const count = @min(arrayLength(message, list), told.len);
+
+	for (0..count) |i| {
+		if (told[i])
+			continue;
+		const item = message.element(list, @intCast(i));
+		var group: [64]c_int = undefined;
+		var group_count: usize = 0;
+
+		for (i..count) |j| {
+			const other = message.element(list, @intCast(j));
+
+			if (told[j] or !std.mem.eql(u8, memberText(message, other, member_key), memberText(message, item, member_key)) or
+				!std.mem.eql(u8, memberText(message, other, "to"), memberText(message, item, "to")))
+				continue;
+			told[j] = true;
+			group[group_count] = other;
+			group_count += 1;
+		}
+		if (!first.*)
+			newLine(out);
+		first.* = false;
+		appendString(message, message.get(item, member_key), out);
+		out.append(" ");
+		out.append(verb);
+		out.append(" ");
+		for (group[0..group_count], 0..) |other, k| {
+			appendSeparator(out, k, group_count);
+			appendItem(message, other, out);
+		}
+		if (given) {
+			out.append(" to ");
+			appendString(message, message.get(item, "to"), out);
+		}
+		out.append(".");
+	}
+}
+
+fn appendInventory(message: *const json.Json, event: c_int, out: *json.Buffer) void {
+	const actions = [_]struct { key: []const u8, verb: []const u8 }{
+		.{ .key = "used", .verb = "uses" },
+		.{ .key = "given", .verb = "gives" },
+		.{ .key = "equipped", .verb = "equips" },
+		.{ .key = "unequipped", .verb = "unequips" },
+		.{ .key = "dropped", .verb = "drops" },
+	};
+	var first = true;
+
+	for (actions) |action| {
+		const list = message.get(event, action.key);
+
+		if (message.typeOf(list) == .array)
+			appendActions(message, list, action.verb, std.mem.eql(u8, action.key, "given"), &first, out);
+	}
+}
+
+/// A purchase or a sale: "Garrick buys Bread for 7 gold.", "Wren sells Iron Chain Mail for 270 gold.", with the
+/// shop's own line where it says more than that an item was bought, such as "Paid 20 gold: You pay the healer.".
+fn appendTrade(message: *const json.Json, event: c_int, purchase: bool, out: *json.Buffer) void {
+	const items = message.get(event, "items");
+	const member_key = if (purchase) "to" else "from";
+	const count = arrayLength(message, items);
+	const gold = message.int(message.get(event, if (purchase) "paid" else "price"), 0);
+	var number: [48]u8 = undefined;
+	var line: [256]u8 = undefined;
+	var same = true;
+
+	for (0..count) |i| {
+		const item = message.element(items, @intCast(i));
+
+		if (!std.mem.eql(u8, memberText(message, item, member_key), memberText(message, message.element(items, 0), member_key)))
+			same = false;
+	}
+	if (count == 0) {
+		out.append(std.fmt.bufPrint(&number, "{s} {d} gold", .{ if (purchase) "Paid" else "Sold for", gold }) catch unreachable);
+	} else if (same) {
+		appendString(message, message.get(message.element(items, 0), member_key), out);
+		out.append(if (purchase) " buys " else " sells ");
+		for (0..count) |i| {
+			appendSeparator(out, i, count);
+			appendItem(message, message.element(items, @intCast(i)), out);
+		}
+		out.append(std.fmt.bufPrint(&number, " for {d} gold", .{gold}) catch unreachable);
+	} else {
+		out.append(std.fmt.bufPrint(&number, "{s} for {d} gold: ", .{ if (purchase) "Bought" else "Sold", gold }) catch unreachable);
+		for (0..count) |i| {
+			const item = message.element(items, @intCast(i));
+
+			appendSeparator(out, i, count);
+			appendItem(message, item, out);
+			out.append(" (");
+			appendString(message, message.get(item, member_key), out);
+			out.append(")");
+		}
+	}
+	const length = message.string(message.get(event, "message"), &line);
+	if (length > 0 and !std.mem.eql(u8, line[0..@intCast(length)], "You purchase an item.")) {
+		out.append(": ");
+		out.append(line[0..@intCast(length)]);
+		return;
+	}
+	out.append(".");
+}
+
+/// Shop entries after heading, as "Gloves 17, Haste 300 (known at level 1)." for prices in gold.
+fn appendEntries(message: *const json.Json, entries: c_int, heading: []const u8, out: *json.Buffer) void {
+	var number: [48]u8 = undefined;
+	const count = arrayLength(message, entries);
+
+	if (count == 0)
+		return;
+	out.append(heading);
+	for (0..count) |i| {
+		const entry = message.element(entries, @intCast(i));
+		const level = message.get(entry, "known_level");
+
+		if (i > 0)
+			out.append(", ");
+		appendString(message, message.get(entry, "name"), out);
+		out.append(std.fmt.bufPrint(&number, " {d}", .{message.int(message.get(entry, "price"), 0)}) catch unreachable);
+		if (level >= 0)
+			out.append(std.fmt.bufPrint(&number, " (known at level {d})", .{message.int(level, 0)}) catch unreachable);
+	}
+	out.append(".");
+}
+
+/// A shop opening: "Shop: Kendra's Gloves, with Garrick shopping." and on the next line what it sells.
+fn appendShop(message: *const json.Json, shop: c_int, out: *json.Buffer) void {
+	out.append("Shop: ");
+	appendString(message, message.get(shop, "title"), out);
+	out.append(", with ");
+	appendString(message, message.get(shop, "shopper"), out);
+	out.append(" shopping.");
+	appendEntries(message, message.get(shop, "entries"), "\n  For sale, in gold: ", out);
+}
+
+/// What changed in the open shop: "Wren is shopping now. Now for sale, in gold: Iron Chain Mail 1320.".
+fn appendShopChanged(message: *const json.Json, event: c_int, out: *json.Buffer) void {
+	const gone = message.get(event, "gone");
+	const start = out.length;
+
+	if (message.get(event, "shopper") >= 0) {
+		appendString(message, message.get(event, "shopper"), out);
+		out.append(" is shopping now.");
+	}
+	if (arrayLength(message, gone) > 0) {
+		if (out.length > start)
+			out.append(" ");
+		out.append("No longer for sale: ");
+		for (0..arrayLength(message, gone)) |i| {
+			if (i > 0)
+				out.append(", ");
+			appendString(message, message.element(gone, @intCast(i)), out);
+		}
+		out.append(".");
+	}
+	appendEntries(message, message.get(event, "added"), if (out.length > start) " Now for sale, in gold: " else "Now for sale, in gold: ", out);
+	appendEntries(message, message.get(event, "changed"), if (out.length > start) " Changed, in gold: " else "Changed, in gold: ", out);
+}
+
 /// Appends an event as text: a log event's lines as the game wrote them; a dialog as "dialog:" and its text; a
 /// conversation as a script (appendConversation), ending with "Conversation ended"; a choice as "You:" and the option,
-/// or "You pick" and the button; and any other event as its kind, the member of the same name, such as an area
+/// or "You pick" and the button; Avernum 3's shop, trade and inventory events as sentences, such as "Garrick buys
+/// Bread for 7 gold."; and any other event as its kind, the member of the same name, such as an area
 /// event's area, and its other members.
 fn appendEvent(message: *const json.Json, event: c_int, out: *json.Buffer) void {
 	const kind_token = message.get(event, "kind");
@@ -692,6 +896,19 @@ fn appendEvent(message: *const json.Json, event: c_int, out: *json.Buffer) void 
 	// A shop opened from a conversation goes back to it when it closes.
 	if (std.mem.eql(u8, kind, "shop") and conversation_name.length > 0)
 		conversation_shopping = true;
+	if (std.mem.eql(u8, kind, "shop") and message.typeOf(body) == .object)
+		return appendShop(message, body, out);
+	if (std.mem.eql(u8, kind, "shop_changed"))
+		return appendShopChanged(message, event, out);
+	if (std.mem.eql(u8, kind, "shop_message")) {
+		out.append("Shop: ");
+		appendString(message, message.get(event, "message"), out);
+		return;
+	}
+	if (std.mem.eql(u8, kind, "purchase") or std.mem.eql(u8, kind, "sale"))
+		return appendTrade(message, event, std.mem.eql(u8, kind, "purchase"), out);
+	if (std.mem.eql(u8, kind, "inventory"))
+		return appendInventory(message, event, out);
 	// A conversation doesn't outlast the game.
 	if (std.mem.eql(u8, kind, "game"))
 		endConversation();

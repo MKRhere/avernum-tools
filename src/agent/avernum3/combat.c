@@ -814,7 +814,10 @@ static void tell_get_items(void)
 			put(&line.text, ", ");
 		any = 1;
 		put(&line.text, name);
-		if (item.charges > 1)
+		/* A wand's charges are uses; any other item's are how many a stack holds (0x447210). */
+		if (item.charges && item_variety(item.type) == VARIETY_WAND)
+			put_number(&notes, item.charges == 1 ? "%d charge" : "%d charges", item.charges);
+		else if (item.charges > 1)
 			put_number(&notes, "%d", item.charges);
 		if (!item_identified(&item))
 			put(&notes, notes.length ? ", not identified" : "not identified");
