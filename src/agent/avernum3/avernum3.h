@@ -374,7 +374,7 @@ const char *status_name(int status);
 unsigned log_position(void);
 /* Reads a message log line, counted round the ring, into text; returns its length. */
 size_t log_line(unsigned line, char *text, size_t size);
-/* Whether a log line says nothing about the game, such as two party members switching places. */
+/* Whether a log line says nothing about the game: two party members switching places, a prompt to pick a target, or its cancellation. */
 int log_line_routine(const char *line);
 /* Writes the log lines written since log_position returned start (at most a full ring). */
 void write_log_since(struct json_writer *out, unsigned start);

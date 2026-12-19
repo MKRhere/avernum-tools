@@ -149,6 +149,7 @@ Positions are `[x, y]` on the map: x grows to the east and y to the south, so no
 The game draws north towards the upper right of the screen; the tools never use screen directions.
 
 Every action waits until the game is ready for input again and returns the mode, the party's position and condition, and the message log lines it caused.
+Log lines, there and in `state` and `watch`, leave out what says nothing about the game: a prompt to pick a space or a target, the line that says one was cancelled, and party members switching places.
 
 | Tool | What it does |
 |---|---|
@@ -280,7 +281,7 @@ A call waits until something happens and returns what happened since the last re
 Other tools answer while a `watch` call waits, and the first call returns at once with where the party is.
 Between two calls, the events wait in the game, so a model that played through the other tools in between gets its own play again in the next result, unless it passes `skip_pending`, which leaves out what happened before the call.
 
-A result's `events` list, in order, the game's message log lines, which tell each attack, hit, spell and find (without the prompts that ask for a space or a target, or the lines that say one was cancelled), combat starting and ending, the party entering an area, the dialogs and conversations the game shows, a party member's status changing, the current quests when they change, and the game closing or starting.
+A result's `events` list, in order, the game's message log lines, which tell each attack, hit, spell and find, combat starting and ending, the party entering an area, the dialogs and conversations the game shows, a party member's status changing, the current quests when they change, and the game closing or starting.
 Avernum 5 shows a script's message and a conversation on the same screen, and both come as `dialog`.
 In Avernum 3, `chose` gives the dialog button or conversation option picked, before what it led to, and `conversation_ended` the conversation closing.
 A dialog or conversation comes without its buttons or options, which the person playing answers; `state` gives them.

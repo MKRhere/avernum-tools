@@ -36,7 +36,7 @@ pub fn description(comptime kinds: []const u8, comptime state: []const u8) []con
 
 /// The events that the tool reports in every game, for description, one to a line.
 pub const log_event =
-	\\log (the game's message log lines: each attack, hit, spell, find and message, but not the prompts that ask for a space or a target, or the lines that say one was cancelled; a fight comes over several results, each with the lines since the one before),
+	\\log (the game's message log lines: each attack, hit, spell, find and message; a fight comes over several results, each with the lines since the one before),
 ;
 pub const common_events =
 	\\mode (combat starting or ending, with the enemies' names),
@@ -162,20 +162,6 @@ fn rawValue(message: *const json.Json, index: c_int) []const u8 {
 	return message.text[@intCast(token.start - quoted)..@intCast(token.end + quoted)];
 }
 
-/// Whether a log line, as JSON, only asks the player to pick something, such as a space to look at or a target,
-/// or says that they cancelled it, as "Talk: Canceled." does. Results leave these out: the lines after a prompt
-/// tell what came of it, and a cancelled one changed nothing.
-fn isPrompt(line: []const u8) bool {
-	var text = line;
-
-	if (text.len >= 2 and text[0] == '"')
-		text = text[1 .. text.len - 1];
-	while (text.len > 0 and text[text.len - 1] == ' ')
-		text = text[0 .. text.len - 1];
-	return std.mem.find(u8, text, "Press Escape to cancel") != null or std.mem.startsWith(u8, text, "Look: Select a space.") or
-		std.mem.endsWith(u8, text, "anceled.") or std.mem.endsWith(u8, text, "ancelled.");
-}
-
 /// Copies an event, as JSON, without the buttons of its dialog or the options of its conversation;
 /// depth is 0 for the event and 1 for its dialog or conversation.
 fn copyWithoutChoices(message: *const json.Json, object: c_int, depth: u8, out: *json.Buffer) void {
@@ -271,11 +257,8 @@ fn takeEvents(message: *const json.Json, list: c_int, time: u32) void {
 			const event_lines = message.get(event, "lines");
 			var line: c_int = 0;
 
-			while (message.element(event_lines, line) >= 0) : (line += 1) {
-				const text = rawValue(message, message.element(event_lines, line));
-				if (!isPrompt(text))
-					addLine(text, time);
-			}
+			while (message.element(event_lines, line) >= 0) : (line += 1)
+				addLine(rawValue(message, message.element(event_lines, line)), time);
 		} else if (message.equals(message.get(event, "kind"), "dialog") or message.equals(message.get(event, "kind"), "conversation")) {
 			// The person playing answers it, and chose tells what they picked; state gives the buttons or options.
 			var copy: json.Buffer = .{};

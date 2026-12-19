@@ -597,13 +597,32 @@ size_t log_line(unsigned line, char *text, size_t size)
 		text, size);
 }
 
+/* Whether a line ends with suffix, not counting the spaces after it. */
+static int ends_with(const char *line, const char *suffix)
+{
+	size_t length = strlen(line), size = strlen(suffix);
+
+	while (length > 0 && line[length - 1] == ' ')
+		length--;
+	return length >= size && memcmp(line + length - size, suffix, size) == 0;
+}
+
 int log_line_routine(const char *line)
 {
 	/* Walking through another party member swaps the two. */
-	return strncmp(line, "You switch places.", 18) == 0;
+	if (strncmp(line, "You switch places.", 18) == 0)
+		return 1;
+	/*
+	 * A prompt to pick a space or a target, such as "Talk: Select a friendly
+	 * character. Press Escape to cancel.", and the line that says it was
+	 * cancelled, such as "Talk: Canceled.": the lines after a prompt tell what
+	 * came of it, and whoever picked or cancelled knows that already.
+	 */
+	return strstr(line, "Press Escape to cancel") != NULL || strncmp(line, "Look: Select a space.", 21) == 0 ||
+		ends_with(line, "anceled.") || ends_with(line, "ancelled.");
 }
 
-/* Writes the log lines from line start up to the line the game writes next. */
+/* Writes the log lines from line start up to the line the game writes next, without the routine ones. */
 static void write_log_lines(struct json_writer *out, unsigned start, unsigned count)
 {
 	unsigned i;
@@ -613,7 +632,7 @@ static void write_log_lines(struct json_writer *out, unsigned start, unsigned co
 		char line[GAME_TEXT_SIZE(LOG_TEXT_SIZE)];
 		size_t length = log_line(start + i, line, sizeof(line));
 
-		if (length)
+		if (length && !log_line_routine(line))
 			json_write_string_n(out, line, length);
 	}
 	json_array_end(out);
