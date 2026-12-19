@@ -421,7 +421,7 @@ const tools = [_]Tool{
 		.description = watch.description(text(
 			\\{[log_event]s}
 			\\{[common_events]s}
-			\\dialog (a script's message or a conversation, which share a screen, with its text and options, as state gives them),
+			\\dialog (a script's message or a conversation, which share a screen, with its text as state gives it, but without the options, which the person playing answers and state gives),
 			\\party (a party member dying or coming back to life),
 			\\{[last_events]s}
 		, .{ .log_event = watch.log_event, .common_events = watch.common_events, .last_events = watch.last_events }),

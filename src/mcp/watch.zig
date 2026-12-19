@@ -36,7 +36,7 @@ pub fn description(comptime kinds: []const u8, comptime state: []const u8) []con
 
 /// The events that the tool reports in every game, for description, one to a line.
 pub const log_event =
-	\\log (the game's message log lines: each attack, hit, spell, find and message, but not the prompts that ask for a space or a target; a fight comes over several results, each with the lines since the one before),
+	\\log (the game's message log lines: each attack, hit, spell, find and message, but not the prompts that ask for a space or a target, or the lines that say one was cancelled; a fight comes over several results, each with the lines since the one before),
 ;
 pub const common_events =
 	\\mode (combat starting or ending, with the enemies' names),
@@ -92,8 +92,6 @@ var events: json.Buffer = .{};
 var event_count: usize = 0;
 var lines: [max_lines]json.Buffer = @splat(.{});
 var line_count: usize = 0;
-/// The by of those lines, as JSON, or empty for a game that doesn't tell it; lines with another by start a new log event.
-var lines_by: json.Buffer = .{};
 var missed: i64 = 0;
 /// Whether an event worth telling at once waits.
 var urgent = false;
@@ -164,10 +162,18 @@ fn rawValue(message: *const json.Json, index: c_int) []const u8 {
 	return message.text[@intCast(token.start - quoted)..@intCast(token.end + quoted)];
 }
 
-/// Whether a log line only asks the player to pick something, such as a space to look at or a target.
-/// The lines after it tell what came of it, so results leave it out.
+/// Whether a log line, as JSON, only asks the player to pick something, such as a space to look at or a target,
+/// or says that they cancelled it, as "Talk: Canceled." does. Results leave these out: the lines after a prompt
+/// tell what came of it, and a cancelled one changed nothing.
 fn isPrompt(line: []const u8) bool {
-	return std.mem.find(u8, line, "Press Escape to cancel") != null or std.mem.startsWith(u8, line, "\"Look: Select a space.");
+	var text = line;
+
+	if (text.len >= 2 and text[0] == '"')
+		text = text[1 .. text.len - 1];
+	while (text.len > 0 and text[text.len - 1] == ' ')
+		text = text[0 .. text.len - 1];
+	return std.mem.find(u8, text, "Press Escape to cancel") != null or std.mem.startsWith(u8, text, "Look: Select a space.") or
+		std.mem.endsWith(u8, text, "anceled.") or std.mem.endsWith(u8, text, "ancelled.");
 }
 
 /// Copies an event, as JSON, without the buttons of its dialog or the options of its conversation;
@@ -212,10 +218,6 @@ fn closeLines() void {
 	out.objectBegin();
 	out.key("kind");
 	out.string("log");
-	if (lines_by.items().len > 0) {
-		out.key("by");
-		out.raw(lines_by.items());
-	}
 	out.key("lines");
 	out.arrayBegin();
 	const first = line_count -| max_lines;
@@ -267,23 +269,15 @@ fn takeEvents(message: *const json.Json, list: c_int, time: u32) void {
 
 		if (message.equals(message.get(event, "kind"), "log")) {
 			const event_lines = message.get(event, "lines");
-			const by = message.get(event, "by");
-			const source = if (by >= 0) rawValue(message, by) else "";
 			var line: c_int = 0;
 
-			if (line_count > 0 and !std.mem.eql(u8, source, lines_by.items()))
-				closeLines();
-			lines_by.clear();
-			lines_by.append(source);
 			while (message.element(event_lines, line) >= 0) : (line += 1) {
 				const text = rawValue(message, message.element(event_lines, line));
 				if (!isPrompt(text))
 					addLine(text, time);
 			}
-		} else if (message.equals(message.get(event, "by"), "player") and
-			(message.equals(message.get(event, "kind"), "dialog") or message.equals(message.get(event, "kind"), "conversation")))
-		{
-			// The player answers what their own input brought up, so its buttons or options would only fill the result.
+		} else if (message.equals(message.get(event, "kind"), "dialog") or message.equals(message.get(event, "kind"), "conversation")) {
+			// The person playing answers it, and chose tells what they picked; state gives the buttons or options.
 			var copy: json.Buffer = .{};
 			defer copy.free();
 			copyWithoutChoices(message, event, 0, &copy);

@@ -333,14 +333,6 @@ The keys `1` to `8` choose an option and Escape ends the conversation.
 The node handler `0x419070` draws the two texts and the options through `0x464E30`, which only passes them on to `0x464E60(text 1, text 2, options, 0, 0)`.
 A text built in code, such as gold handed out or a refusal, has the id −1 and lives only in the handler's stack, so the agent replaces `0x464E30` with a jump to a copy of its own.
 
-Each `watch` event has `by`, the source of the input the change followed.
-The `GetMessageA` hook notes whether each message it passes on came from the agent's queue, which the tools fill, or was the player's key or click (`backend.c`), and `record_events` takes the sources gathered since the last check.
-The agent hands over its input, a message or a queued game call, only when the game's queue is empty and one at a time, and `record_events` runs each time the queue is empty, so a check normally sees one source; `both` means the player pressed something while the game was still handling the tools' input.
-A `chose` event takes the source of the message being handled, since it is recorded while the game handles that key or click.
-The game's loop calls `TranslateMessage`, which posts a `WM_CHAR` to the game's own queue for a key such as Escape or Enter; the hook counts the `WM_CHAR` that comes straight after the tools' `WM_KEYDOWN` as the tools', since the queue was empty when the agent handed over the key.
-The MCP server joins log lines in a row into one `log` event only while their `by` stays the same.
-The game takes input off its queue without the hook in two places, neither of which acts on it: `0x438B00` takes a key or click to learn that one came, to cut something short, and `0x454E10` throws them away.
-
 For `watch`'s `chose`, the agent redirects the calls that find what a key or click picks, and records the pick before the game acts on it (`backend.c`):
 
 - The dialog engine's input handler `0x498F10` finds the item a key, a character or a click hits with `0x421390`, `0x421530` and `0x4212A0` (calls at `0x499689`, `0x4996A7`, `0x4996D9` and `0x499712`), which return the dialog's template, or −1, and write the item's number in the dialog, the `number` the state gives a button, through their last argument.
