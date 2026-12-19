@@ -377,7 +377,7 @@ unsigned log_position(void);
 size_t log_line(unsigned line, char *text, size_t size);
 /* backend.c: whether a screen other than the normal one, or a dialog, was open when the current action began. */
 int action_began_with_screen(void);
-/* Whether a log line says nothing about the game: two party members switching places, a prompt to pick a target, or its cancellation. */
+/* Whether a log line says nothing about the game: two party members switching places, a prompt to pick a target or its cancellation, or the tip about splitting stacks. */
 int log_line_routine(const char *line);
 /* Writes the transcript's lines written since transcript_position returned start. */
 void write_log_since(struct json_writer *out, unsigned start);

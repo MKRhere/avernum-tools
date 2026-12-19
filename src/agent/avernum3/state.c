@@ -619,6 +619,9 @@ int log_line_routine(const char *line)
 	/* Walking through another party member swaps the two. */
 	if (strncmp(line, "You switch places.", 18) == 0)
 		return 1;
+	/* A tip that picking up a whole stack in the inventory gives (0x447210). */
+	if (strncmp(line, "(To split up a stack of items,", 30) == 0)
+		return 1;
 	/*
 	 * Picking the targets of a spell: the line after the prompt and a line for
 	 * each target picked. The line that says who cast what tells the outcome.
