@@ -151,7 +151,8 @@ The game draws north towards the upper right of the screen; the tools never use 
 Every action waits until the game is ready for input again and returns the mode, the party's position and condition, and the message log lines it caused.
 A result gives `screen` only when it isn't `normal`, or as `normal` when the action closed a screen or dialog, such as `get_items` closing the window that looking at the items opened.
 `press` refuses `escape` with nothing open for it to close, since on the map it only opens the file menu.
-Log lines, there and in `state` and `watch`, leave out what says nothing about the game: a prompt to pick a space or a target, the line that says one was cancelled, and party members switching places.
+Log lines, there and in `state` and `watch`, leave out what says nothing about the game: a prompt to pick a space or a target, the lines for each spell target picked, the line that says a prompt was cancelled, and party members switching places.
+In Avernum 3, the item information window's text is one line without the item's description, such as `Firewalker Band (Ring, 0.2lb, worth 1300 coins). Abilities: +40% Resistance: Elements, Magic`.
 
 | Tool | What it does |
 |---|---|
@@ -294,10 +295,10 @@ In Avernum 3, `shop` gives a shop's list when it opens, and `shop_changed` only 
 `inventory` tells what the log leaves out about the party's items: who used up an item from a pack, such as a potion, items handed between party members, which the log tells as a find, items equipped and unequipped, and items dropped.
 Ammunition fired and other items used up from an equipped slot aren't counted, so a fight doesn't bring one for every shot.
 A log line comes as the game wrote it, a dialog as `dialog:` and its text, a conversation as whom it is with and the text, a pick as `chose:`, and any other event as its kind and what it holds, such as `area: Lair of Athron`.
-In Avernum 3, a pick of a plain OK, Done, Leave or Cancel button is left out, since it says no more than the dialog closing.
-The last line, `now:`, gives the mode, area and position, each member's health and spell points (energy in Avernum 5), the party's gold in Avernum 3, and in combat the acting member and the enemies' names.
+In Avernum 3, a pick of a plain OK, Done, Leave or Cancel button is left out, since it says no more than the dialog closing, and so is a pick of a button without a label, such as the arrows that step through the items in the item information window.The last line, `now:`, gives the mode, area and position, each member's health and spell points (energy in Avernum 5), the party's gold in Avernum 3, and in combat the acting member and the enemies' names.
 The first result gives all of it; after that, `now:` has only what changed since the previous result's: not the turn, which each step changes, or the area, which `area` tells, and of the party only the members whose line changed.
-Something that went away, such as the enemies after a fight, comes as `none`, the screen as `normal`, and with nothing changed there is no `now:` line.
+Something that went away comes as `none`, the screen as `normal`, and with nothing changed there is no `now:` line.
+In combat, results after the first have no `now:` line, since the log lines tell the fight.
 
 A result goes out half a second after an event worth telling at once, such as combat starting or a conversation's next text, so that what follows straight after comes with it.
 Log lines alone, such as a fight's attacks, go out after two quiet seconds, or after 30 seconds while more keep coming, so a fight comes over several results.

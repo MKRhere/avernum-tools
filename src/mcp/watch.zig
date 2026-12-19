@@ -26,7 +26,7 @@ pub fn description(comptime kinds: []const u8, comptime state: []const u8) []con
 		\\{[kinds]s}
 		\\A log line comes as the game wrote it, a dialog as "dialog:" and its text, a conversation as whom it is with and the text, a pick as "chose:" and the button or option, and any other event as its kind and what it holds, such as "area: Lair of Athron".
 		\\The last line, "now:", is the party's state as the result goes out: {[state]s}
-		\\The first result gives all of it; after that, now has only what changed since the last result's now: not the turn, which each step changes, or the area, which area events tell, and of the party only the members whose line changed. Something that went away comes as none, and the screen as normal.
+		\\The first result gives all of it; after that, now has only what changed since the last result's now: not the turn, which each step changes, or the area, which area events tell, and of the party only the members whose line changed. Something that went away comes as none, and the screen as normal. In combat, results after the first have no now line: the log lines tell the fight.
 		\\While the party walks about with nothing else happening, a result with only the now line says where the party is, every few minutes at most.
 		\\Nothing is returned while the game sits idle: when wait seconds pass with nothing to report, the result is "nothing happened".
 		\\The first call returns at once with now.
@@ -191,12 +191,18 @@ fn copyWithoutChoices(message: *const json.Json, object: c_int, depth: u8, out: 
 
 const plain_buttons = [_][]const u8{ "OK", "Done", "Leave", "Cancel" };
 
-/// Whether a chose event picked a button such as "1 - OK.", whose name is one of plain_buttons.
+/// Whether a chose event picked a button such as "1 - OK.", whose name is one of plain_buttons, or a button without a
+/// label, such as the arrows that step through the items in the item information window.
 fn isPlainButton(message: *const json.Json, event: c_int) bool {
 	var label: [64]u8 = undefined;
-	const length = message.string(message.get(event, "label"), &label);
+	const index = message.get(event, "label");
 
-	if (length <= 0)
+	if (index < 0)
+		return false;
+	const length = message.string(index, &label);
+	if (length == 0)
+		return true;
+	if (length < 0)
 		return false;
 	var text: []const u8 = label[0..@intCast(length)];
 	// The button's key comes first, as in "1 - OK.".
@@ -390,8 +396,14 @@ fn due(time: u32) bool {
 	if (!reported)
 		return now.length > 0 or running == false;
 	// While the party walks about with nothing else happening, now and then a result says where it is.
-	return now.length > 0 and running == true and !std.mem.eql(u8, position.items(), result_position.items()) and
-		time -% result_time >= place_interval;
+	return now.length > 0 and running == true and !inCombat() and
+		!std.mem.eql(u8, position.items(), result_position.items()) and time -% result_time >= place_interval;
+}
+
+/// Whether the game is in combat. In combat, results leave out the now line: the log tells each move, and now would
+/// change with every one of them.
+fn inCombat() bool {
+	return std.mem.indexOf(u8, now.items(), "\"mode\":\"combat\"") != null;
 }
 
 // A result is text, a line for each event and a last line for now: a model reads it as well as JSON, without the
@@ -431,6 +443,10 @@ fn appendValue(message: *const json.Json, index: c_int, out: *json.Buffer) void 
 			while (message.element(index, element) >= 0) : (element += 1) {
 				if (message.typeOf(message.element(index, element)) != .number)
 					numbers = false;
+			}
+			if (element == 0) {
+				out.append("none");
+				return;
 			}
 			if (numbers) {
 				out.append(rawValue(message, index));
@@ -657,7 +673,8 @@ fn respond(time: u32) void {
 		newLine(&text);
 		text.append(std.fmt.bufPrint(&number, "({d} events missed)", .{missed}) catch unreachable);
 	}
-	if (telling and now.length > 0) {
+	// The first result has now even in combat, so that the session knows where the party is.
+	if (telling and now.length > 0 and (sent_now.length == 0 or !inCombat())) {
 		appendNow(&text);
 		sent_now.clear();
 		sent_now.append(now.items());
