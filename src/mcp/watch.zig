@@ -946,6 +946,24 @@ fn appendTraining(message: *const json.Json, event: c_int, out: *json.Buffer) vo
 		out.append(std.fmt.bufPrint(&number, " Paid {d} gold.", .{paid}) catch unreachable);
 }
 
+/// An item identified for a fee: "Garrick's Necklace is identified as Health Charm. Paid 15 gold, 7589 left.".
+fn appendIdentified(message: *const json.Json, event: c_int, out: *json.Buffer) void {
+	var number: [64]u8 = undefined;
+	const gold = message.int(message.get(event, "gold"), -1);
+
+	if (message.get(event, "by") >= 0) {
+		appendString(message, message.get(event, "by"), out);
+		out.append("'s ");
+	}
+	appendString(message, message.get(event, "name"), out);
+	out.append(" is identified as ");
+	appendString(message, message.get(event, "as"), out);
+	out.append(std.fmt.bufPrint(&number, ". Paid {d} gold", .{message.int(message.get(event, "paid"), 0)}) catch unreachable);
+	if (gold >= 0)
+		out.append(std.fmt.bufPrint(&number, ", {d} left", .{gold}) catch unreachable);
+	out.append(".");
+}
+
 /// A purchase or a sale: "Garrick buys Bread for 7 gold.", "Wren sells Iron Chain Mail for 270 gold.", with the
 /// shop's own line where it says more than that an item was bought, such as "Paid 20 gold: You pay the healer.".
 fn appendTrade(message: *const json.Json, event: c_int, purchase: bool, out: *json.Buffer) void {
@@ -1125,6 +1143,8 @@ fn appendEvent(message: *const json.Json, event: c_int, out: *json.Buffer) void 
 		return appendInventory(message, event, out);
 	if (std.mem.eql(u8, kind, "training"))
 		return appendTraining(message, event, out);
+	if (std.mem.eql(u8, kind, "identified"))
+		return appendIdentified(message, event, out);
 	// A conversation doesn't outlast the game.
 	if (std.mem.eql(u8, kind, "game"))
 		endConversation();

@@ -590,7 +590,7 @@ void write_conversation(struct json_writer *out)
 		write_talk_text(out, GAME_I16(TALK_TEXT_2), 1);
 	json_array_end(out);
 	/* After the identification service is chosen, the identify tool works until the conversation ends. */
-	if (GAME_I16(INVENTORY_PAGE) == 2) {
+	if (GAME_I16(INVENTORY_PAGE) == INVENTORY_PAGE_IDENTIFY) {
 		json_key(out, "identify_fee");
 		json_write_int(out, GAME_I16(IDENTIFY_FEE));
 	}

@@ -485,15 +485,18 @@ struct lift {
 };
 static struct lift lifted;
 
-/* The calls of the item routines that are running: the kind, the arguments, and the mode, cursor and lift as each began. */
-#define ITEM_CALLS 8
+/*
+ * The calls of the routines that events.c follows that are running: the
+ * kind, the arguments, and the mode, cursor and lift as each began.
+ */
+#define EVENT_CALLS 8
 static struct {
 	int kind, mode;
 	uint32_t arguments[6];
 	struct game_item cursor;
 	struct lift lifted;
-} item_calls[ITEM_CALLS];
-static int item_call_count;
+} event_calls[EVENT_CALLS];
+static int event_call_count;
 
 /* How much of an item a move tells of: a stack's size or a wand's charges, or 1. */
 static int amount_of(const struct game_item *item)
@@ -646,8 +649,56 @@ static void record_training(void)
 	event_end();
 }
 
+/*
+ * Paid identification, the service a conversation offers: on the inventory's
+ * identify page, the click handler pays the fee (0x443AB0) and, when the
+ * party had it, marks the item identified (0x4422C0), as the identify tool
+ * does. identify_paid holds the fee from that payment until the item is
+ * marked, so that Item Lore, which marks items too, isn't taken for it; the
+ * game writes nothing to the log for either.
+ */
+static int identify_paid;
+
+/* Writes an item identified for a fee: whose it is, its name before and after, the fee and the gold left. */
+static void record_identified(const struct game_item *slot)
+{
+	uintptr_t address = (uintptr_t)slot;
+	struct game_item item = load_item(slot), known = item;
+	char before[GAME_TEXT_SIZE(ITEM_TYPE_NAME_SIZE)], after[GAME_TEXT_SIZE(ITEM_TYPE_NAME_SIZE)];
+	struct json_writer *out;
+	int pc = -1;
+
+	if (address >= CREATURES && address < CREATURES + PARTY_SIZE * CREATURE_SIZE)
+		pc = (int)((address - CREATURES) / CREATURE_SIZE);
+	known.flags |= ITEM_IDENTIFIED;
+	item_name(&item, before, sizeof(before));
+	item_name(&known, after, sizeof(after));
+	out = party_event_begin("identified");
+	json_key(out, "name");
+	json_write_string(out, before);
+	json_key(out, "as");
+	json_write_string(out, after);
+	if (pc >= 0) {
+		json_key(out, "by");
+		write_member_name(out, pc);
+	}
+	json_key(out, "paid");
+	json_write_int(out, identify_paid);
+	json_key(out, "gold");
+	json_write_int(out, GAME_I16(GOLD));
+	event_end();
+}
+
 void event_call_entered(int kind, const uint32_t *stack)
 {
+	if (kind == HOOK_SET_IDENTIFIED) {
+		const struct game_item *item = (const struct game_item *)(uintptr_t)stack[1];
+
+		if (identify_paid && item && (stack[2] & 0xFF) == 1 && !(load_item(item).flags & ITEM_IDENTIFIED))
+			record_identified(item);
+		identify_paid = 0;
+		return;
+	}
 	/* Done keeps what the visit bought; Cancel puts the backups back, and looking or creating a character buys nothing. */
 	if (kind == HOOK_CLOSE_CHARACTER_SCREEN) {
 		if ((int16_t)stack[1] == 0 && GAME_I16(CHARACTER_SCREEN_MODE) == CHARACTER_SCREEN_TRAINING)
@@ -665,14 +716,14 @@ void event_call_entered(int kind, const uint32_t *stack)
 		}
 		return;
 	}
-	if (item_call_count < ITEM_CALLS) {
-		item_calls[item_call_count].kind = kind;
-		item_calls[item_call_count].mode = GAME_I16(MODE);
-		memcpy(item_calls[item_call_count].arguments, stack + 1, sizeof(item_calls[0].arguments));
-		item_calls[item_call_count].cursor = cursor_item();
-		item_calls[item_call_count].lifted = lifted;
+	if (event_call_count < EVENT_CALLS) {
+		event_calls[event_call_count].kind = kind;
+		event_calls[event_call_count].mode = GAME_I16(MODE);
+		memcpy(event_calls[event_call_count].arguments, stack + 1, sizeof(event_calls[0].arguments));
+		event_calls[event_call_count].cursor = cursor_item();
+		event_calls[event_call_count].lifted = lifted;
 	}
-	item_call_count++;
+	event_call_count++;
 }
 
 /*
@@ -685,16 +736,16 @@ void event_call_returned(int kind, int returned, uint32_t result)
 {
 	struct game_item cursor = cursor_item();
 
-	if (item_call_count == 0)
+	if (event_call_count == 0)
 		return;
-	item_call_count--;
-	if (item_call_count >= ITEM_CALLS || !returned)
+	event_call_count--;
+	if (event_call_count >= EVENT_CALLS || !returned)
 		return;
 	{
-		const uint32_t *arguments = item_calls[item_call_count].arguments;
-		const struct lift *lift = &item_calls[item_call_count].lifted;
-		const struct game_item before = item_calls[item_call_count].cursor;
-		int mode = item_calls[item_call_count].mode;
+		const uint32_t *arguments = event_calls[event_call_count].arguments;
+		const struct lift *lift = &event_calls[event_call_count].lifted;
+		const struct game_item before = event_calls[event_call_count].cursor;
+		int mode = event_calls[event_call_count].mode;
 
 		switch (kind) {
 		case HOOK_PICK_UP: {
@@ -765,6 +816,14 @@ void event_call_returned(int kind, int returned, uint32_t result)
 				add_move(MOVE_UNEQUIPPED, &lift->item, lift->member, lift->member, amount_of(&lift->item));
 			lifted.active = 0;
 			break;
+		case HOOK_PAY_GOLD: {
+			int amount = (int16_t)arguments[0];
+
+			/* Only the identification fee, paid on the identify page, comes before an item marked identified. */
+			if ((result & 0xFF) && GAME_I16(INVENTORY_PAGE) == INVENTORY_PAGE_IDENTIFY && amount == GAME_I16(IDENTIFY_FEE))
+				identify_paid = amount;
+			break;
+		}
 		}
 	}
 }
@@ -934,6 +993,8 @@ void record_events(void)
 
 	if (!started)
 		last_log = transcript_position();
+	/* A click pays the fee and marks the item before the game waits for input again. */
+	identify_paid = 0;
 	/* A fight keeps the tile where it began; its moves are on the combat map, and the log tells them. */
 	if (mode == MODE_OUTDOORS || mode == MODE_TOWN) {
 		party_position(&place_x, &place_y);

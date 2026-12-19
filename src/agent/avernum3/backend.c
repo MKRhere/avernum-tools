@@ -316,6 +316,15 @@ static struct hook function_hooks[] = {
 	/* Close the character screen, for the training event: (cancel), 0 for Done, 1 for Cancel. */
 	{.function = 0x416240u, .start = {0x55, 0x89, 0xE5, 0x53, 0x56}, .length = 5, .enter = function_entered,
 		.data = HOOK_CLOSE_CHARACTER_SCREEN},
+	/*
+	 * For the identified event: pay gold, (amount, print), returning 1 when
+	 * the party had it; and mark an item identified, (item, on), which has no
+	 * frame and reads its arguments off the stack.
+	 */
+	{.function = 0x443AB0u, .start = {0x55, 0x89, 0xE5, 0x8B, 0x4D, 0x08}, .length = 6, .enter = function_entered,
+		.exit = function_returned, .data = HOOK_PAY_GOLD},
+	{.function = 0x4422C0u, .start = {0x8B, 0x4C, 0x24, 0x04, 0x80, 0x7C, 0x24, 0x08, 0x01}, .length = 9,
+		.enter = function_entered, .data = HOOK_SET_IDENTIFIED},
 };
 #define FUNCTION_HOOK_COUNT (sizeof(function_hooks) / sizeof(function_hooks[0]))
 static int functions_patched;

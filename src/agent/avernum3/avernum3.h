@@ -99,7 +99,8 @@ struct json_writer *party_event_begin(const char *kind);
 /*
  * A call of a routine that events.c follows starts, with its stack, and
  * returns, with what it returned: the item routines, for the inventory event,
- * and the character screen's close, for the training event.
+ * the character screen's close, for the training event, and paying gold and
+ * marking an item identified, for the identified event.
  */
 void event_call_entered(int kind, const uint32_t *stack);
 void event_call_returned(int kind, int returned, uint32_t result);
@@ -413,8 +414,13 @@ enum hook_kind {
 	HOOK_LOG, HOOK_LOG_FLAGGED, HOOK_DAMAGE, HOOK_KILL, HOOK_HEAL, HOOK_EFFECT, HOOK_MELEE, HOOK_MISSILE,
 	HOOK_SPELL, HOOK_SPECIAL, HOOK_MONSTER_TURN, HOOK_UPKEEP, HOOK_ROUND, HOOK_STEP, HOOK_PARTY_MOVE, HOOK_SUMMON,
 	HOOK_GET_ITEMS, HOOK_LOOK,
-	/* The item routines and the character screen's close, which go to events.c rather than the transcript. */
+	/*
+	 * The item routines, the character screen's close, and paying gold and
+	 * marking an item identified, which go to events.c rather than the
+	 * transcript.
+	 */
 	HOOK_PICK_UP, HOOK_GIVE, HOOK_EQUIP, HOOK_DROP, HOOK_RELEASE, HOOK_USE_CHARGE, HOOK_CLOSE_CHARACTER_SCREEN,
+	HOOK_PAY_GOLD, HOOK_SET_IDENTIFIED,
 };
 #define FIRST_EVENT_HOOK HOOK_PICK_UP
 void transcript_enter(int kind, const uint32_t *stack);

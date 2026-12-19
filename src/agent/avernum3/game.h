@@ -93,6 +93,7 @@
 #define REPUTATION_NAMES 1600
 /* i16: the inventory page: 0 normal, 2 identify, 3..5 sell. */
 #define INVENTORY_PAGE 0xC6C352u
+#define INVENTORY_PAGE_IDENTIFY 2
 /* i16: the fee of the identification service. */
 #define IDENTIFY_FEE 0xC6C390u
 

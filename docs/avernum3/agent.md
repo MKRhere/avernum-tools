@@ -524,4 +524,9 @@ Opening the character screen (`0x415F40(mode, member)`) backs up every member's 
 `0x416240(cancel)` closes it, restoring the backups for Cancel (1).
 So the `training` event comes from a hook at the start of `0x416240`: for Done (0) in mode 1, each level that differs from its backup, the member's skill points left and the gold paid, with the level with the bonuses of items and traits (+0x16) that the screen shows.
 
+Paid identification writes nothing to the log either; the conversation only says "You have an item identified.".
+On the inventory's identify page (2), which talk node type 16 opens with the fee in its first argument, the click handler's ID button pays the fee with `0x443AB0(amount, print)` and, when the party had it, marks the item with `0x4422C0(item, 1)`, which Item Lore uses too.
+So the `identified` event comes from hooks on both: a payment that returns 1 on the identify page for exactly the fee notes it, and the next marking of an unidentified item writes the event, with the item's name before and after, whose it is, the fee and the gold left.
+The note is cleared each time the game waits for input, so it can't reach an Item Lore marking later.
+
 After an action that takes time, the game's click handler runs the tail at `0x491C3D`, which the agent repeats in `after_action`.
