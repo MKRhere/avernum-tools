@@ -144,6 +144,38 @@ struct save_lines {
 	DWORD path, path_size;
 };
 
+/* A routine to hook: its address and its first bytes, whole instructions that can run anywhere. */
+struct hooked_routine {
+	DWORD address;
+	BYTE start[10];
+	BYTE length;
+};
+
+/*
+ * Where a game completes quests, so that its message log can tell a completed
+ * quest and its reward in one line. set(quest, state, print) adds a quest
+ * (state 1) or completes it (state 0), and writes "A quest has been
+ * completed." with log(text, flag). The game's scripts are routines written
+ * case by case, and each gives a quest's reward in the same call that
+ * completes it, before or after: gold(amount, print) writes "You get 100
+ * coins." with line(text..., amount, text), and experience(amount, print)
+ * "You all gain experience. (150)", followed by "Garrick is now level 27!"
+ * for each member who goes up a level, and reputation(change) "Your
+ * reputation has just increased. (54)" with coloured_line(text..., amount,
+ * text, colour).
+ */
+struct quest_lines {
+	/* The routines that complete quests. */
+	const struct hooked_routine *scripts;
+	size_t script_count;
+	struct hooked_routine set;
+	/* The calls that write the completed quest, the gold, the experience, the level and the reputation lines. */
+	DWORD completed_line, gold_line, experience_line, level_line, reputation_line;
+	DWORD log, line, coloured_line;
+	/* The party's reputation (i16), and the string resource of quest 0's name. */
+	DWORD reputation, quest_names;
+};
+
 /* What differs between the games. */
 struct game {
 	const char *main_class;
@@ -159,6 +191,8 @@ struct game {
 	const struct carry_refusal *carry_refusal;
 	/* NULL for a game whose save and load lines the DLL leaves as they are. */
 	const struct save_lines *save_lines;
+	/* NULL for a game whose quest and reward lines the DLL leaves as they are. */
+	const struct quest_lines *quest_lines;
 };
 
 static const struct game *game;
@@ -1920,6 +1954,30 @@ static const struct save_lines avernum3_save_lines = {
 	0x4B8F3C, 0x400,
 };
 
+static const struct hooked_routine avernum3_quest_scripts[] = {
+	{0x4028F0, {0x55, 0x89, 0xE5, 0x53, 0x56}, 5},
+	{0x404CD0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6},
+	{0x405BD0, {0x55, 0x89, 0xE5, 0x83, 0xEC, 0x08}, 6},
+	/* Conversation nodes, and the conversation scripts that some of them run (0x41A2B0). */
+	{0x4190D0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6},
+	{0x41A2B0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6},
+	{0x448960, {0x55, 0x89, 0xE5, 0x80, 0x3D, 0x98, 0xEE, 0xC5, 0x00, 0x00}, 10},
+	{0x44C040, {0x55, 0x89, 0xE5, 0x53, 0x56}, 5},
+	{0x457190, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6},
+	{0x46DC00, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6},
+	{0x4729D0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6},
+	{0x485040, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xEC, 0x08}, 7},
+	{0x488420, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6},
+};
+
+static const struct quest_lines avernum3_quest_lines = {
+	avernum3_quest_scripts, sizeof(avernum3_quest_scripts) / sizeof(avernum3_quest_scripts[0]),
+	{0x4838D0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6},
+	0x483934, 0x443A90, 0x47B1CD, 0x47B45E, 0x47DA02,
+	0x4A58A0, 0x4A56D0, 0x4A5750,
+	0xC5CA9C, 600,
+};
+
 static const struct game avernum3 = {
 	"Avernum 3", "Avernum 3 Dialogs",
 	avernum3_patches, sizeof(avernum3_patches) / sizeof(avernum3_patches[0]),
@@ -1927,6 +1985,7 @@ static const struct game avernum3 = {
 	&avernum3_item_lore,
 	&avernum3_carry_refusal,
 	&avernum3_save_lines,
+	&avernum3_quest_lines,
 };
 
 /*
@@ -2247,6 +2306,242 @@ static void start_save_lines(const struct save_lines *save)
 	redirect_call(save->loaded, save->log, loaded_line);
 }
 
+/*
+ * A completed quest and its reward come as one line: "Quest completed: Get
+ * Research Books. Reward: 100 coins, 150 experience each, reputation +1.", in
+ * place of "A quest has been completed." and the lines of the reward. While a
+ * script routine runs, the reward lines and the level lines are held back; as
+ * the outermost one returns, the line goes to the log if a quest was
+ * completed, followed by the level lines, and otherwise the held lines go as
+ * the game wrote them.
+ */
+#define QUEST_SCRIPTS 16
+#define HELD_LINES 32
+#define COMPLETED_QUESTS 8
+
+enum reward { REWARD_GOLD, REWARD_EXPERIENCE, REWARD_LEVEL, REWARD_REPUTATION };
+
+/* A reward line held back: what it gives, and the arguments of the call that writes it. */
+struct held_line {
+	enum reward reward;
+	DWORD arguments[7];
+};
+
+typedef void (__cdecl *line_function)(DWORD, DWORD, DWORD, DWORD, DWORD, DWORD);
+typedef void (__cdecl *coloured_line_function)(DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD);
+
+static struct hook quest_script_hooks[QUEST_SCRIPTS], quest_set_hook;
+/* How many script routines the game is inside, and the quest that set last started on. */
+static int quest_depth;
+static int quest_number;
+/* While a script runs: the held lines, the quests completed and their line's flag, and the reputation as it started. */
+static struct held_line held_lines[HELD_LINES];
+static int held_count;
+static int completed_quests[COMPLETED_QUESTS];
+static int completed_count, completed_flag;
+static int reputation_before;
+
+static int party_reputation(void)
+{
+	return *(const short *)(DWORD_PTR)game->quest_lines->reputation;
+}
+
+static void write_held_line(const struct held_line *held)
+{
+	const DWORD *a = held->arguments;
+
+	if (held->reward == REWARD_GOLD)
+		((line_function)(DWORD_PTR)game->quest_lines->line)(a[0], a[1], a[2], a[3], a[4], a[5]);
+	else
+		((coloured_line_function)(DWORD_PTR)game->quest_lines->coloured_line)(a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
+}
+
+/* Holds a reward line while a script runs, or else writes it. */
+static void hold_line(enum reward reward, const DWORD arguments[7])
+{
+	struct held_line held;
+
+	held.reward = reward;
+	memcpy(held.arguments, arguments, sizeof(held.arguments));
+	if (quest_depth == 0 || held_count == HELD_LINES) {
+		write_held_line(&held);
+		return;
+	}
+	held_lines[held_count++] = held;
+}
+
+static void __cdecl gold_line(DWORD a, DWORD b, DWORD c, DWORD d, DWORD amount, DWORD e)
+{
+	DWORD arguments[7] = {a, b, c, d, amount, e, 0};
+
+	hold_line(REWARD_GOLD, arguments);
+}
+
+static void __cdecl experience_line(DWORD a, DWORD b, DWORD c, DWORD d, DWORD amount, DWORD e, DWORD colour)
+{
+	DWORD arguments[7] = {a, b, c, d, amount, e, colour};
+
+	hold_line(REWARD_EXPERIENCE, arguments);
+}
+
+/* The name argument points at the member's record, which doesn't change before the line goes out. */
+static void __cdecl level_line(DWORD a, DWORD name, DWORD b, DWORD c, DWORD level, DWORD d, DWORD colour)
+{
+	DWORD arguments[7] = {a, name, b, c, level, d, colour};
+
+	hold_line(REWARD_LEVEL, arguments);
+}
+
+static void __cdecl reputation_line(DWORD a, DWORD b, DWORD c, DWORD d, DWORD total, DWORD e, DWORD colour)
+{
+	DWORD arguments[7] = {a, b, c, d, total, e, colour};
+
+	hold_line(REWARD_REPUTATION, arguments);
+}
+
+static int __cdecl quest_set_entered(struct hook *hook, uint32_t *stack)
+{
+	quest_number = (short)stack[1];
+	return 0;
+}
+
+/* Replaces "A quest has been completed.": in a script, the quest is noted for the line written as it returns. */
+static void __cdecl completed_line(const char *text, int flag)
+{
+	if (quest_depth > 0 && completed_count < COMPLETED_QUESTS) {
+		completed_quests[completed_count++] = quest_number;
+		completed_flag = flag;
+		return;
+	}
+	((void (__cdecl *)(const char *, int))(DWORD_PTR)game->quest_lines->log)(text, flag);
+}
+
+/* Appends text to out, which holds size bytes, cutting it short where it doesn't fit. */
+static void append_text(char *out, size_t size, const char *text)
+{
+	size_t length = strlen(out);
+
+	if (length + 1 < size)
+		lstrcpynA(out + length, text, (int)(size - length));
+}
+
+/* Writes "Quest completed: <name> Reward: <reward>." to the log, in lines of at most LOG_LINE_LENGTH characters. */
+static void write_quest_completed(void)
+{
+	const struct quest_lines *quests = game->quest_lines;
+	char sentence[1024], name[256], part[64], line[LOG_LINE_LENGTH + 1];
+	const char *at = sentence;
+	int gold = 0, experience = 0, parts = 0, i;
+	int reputation = party_reputation() - reputation_before;
+
+	lstrcpynA(sentence, completed_count > 1 ? "Quests completed:" : "Quest completed:", sizeof(sentence));
+	for (i = 0; i < completed_count; i++) {
+		size_t length;
+		char *mark;
+
+		if (LoadStringA(GetModuleHandleW(NULL), quests->quest_names + completed_quests[i], name, sizeof(name)) <= 0)
+			wsprintfA(name, "quest %d", completed_quests[i]);
+		/* The game's texts write quotation marks as '_'. */
+		for (mark = name; *mark; mark++) {
+			if (*mark == '_')
+				*mark = '"';
+		}
+		length = strlen(name);
+		while (length > 0 && name[length - 1] == ' ')
+			name[--length] = 0;
+		append_text(sentence, sizeof(sentence), " ");
+		append_text(sentence, sizeof(sentence), name);
+		if (length > 0 && name[length - 1] != '.')
+			append_text(sentence, sizeof(sentence), ".");
+	}
+	for (i = 0; i < held_count; i++) {
+		/* The game takes the amount as 16 bits. */
+		short amount = (short)held_lines[i].arguments[4];
+
+		if (held_lines[i].reward == REWARD_GOLD)
+			gold += amount;
+		else if (held_lines[i].reward == REWARD_EXPERIENCE)
+			experience += amount;
+	}
+	if (gold != 0) {
+		wsprintfA(part, "%s%d coins", parts++ ? ", " : " Reward: ", gold);
+		append_text(sentence, sizeof(sentence), part);
+	}
+	if (experience != 0) {
+		wsprintfA(part, "%s%d experience each", parts++ ? ", " : " Reward: ", experience);
+		append_text(sentence, sizeof(sentence), part);
+	}
+	if (reputation != 0) {
+		wsprintfA(part, "%sreputation %s%d", parts++ ? ", " : " Reward: ", reputation > 0 ? "+" : "", reputation);
+		append_text(sentence, sizeof(sentence), part);
+	}
+	if (parts > 0)
+		append_text(sentence, sizeof(sentence), ".");
+	while (next_log_line(sentence, &at, line))
+		((void (__cdecl *)(const char *, int))(DWORD_PTR)quests->log)(line, completed_flag);
+}
+
+static int __cdecl quest_script_entered(struct hook *hook, uint32_t *stack)
+{
+	if (quest_depth++ == 0) {
+		held_count = 0;
+		completed_count = 0;
+		reputation_before = party_reputation();
+	}
+	return 1;
+}
+
+static void __cdecl quest_script_returned(struct hook *hook, int returned)
+{
+	int i;
+
+	if (--quest_depth > 0)
+		return;
+	if (completed_count > 0)
+		write_quest_completed();
+	for (i = 0; i < held_count; i++) {
+		if (completed_count == 0 || held_lines[i].reward == REWARD_LEVEL)
+			write_held_line(&held_lines[i]);
+	}
+	held_count = 0;
+	completed_count = 0;
+}
+
+static void start_quest_lines(const struct quest_lines *quests)
+{
+	struct hook set = {.function = quests->set.address, .length = quests->set.length, .enter = quest_set_entered};
+	size_t i, installed = 0;
+
+	if (quests->script_count > QUEST_SCRIPTS)
+		return;
+	memcpy(set.start, quests->set.start, quests->set.length);
+	quest_set_hook = set;
+	if (!hook_install(&quest_set_hook))
+		return;
+	for (i = 0; i < quests->script_count; i++) {
+		struct hook script = {.function = quests->scripts[i].address, .length = quests->scripts[i].length,
+			.enter = quest_script_entered, .exit = quest_script_returned};
+
+		memcpy(script.start, quests->scripts[i].start, quests->scripts[i].length);
+		quest_script_hooks[i] = script;
+		if (!hook_install(&quest_script_hooks[i]))
+			break;
+		installed++;
+	}
+	/* Without every script routine, a reward could go out without its quest; the lines stay as they are. */
+	if (installed < quests->script_count) {
+		for (i = 0; i < installed; i++)
+			hook_remove(&quest_script_hooks[i]);
+		hook_remove(&quest_set_hook);
+		return;
+	}
+	redirect_call(quests->completed_line, quests->log, completed_line);
+	redirect_call(quests->gold_line, quests->line, gold_line);
+	redirect_call(quests->experience_line, quests->coloured_line, experience_line);
+	redirect_call(quests->level_line, quests->coloured_line, level_line);
+	redirect_call(quests->reputation_line, quests->coloured_line, reputation_line);
+}
+
 static void start(HINSTANCE instance, const struct game *started)
 {
 	game = started;
@@ -2291,6 +2586,8 @@ static void start(HINSTANCE instance, const struct game *started)
 		start_carry_refusal(game->carry_refusal);
 	if (game->save_lines)
 		start_save_lines(game->save_lines);
+	if (game->quest_lines)
+		start_quest_lines(game->quest_lines);
 }
 
 void avernum1_window_start(HINSTANCE instance)

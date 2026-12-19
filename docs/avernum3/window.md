@@ -20,7 +20,8 @@ The window behaviour and the tool results come from running a copy of the game o
 12. Item Lore
 13. Refused items
 14. Saving and loading
-15. Existing tools
+15. Quests
+16. Existing tools
 
 ## 1. Executable
 
@@ -180,7 +181,30 @@ Both write the line after the file is saved or loaded, when `0x4B8F3C` (1024 byt
 
 So that the log names the file, `gdi.c` replaces both calls: "Save: Game saved to test-party.sav." and "Load: Game loaded from test-party.sav.", with the file's name without its folder, cut into lines of at most 69 characters like the Item Lore line.
 
-## 15. Existing tools
+## 15. Quests
+
+`0x4838D0(quest, state, print)` adds a quest (state 1) or completes it (state 0), and keeps each quest's status in `0xC65F8C` (a byte for each of 100 quests: 0, 1 current, 2 completed).
+It writes "A quest has been added to your list." or "A quest has been completed." (`0x483934`) without naming the quest; the quest's name is string resource 600 plus its number.
+
+The game has no table of rewards.
+The routines that complete quests are scripts written case by case: the conversation scripts (`0x41A2B0`, which talk node type 24 runs with the node's first argument), the conversation nodes themselves (`0x4190D0`; type 15 adds quest *n*, or completes quest *n* − 100), and the town and outdoor scripts (`0x4028F0`, `0x404CD0`, `0x405BD0`, `0x448960`, `0x44C040`, `0x457190`, `0x46DC00`, `0x4729D0`, `0x485040`, `0x488420`).
+A case gives the quest's reward in the same call that completes it, before or after, from these:
+
+| Routine | Line | Flag |
+|---|---|---|
+| `0x443A30(amount, print)`, gold | "You get 100 coins." through `0x4A56D0` (`0x443A90`) | 0, black |
+| `0x47B1A0(amount, print)`, experience for each member | "You all gain experience. (150)" through `0x4A5750` (`0x47B1CD`), then "Garrick is now level 27!" for each member who goes up a level (`0x47B45E`) | 2, blue |
+| `0x47D990(change)`, reputation, kept between 0 and 100 at `0xC5CA9C` | "Your reputation has just increased. (54)" through `0x4A5750` (`0x47DA02`) | 2, blue |
+
+The quest lines have flag 3, magenta; flag 1 is red and flag 4 dark green (`0x4A59B0`).
+
+So that one line tells a completed quest and its reward, `gdi.c` hooks the script routines and `0x4838D0`, and replaces the calls in the table and the completed quest's line.
+While a script routine runs, the reward and level lines are held back, and a completed quest is noted.
+As the outermost one returns, a completed quest goes to the log as "Quest completed: Meet Empress Prazac. Reward: 250 experience each, reputation +2." with flag 3, followed by the level lines; without one, the held lines go as the game wrote them.
+The reputation in the line is the change the script made, after the game kept it between 0 and 100.
+Other lines of a script, such as an item the party gets, go to the log as the game writes them, before the quest's line.
+
+## 16. Existing tools
 
 Tested on 2026-12-01.
 Each run used "Avernum takes up full screen" on.
