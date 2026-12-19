@@ -23,7 +23,7 @@ When the game's message queue is empty there, the game has finished with everyth
 The core runs requests at that point, and the backend hands the game queued keys one message at a time, so none is lost to the game's key-repeat limit or its input flushes.
 
 At the same point, `src/agent/avernum3/events.c` records the events that the `watch` tool reports, by comparing the game's state with what it saw the time before.
-New lines in the message log (`LOG_NEXT`, `0x4CC638`) other than "You switch places." are one event, and so is a change of the mode, the area under the map, the dialog or conversation on screen, a party member's status, the current quests, or a beam puzzle ("Beams" in section 6).
+New lines of the transcript (below) other than routine ones, such as "You switch places.", are one event, and so is a change of the mode, the area under the map, the dialog or conversation on screen, a party member's status, the current quests, or a beam puzzle ("Beams" in section 6).
 The dialog, the conversation and the quests are compared as the JSON that `state` writes for them, since their texts change in place.
 The snapshot that goes with the events is the summary that actions return, with the enemies' names in combat; it is written again with each event, when the turn, the position, the mode, the screen or in combat the acting creature or its action points change, and otherwise once a second.
 The quests are compared with each event and once a second.
@@ -35,6 +35,34 @@ Unloading the agent puts the original code back.
 
 For `automap`, the agent has the game redraw its AutoMap once into bitmaps of the agent's own, by pointing the game's panel surface and window DC at them for the length of the call.
 It then puts back everything the drawing touches, so the screen and the game's own AutoMap stay as they were.
+
+### The transcript
+
+Results and `watch` give the message log as the transcript (`src/agent/avernum3/combat.c`), which adds what the game's lines leave out.
+For it, the backend hooks the start of the game's two log functions and of the functions that change creatures.
+A jump replaces each function's first instructions and leads to a stub, which tells `combat.c` of the call with its stack, runs the replaced instructions and jumps on into the function.
+For a hook around a function, the stub also swaps the return address for an exit of its own, so `combat.c` hears when the call returns and reads in memory what the call changed.
+All the hooked functions are cdecl and return with a plain `ret`, so the hooks need no knowledge of their arguments.
+Unloading the agent puts the original instructions back.
+The agent's own checks, such as whether a walk met a message, read the game's ring of lines, which the transcript's additions would confuse.
+
+| Address | Function |
+|---|---|
+| `0x4A57D0`, `0x4A58A0` | write a log line, `(text)` and `(text, flag)`, as `"%-69.69s"`; they write nothing while the byte at `0x4CC744` is 0, and the second also before a game is under way (mode below 10) |
+| `0x47BF60` | damage a creature, `(creature, amount, type, ...)`, writing "takes N damage from fire." and the like |
+| `0x47CB40` | the death check: kills each living creature below 0 health with `0x47CBC0(creature, 3, 1)` below −25 and `(creature, 2, 1)` otherwise |
+| `0x47CBC0` | kill a creature, `(creature, kind, flag)`; for a party member it shows the death window before it returns |
+| `0x479AC0` | heal a creature |
+| `0x479CA0` to `0x47BD60` | put an effect on a creature: bless and curse (`0x479CA0`), sleep (`0x47A050`), paralysis (`0x47A1F0`), charm (`0x47A330`), slow and haste (`0x47A420`), webs (`0x47A530`), acid (`0x47A640`), forcecage (`0x47A8E0`), dumbfounding, terror, regeneration and others (`0x47AC90`), poison (`0x47BD60`), and the resistances (`0x479DB0`, `0x479EC0`); the creature is among the first three arguments, at a place that differs |
+| `0x40A770`, `0x40B970` | attack in melee and with a missile, `(attacker, target)`; the free attacks of the move code (`0x47F970`) call `0x40A770` from `0x47FA1D` |
+| `0x411240`, `0x40FF10`, `0x40C700` | cast a spell or use an item's, a monster's special ability, and a monster's turn |
+| `0x40DEE0` | a creature's upkeep as its turn starts, `(creature)`: effects count down, poison, acid and regeneration |
+| `0x40DD70` | start a round, writing "Starting new round." |
+| `0x46D840`, `0x47F440` | a creature's step, `(creature, position, dx, dy)`, and the party's move |
+| `0x45F410` | summon a creature |
+
+The game writes the line for a hit after the damage, so the transcript holds the lines a hooked call writes until the outermost one returns, then puts each death and the health a hit left after the line that tells it.
+A creature the party summons has attitude 0, below the allies' 4 to 9, with the turns it has left at +0x2E0.
 
 ## 2. Input
 

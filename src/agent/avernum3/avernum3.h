@@ -2,6 +2,7 @@
 #ifndef AVERNUM3_H
 #define AVERNUM3_H
 
+#include <stdint.h>
 #include <windows.h>
 
 #include "core.h"
@@ -378,8 +379,34 @@ size_t log_line(unsigned line, char *text, size_t size);
 int action_began_with_screen(void);
 /* Whether a log line says nothing about the game: two party members switching places, a prompt to pick a target, or its cancellation. */
 int log_line_routine(const char *line);
-/* Writes the log lines written since log_position returned start (at most a full ring). */
+/* Writes the transcript's lines written since transcript_position returned start. */
 void write_log_since(struct json_writer *out, unsigned start);
+
+/*
+ * combat.c: the transcript, the message log as results give it, with each
+ * creature's id and what the game's lines leave out of combat. backend.c's
+ * hooks call transcript_enter when a hooked game function starts, with its
+ * stack (the return address, then the arguments), and transcript_exit when a
+ * call of a function hooked around returns.
+ */
+#define TRANSCRIPT_COUNT 256
+#define TRANSCRIPT_LINE_SIZE 640
+enum hook_kind {
+	HOOK_LOG, HOOK_LOG_FLAGGED, HOOK_DAMAGE, HOOK_KILL, HOOK_HEAL, HOOK_EFFECT, HOOK_MELEE, HOOK_MISSILE,
+	HOOK_SPELL, HOOK_SPECIAL, HOOK_MONSTER_TURN, HOOK_UPKEEP, HOOK_ROUND, HOOK_STEP, HOOK_PARTY_MOVE, HOOK_SUMMON,
+};
+void transcript_enter(int kind, const uint32_t *stack);
+void transcript_exit(int kind);
+/* Whether the game's log functions are hooked; without them, the transcript copies the game's ring as it is. */
+void transcript_hooked(int hooked);
+/* The transcript's line written next. */
+unsigned transcript_position(void);
+/* Reads a transcript line, counted round its ring, into text; returns its length. */
+size_t transcript_line(unsigned line, char *text, size_t size);
+/* Whether a line tells a creature's move that the next line before end continues, so that readers leave it out. */
+int transcript_move_continues(unsigned line, unsigned end);
+/* state.c: a status effect's name, such as "slowed" for a negative value of effect 3. */
+const char *condition_name(int effect, int value);
 /* Whether lines other than routine ones were written since start. */
 int log_has_news(unsigned start);
 

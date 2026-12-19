@@ -180,15 +180,16 @@ static int record_change(const char *kind, struct buffer *last, void (*write)(st
 
 static int record_log(void)
 {
-	unsigned next = log_position(), line;
+	unsigned next = transcript_position(), line;
 	struct json_writer *out = NULL;
 
-	for (line = last_log; line != next; line = (line + 1) % LOG_LINE_COUNT) {
-		char text[GAME_TEXT_SIZE(LOG_TEXT_SIZE)];
-		size_t length = log_line(line, text, sizeof(text));
+	for (line = last_log; line != next; line = (line + 1) % TRANSCRIPT_COUNT) {
+		char text[TRANSCRIPT_LINE_SIZE];
+		size_t length = transcript_line(line, text, sizeof(text));
 
 		/* The area event names a town the party enters (record_mode_and_area). */
-		if (!length || log_line_routine(text) || strncmp(text, "Now entering: ", 14) == 0)
+		if (!length || log_line_routine(text) || strncmp(text, "Now entering: ", 14) == 0 ||
+			transcript_move_continues(line, next))
 			continue;
 		if (!out) {
 			out = event_begin("log");
@@ -737,7 +738,7 @@ void record_events(void)
 	int recorded = 0, due, moved, pc, slot, sold;
 
 	if (!started)
-		last_log = log_position();
+		last_log = transcript_position();
 	recorded |= record_log();
 	recorded |= record_mode_and_area();
 	recorded |= record_party();

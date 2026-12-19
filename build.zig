@@ -56,6 +56,7 @@ pub fn build(b: *std.Build) void {
 	agent.root_module.addCSourceFiles(.{
 		.files = &.{
 			"src/agent/avernum3/backend.c",
+			"src/agent/avernum3/combat.c",
 			"src/agent/avernum3/actions.c",
 			"src/agent/avernum3/beams.c",
 			"src/agent/avernum3/towns.c",

@@ -501,6 +501,10 @@ enum terrain_special {
 #define LOG_TEXT_SIZE 0x46
 #define LOG_LINE_COUNT 70
 #define LOG_NEXT 0x4CC638u
+/* Byte: while 0, the game's log functions write nothing (0x4A57D8). */
+#define LOG_ON 0x4CC744u
+/* The return address of the melee attack that the move code gives a creature next to a mover (0x47F970). */
+#define FREE_ATTACK_RETURN 0x47FA22u
 
 /* Skills: 0..3 are Strength, Dexterity, Intelligence and Endurance. */
 #define SKILL_COUNT 30

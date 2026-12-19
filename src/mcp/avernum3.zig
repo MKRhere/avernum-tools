@@ -12,6 +12,7 @@ pub const description = game.Game{
 		\\Plays Avernum 3 (Spiderweb Software, 2002) through an agent inside the running game.
 		\\Call state to see the party and the map, move to walk, and press for the game's keyboard commands.
 		\\Every action returns once the game is ready for input again, with the new message log lines.
+		\\The log gives each creature outside the party its id, as "Rogue Warrior #40", and in combat adds what the game's lines leave out: whom an attack was aimed at, free attacks, the health a hit left, deaths, effects with their turns as they take hold or wear off, healing, the moves of the creatures in sight, and at the start of each round the health and effects of the party, its allies and the enemies.
 		\\A result gives screen only when it isn't normal, or as normal when the action closed a screen or dialog.
 		\\To follow a person playing instead, call watch, and call it again after each result.
 	,

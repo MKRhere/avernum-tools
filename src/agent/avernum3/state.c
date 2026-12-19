@@ -279,6 +279,13 @@ static const struct {
 	{"effect 31", NULL}, {"effect 32", NULL}, {"effect 33", NULL}, {"effect 34", NULL},
 };
 
+const char *condition_name(int effect, int value)
+{
+	if (effect < 0 || effect >= STATUS_EFFECT_COUNT)
+		return "an effect";
+	return value < 0 && conditions[effect].negative ? conditions[effect].negative : conditions[effect].name;
+}
+
 /* Writes "conditions" with the status effects that are on, if any. */
 void write_conditions(struct json_writer *out, const uint8_t *record)
 {
@@ -616,7 +623,8 @@ int log_line_routine(const char *line)
 	 * Picking the targets of a spell: the line after the prompt and a line for
 	 * each target picked. The line that says who cast what tells the outcome.
 	 */
-	if (strncmp(line, "  Hit space (or use up all targets)", 35) == 0 || strncmp(line, "  Target added.", 15) == 0)
+	if (strncmp(line, "  Hit space (or use up all targets)", 35) == 0 || strncmp(line, "  Target added.", 15) == 0 ||
+		strncmp(line, "Cast on which character?", 24) == 0)
 		return 1;
 	/*
 	 * A prompt to pick a space or a target, such as "Talk: Select a friendly
@@ -628,17 +636,18 @@ int log_line_routine(const char *line)
 		ends_with(line, "anceled.") || ends_with(line, "ancelled.");
 }
 
-/* Writes the log lines from line start up to the line the game writes next, without the routine ones. */
+/* Writes the transcript's count lines from line start, without the routine ones and the moves the next line continues. */
 static void write_log_lines(struct json_writer *out, unsigned start, unsigned count)
 {
-	unsigned i;
+	unsigned end = (start + count) % TRANSCRIPT_COUNT, i;
 
 	json_array_begin(out);
 	for (i = 0; i < count; i++) {
-		char line[GAME_TEXT_SIZE(LOG_TEXT_SIZE)];
-		size_t length = log_line(start + i, line, sizeof(line));
+		char line[TRANSCRIPT_LINE_SIZE];
+		unsigned at = (start + i) % TRANSCRIPT_COUNT;
+		size_t length = transcript_line(at, line, sizeof(line));
 
-		if (length && !log_line_routine(line))
+		if (length && !log_line_routine(line) && !transcript_move_continues(at, end))
 			json_write_string_n(out, line, length);
 	}
 	json_array_end(out);
@@ -660,12 +669,12 @@ int log_has_news(unsigned start)
 
 void write_log_since(struct json_writer *out, unsigned start)
 {
-	write_log_lines(out, start, (log_position() + LOG_LINE_COUNT - start) % LOG_LINE_COUNT);
+	write_log_lines(out, start, (transcript_position() + TRANSCRIPT_COUNT - start) % TRANSCRIPT_COUNT);
 }
 
 static void write_log_tail(struct json_writer *out, unsigned count)
 {
-	write_log_lines(out, (log_position() + LOG_LINE_COUNT - count) % LOG_LINE_COUNT, count);
+	write_log_lines(out, (transcript_position() + TRANSCRIPT_COUNT - count) % TRANSCRIPT_COUNT, count);
 }
 
 /* The date as the game shows it under the map, worked out the way 0x42E1D0 does: 5000 turns a day. */

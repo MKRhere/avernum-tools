@@ -518,6 +518,31 @@ fn appendMembers(message: *const json.Json, object: c_int, skip: []const []const
 	}
 }
 
+/// The creature in a line that tells its move, as Avernum 3's agent writes one: "Wren" in "Wren moves to [19,30].".
+fn mover(line: []const u8) ?[]const u8 {
+	const at = std.mem.find(u8, line, " moves to [") orelse return null;
+	return line[0..at];
+}
+
+/// Keeps one line for a creature's moves in a row: the agent writes a line for each of its results, such as each
+/// move call, so steps that the agent told apart come as separate lines.
+fn mergeMove(out: *json.Buffer, line_start: usize) void {
+	const text = out.items();
+	const name = mover(text[line_start..]) orelse return;
+
+	if (line_start == 0)
+		return;
+	const previous_end = line_start - 1;
+	const previous_start = if (std.mem.findScalarLast(u8, text[0..previous_end], '\n')) |newline| newline + 1 else 0;
+	const previous_name = mover(text[previous_start..previous_end]) orelse return;
+	if (!std.mem.eql(u8, name, previous_name))
+		return;
+	const length = text.len - line_start;
+	std.mem.copyForwards(u8, text[previous_start..], text[line_start..]);
+	out.length = previous_start + length;
+	out.data.?[out.length] = 0;
+}
+
 /// Appends a dialog's or conversation's text lines, each after a space, and its other members in brackets.
 fn appendText(message: *const json.Json, body: c_int, out: *json.Buffer) void {
 	const text = message.get(body, "text");
@@ -614,7 +639,9 @@ fn appendEvent(message: *const json.Json, event: c_int, out: *json.Buffer) void 
 
 		while (message.element(event_lines, line) >= 0) : (line += 1) {
 			newLine(out);
+			const line_start = out.length;
 			appendString(message, message.element(event_lines, line), out);
+			mergeMove(out, line_start);
 		}
 		if (message.get(event, "earlier_lines") >= 0) {
 			newLine(out);
