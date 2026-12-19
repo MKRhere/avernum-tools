@@ -152,9 +152,10 @@ struct hooked_routine {
 };
 
 /*
- * Where a game completes quests, so that its message log can tell a completed
- * quest and its reward in one line. set(quest, state, print) adds a quest
- * (state 1) or completes it (state 0), and writes "A quest has been
+ * Where a game adds and completes quests, so that its message log can name
+ * the quest, and tell a completed quest and its reward in one line.
+ * set(quest, state, print) adds a quest (state 1) or completes it (state 0),
+ * and writes "A quest has been added to your list." or "A quest has been
  * completed." with log(text, flag). The game's scripts are routines written
  * case by case, and each gives a quest's reward in the same call that
  * completes it, before or after: gold(amount, print) writes "You get 100
@@ -169,8 +170,8 @@ struct quest_lines {
 	const struct hooked_routine *scripts;
 	size_t script_count;
 	struct hooked_routine set;
-	/* The calls that write the completed quest, the gold, the experience, the level and the reputation lines. */
-	DWORD completed_line, gold_line, experience_line, level_line, reputation_line;
+	/* The calls that write the added quest, the completed quest, the gold, the experience, the level and the reputation lines. */
+	DWORD added_line, completed_line, gold_line, experience_line, level_line, reputation_line;
 	DWORD log, line, coloured_line;
 	/* The party's reputation (i16), and the string resource of quest 0's name. */
 	DWORD reputation, quest_names;
@@ -1973,7 +1974,7 @@ static const struct hooked_routine avernum3_quest_scripts[] = {
 static const struct quest_lines avernum3_quest_lines = {
 	avernum3_quest_scripts, sizeof(avernum3_quest_scripts) / sizeof(avernum3_quest_scripts[0]),
 	{0x4838D0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6},
-	0x483934, 0x443A90, 0x47B1CD, 0x47B45E, 0x47DA02,
+	0x483908, 0x483934, 0x443A90, 0x47B1CD, 0x47B45E, 0x47DA02,
 	0x4A58A0, 0x4A56D0, 0x4A5750,
 	0xC5CA9C, 600,
 };
@@ -2313,11 +2314,13 @@ static void start_save_lines(const struct save_lines *save)
  * script routine runs, the reward lines and the level lines are held back; as
  * the outermost one returns, the line goes to the log if a quest was
  * completed, followed by the level lines, and otherwise the held lines go as
- * the game wrote them.
+ * the game wrote them. An added quest comes as "Quest added: Get Research
+ * Books.", after those, so that a quest that follows on from a completed one
+ * comes after it.
  */
 #define QUEST_SCRIPTS 16
 #define HELD_LINES 32
-#define COMPLETED_QUESTS 8
+#define NOTED_QUESTS 8
 
 enum reward { REWARD_GOLD, REWARD_EXPERIENCE, REWARD_LEVEL, REWARD_REPUTATION };
 
@@ -2334,11 +2337,14 @@ static struct hook quest_script_hooks[QUEST_SCRIPTS], quest_set_hook;
 /* How many script routines the game is inside, and the quest that set last started on. */
 static int quest_depth;
 static int quest_number;
-/* While a script runs: the held lines, the quests completed and their line's flag, and the reputation as it started. */
+/*
+ * While a script runs: the held lines, the quests completed and added and the
+ * flag of their lines, and the reputation as it started.
+ */
 static struct held_line held_lines[HELD_LINES];
 static int held_count;
-static int completed_quests[COMPLETED_QUESTS];
-static int completed_count, completed_flag;
+static int completed_quests[NOTED_QUESTS], added_quests[NOTED_QUESTS];
+static int completed_count, added_count, quest_flag;
 static int reputation_before;
 
 static int party_reputation(void)
@@ -2405,17 +2411,6 @@ static int __cdecl quest_set_entered(struct hook *hook, uint32_t *stack)
 	return 0;
 }
 
-/* Replaces "A quest has been completed.": in a script, the quest is noted for the line written as it returns. */
-static void __cdecl completed_line(const char *text, int flag)
-{
-	if (quest_depth > 0 && completed_count < COMPLETED_QUESTS) {
-		completed_quests[completed_count++] = quest_number;
-		completed_flag = flag;
-		return;
-	}
-	((void (__cdecl *)(const char *, int))(DWORD_PTR)game->quest_lines->log)(text, flag);
-}
-
 /* Appends text to out, which holds size bytes, cutting it short where it doesn't fit. */
 static void append_text(char *out, size_t size, const char *text)
 {
@@ -2425,35 +2420,78 @@ static void append_text(char *out, size_t size, const char *text)
 		lstrcpynA(out + length, text, (int)(size - length));
 }
 
-/* Writes "Quest completed: <name> Reward: <reward>." to the log, in lines of at most LOG_LINE_LENGTH characters. */
+/* Appends a space and the quest's name, as a sentence, to out, which holds size bytes. */
+static void append_quest_name(char *out, size_t size, int quest)
+{
+	char name[256], *mark;
+	size_t length;
+
+	if (LoadStringA(GetModuleHandleW(NULL), game->quest_lines->quest_names + quest, name, sizeof(name)) <= 0)
+		wsprintfA(name, "quest %d", quest);
+	/* The game's texts write quotation marks as '_'. */
+	for (mark = name; *mark; mark++) {
+		if (*mark == '_')
+			*mark = '"';
+	}
+	length = strlen(name);
+	while (length > 0 && name[length - 1] == ' ')
+		name[--length] = 0;
+	append_text(out, size, " ");
+	append_text(out, size, name);
+	if (length > 0 && name[length - 1] != '.')
+		append_text(out, size, ".");
+}
+
+/* Writes a quest's sentence to the log with flag, in lines of at most LOG_LINE_LENGTH characters. */
+static void write_quest_sentence(const char *sentence, int flag)
+{
+	char line[LOG_LINE_LENGTH + 1];
+	const char *at = sentence;
+
+	while (next_log_line(sentence, &at, line))
+		((void (__cdecl *)(const char *, int))(DWORD_PTR)game->quest_lines->log)(line, flag);
+}
+
+static void write_quest_added(int quest, int flag)
+{
+	char sentence[512] = "Quest added:";
+
+	append_quest_name(sentence, sizeof(sentence), quest);
+	write_quest_sentence(sentence, flag);
+}
+
+/* Replaces "A quest has been added to your list.": in a script, the quest is noted for a line written as it returns. */
+static void __cdecl added_line(const char *text, int flag)
+{
+	quest_flag = flag;
+	if (quest_depth > 0 && added_count < NOTED_QUESTS) {
+		added_quests[added_count++] = quest_number;
+		return;
+	}
+	write_quest_added(quest_number, flag);
+}
+
+/* Replaces "A quest has been completed.": in a script, the quest is noted for the line written as it returns. */
+static void __cdecl completed_line(const char *text, int flag)
+{
+	if (quest_depth > 0 && completed_count < NOTED_QUESTS) {
+		completed_quests[completed_count++] = quest_number;
+		quest_flag = flag;
+		return;
+	}
+	((void (__cdecl *)(const char *, int))(DWORD_PTR)game->quest_lines->log)(text, flag);
+}
+
+/* Writes "Quest completed: <name> Reward: <reward>." to the log. */
 static void write_quest_completed(void)
 {
-	const struct quest_lines *quests = game->quest_lines;
-	char sentence[1024], name[256], part[64], line[LOG_LINE_LENGTH + 1];
-	const char *at = sentence;
+	char sentence[1024], part[64];
 	int gold = 0, experience = 0, parts = 0, i;
 	int reputation = party_reputation() - reputation_before;
 
 	lstrcpynA(sentence, completed_count > 1 ? "Quests completed:" : "Quest completed:", sizeof(sentence));
-	for (i = 0; i < completed_count; i++) {
-		size_t length;
-		char *mark;
-
-		if (LoadStringA(GetModuleHandleW(NULL), quests->quest_names + completed_quests[i], name, sizeof(name)) <= 0)
-			wsprintfA(name, "quest %d", completed_quests[i]);
-		/* The game's texts write quotation marks as '_'. */
-		for (mark = name; *mark; mark++) {
-			if (*mark == '_')
-				*mark = '"';
-		}
-		length = strlen(name);
-		while (length > 0 && name[length - 1] == ' ')
-			name[--length] = 0;
-		append_text(sentence, sizeof(sentence), " ");
-		append_text(sentence, sizeof(sentence), name);
-		if (length > 0 && name[length - 1] != '.')
-			append_text(sentence, sizeof(sentence), ".");
-	}
+	for (i = 0; i < completed_count; i++)
+		append_quest_name(sentence, sizeof(sentence), completed_quests[i]);
 	for (i = 0; i < held_count; i++) {
 		/* The game takes the amount as 16 bits. */
 		short amount = (short)held_lines[i].arguments[4];
@@ -2477,8 +2515,7 @@ static void write_quest_completed(void)
 	}
 	if (parts > 0)
 		append_text(sentence, sizeof(sentence), ".");
-	while (next_log_line(sentence, &at, line))
-		((void (__cdecl *)(const char *, int))(DWORD_PTR)quests->log)(line, completed_flag);
+	write_quest_sentence(sentence, quest_flag);
 }
 
 static int __cdecl quest_script_entered(struct hook *hook, uint32_t *stack)
@@ -2486,6 +2523,7 @@ static int __cdecl quest_script_entered(struct hook *hook, uint32_t *stack)
 	if (quest_depth++ == 0) {
 		held_count = 0;
 		completed_count = 0;
+		added_count = 0;
 		reputation_before = party_reputation();
 	}
 	return 1;
@@ -2503,8 +2541,11 @@ static void __cdecl quest_script_returned(struct hook *hook, int returned)
 		if (completed_count == 0 || held_lines[i].reward == REWARD_LEVEL)
 			write_held_line(&held_lines[i]);
 	}
+	for (i = 0; i < added_count; i++)
+		write_quest_added(added_quests[i], quest_flag);
 	held_count = 0;
 	completed_count = 0;
+	added_count = 0;
 }
 
 static void start_quest_lines(const struct quest_lines *quests)
@@ -2535,6 +2576,7 @@ static void start_quest_lines(const struct quest_lines *quests)
 		hook_remove(&quest_set_hook);
 		return;
 	}
+	redirect_call(quests->added_line, quests->log, added_line);
 	redirect_call(quests->completed_line, quests->log, completed_line);
 	redirect_call(quests->gold_line, quests->line, gold_line);
 	redirect_call(quests->experience_line, quests->coloured_line, experience_line);
