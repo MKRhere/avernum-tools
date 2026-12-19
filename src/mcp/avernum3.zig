@@ -608,7 +608,7 @@ const tools = [_]Tool{
 			\\purchase (gold spent while a shop is open: who bought what for how much, and the shop's line when it says more than that an item was bought),
 			\\sale (gold gained while a shop is open: who sold what for how much; the game itself says nothing of a sale),
 			\\shop_message (the shop's line changing with no gold spent, such as a refusal: "Not enough cash."),
-			\\inventory (what happened to the party's items that the log doesn't say or tells as a find: who used up an item from a pack, such as a potion drunk, which the log's "Use:" line leaves out; who gave an item to whom, which the log tells as "gets"; who equipped or unequipped an item; and who dropped one. Ammunition and other items used up from an equipped slot aren't counted),
+			\\inventory (what happened to the party's items that the log doesn't say or tells as a find: who used up an item from a pack, such as a potion drunk, which the log's "Use:" line leaves out; who gave an item to whom and who unequipped one, in place of the log's find line ("gets"), which watch leaves out for them; who equipped an item; and who dropped one. Ammunition and other items used up from an equipped slot aren't counted),
 			\\party (a party member's status changing, such as dying),
 			\\beams (in a beam puzzle, on tiles the party has seen: mirror_moved, from and to, or mirrors_removed and mirrors_added; changed, pieces that turned into others, such as a receiver charged into an energy source or a broken projector; paths, the beams whose path changed, as map gives them; and stopped, the projectors that no longer fire),
 			\\{[last_events]s}

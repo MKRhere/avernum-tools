@@ -679,13 +679,56 @@ fn appendItem(message: *const json.Json, item: c_int, out: *json.Buffer) void {
 		out.append(std.fmt.bufPrint(&number, " ({d} charge{s})", .{ charges, if (charges == 1) "" else "s" }) catch unreachable);
 }
 
+/// Leaves out the last line of the result that is "<member> gets <item>.": the game writes a find when a party member
+/// gives an item to another or unequips one, which the inventory event tells as it happened.
+fn dropFind(message: *const json.Json, member: c_int, name: c_int, out: *json.Buffer) void {
+	var member_text: [64]u8 = undefined;
+	var name_text: [128]u8 = undefined;
+	var line_text: [256]u8 = undefined;
+	const member_length = message.string(member, &member_text);
+	const name_length = message.string(name, &name_text);
+
+	if (member_length <= 0 or name_length <= 0)
+		return;
+	const line = std.fmt.bufPrint(&line_text, "{s} gets {s}.", .{
+		member_text[0..@intCast(member_length)], name_text[0..@intCast(name_length)],
+	}) catch return;
+	const text = out.items();
+	var end = text.len;
+	while (end > 0) {
+		const start = if (std.mem.findScalarLast(u8, text[0..end], '\n')) |newline| newline + 1 else 0;
+
+		if (std.mem.eql(u8, text[start..end], line)) {
+			// The line goes with the line break before it, or after it for the first line.
+			const from = if (start > 0) start - 1 else start;
+			const to = if (start == 0 and end < text.len) end + 1 else end;
+
+			std.mem.copyForwards(u8, text[from..], text[to..]);
+			out.length -= to - from;
+			out.data.?[out.length] = 0;
+			return;
+		}
+		if (start == 0)
+			return;
+		end = start - 1;
+	}
+}
+
 /// The items of one inventory list, a sentence for each party member and, for given items, each receiver: "Garrick
-/// drops Bread (2) and Candle.", "Garrick gives Fish (6) to Wren.".
+/// drops Bread (2) and Candle.", "Garrick gives Fish (6) to Wren.". For given and unequipped items, the game's own
+/// find line goes.
 fn appendActions(message: *const json.Json, list: c_int, verb: []const u8, given: bool, first: *bool, out: *json.Buffer) void {
 	const member_key = if (given) "from" else "by";
 	var told: [64]bool = @splat(false);
 	const count = @min(arrayLength(message, list), told.len);
 
+	if (given or std.mem.eql(u8, verb, "unequips")) {
+		for (0..count) |i| {
+			const item = message.element(list, @intCast(i));
+
+			dropFind(message, message.get(item, if (given) "to" else "by"), message.get(item, "name"), out);
+		}
+	}
 	for (0..count) |i| {
 		if (told[i])
 			continue;
