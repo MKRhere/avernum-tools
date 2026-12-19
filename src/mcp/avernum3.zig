@@ -589,10 +589,13 @@ const tools = [_]Tool{
 		.name = "launch",
 		.kind = .launch,
 		.description =
-			\\Starts Avernum 3 if it isn't running.
+			\\Starts Avernum 3 from executable, or takes the game already running from there, and keeps the server to that game's process, so that the agent never goes into another game, such as a copy. Returns the process id.
+			\\With pid, keeps the server to the game already running in that process.
+			\\Without launch, the server keeps to the first game it finds, preferring one started from the default executable. Once the game exits, the server takes a game started again from the same executable, and no other.
 		,
 		.schema = "{\"type\":\"object\",\"properties\":{\"executable\":{\"type\":\"string\"," ++
-			"\"description\":\"Path of Avernum 3.exe. Default: " ++ "C:\\\\GOG Games\\\\Avernum 3\\\\Avernum 3.exe" ++ ".\"}}}",
+			"\"description\":\"Path of Avernum 3.exe. Default: " ++ "C:\\\\GOG Games\\\\Avernum 3\\\\Avernum 3.exe" ++ ".\"}," ++
+			"\"pid\":{\"type\":\"integer\",\"description\":\"Process id of a running game, in place of executable.\"}}}",
 	},
 	.{
 		.name = "watch",

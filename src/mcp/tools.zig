@@ -73,16 +73,26 @@ fn callAgent(game: *const Game, op: []const u8, message: *const json.Json, argum
 fn launch(game: *const Game, message: *const json.Json, arguments: c_int, out: *json.Writer) void {
 	var configured: [windows.MAX_PATH * 3]u8 = undefined;
 	var given: [windows.MAX_PATH * 3]u8 = undefined;
+	var result: [64]u8 = undefined;
 	var failure: agent.Failure = .{};
-	var executable: []const u8 = game.default_executable;
+	const pid = message.int(message.get(arguments, "pid"), 0);
+	var process: ?windows.DWORD = null;
 
-	if (common.text.environment(game.executable_variable, &configured)) |value|
-		executable = value;
-	const given_length = message.string(message.get(arguments, "executable"), &given);
-	if (given_length >= 0)
-		executable = given[0..@intCast(given_length)];
-	if (agent.launch(game, executable, &failure))
-		writeResult(out, "{\"running\":true}", false)
+	if (message.get(arguments, "pid") >= 0) {
+		if (pid <= 0)
+			failure.set("pid must be a process id", .{})
+		else if (agent.attach(game, @intCast(pid), &failure))
+			process = @intCast(pid);
+	} else {
+		var executable = agent.configuredExecutable(game, &configured);
+		const given_length = message.string(message.get(arguments, "executable"), &given);
+
+		if (given_length >= 0)
+			executable = given[0..@intCast(given_length)];
+		process = agent.launch(game, executable, &failure);
+	}
+	if (process) |id|
+		writeResult(out, std.fmt.bufPrint(&result, "{{\"running\":true,\"pid\":{d}}}", .{id}) catch unreachable, false)
 	else
 		writeResult(out, failure.text(), true);
 }

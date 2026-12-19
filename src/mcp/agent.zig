@@ -39,20 +39,149 @@ fn wide(text: []const u8, buffer: *WidePath) [:0]const u16 {
 	return common.text.toWide(text, buffer);
 }
 
-/// The game's main window, by its class and, where other games share the class, its title.
-pub fn gameWindow(game: *const Game) ?windows.HWND {
+// The server keeps to one game process, so that it never loads the agent into another game, such as a copy started
+// for a test beside the one being played: the process that --pid or launch names, or else the first game it finds.
+// Once that process exits, a game started again from the same executable takes its place, and no other.
+
+/// The game process the server keeps to.
+var pinned: ?windows.DWORD = null;
+/// A handle on the pinned process, which tells when it exits and keeps Windows from giving its id to another process,
+/// and the process's executable.
+var pinned_handle: ?windows.HANDLE = null;
+var pinned_executable: WidePath = undefined;
+var pinned_executable_length: usize = 0;
+/// The process whose agent the pipe is open to.
+var pipe_process: windows.DWORD = 0;
+
+/// The next of the game's main windows after `after`, from the top: windows of its class and, where other games share
+/// the class, with its title.
+fn nextGameWindow(game: *const Game, after: ?windows.HWND) ?windows.HWND {
 	var class: WidePath = undefined;
 	var title: WidePath = undefined;
 	const wide_title: ?[*:0]const u16 = if (game.window_title) |text| wide(text, &title).ptr else null;
 
-	return windows.FindWindowW(wide(game.window_class, &class), wide_title);
+	return windows.FindWindowExW(null, after, wide(game.window_class, &class), wide_title);
+}
+
+fn windowProcess(window: windows.HWND) windows.DWORD {
+	var process: windows.DWORD = 0;
+
+	_ = windows.GetWindowThreadProcessId(window, &process);
+	return process;
+}
+
+/// The game's window in process, if it has one.
+fn windowOf(game: *const Game, process: windows.DWORD) ?windows.HWND {
+	var window = nextGameWindow(game, null);
+
+	while (window) |found| : (window = nextGameWindow(game, found)) {
+		if (windowProcess(found) == process)
+			return found;
+	}
+	return null;
+}
+
+/// The full path of a process's executable, in buffer.
+fn processExecutable(handle: windows.HANDLE, buffer: *WidePath) ?[]const u16 {
+	var size: windows.DWORD = buffer.len;
+
+	if (windows.QueryFullProcessImageNameW(handle, 0, buffer, &size) == 0)
+		return null;
+	return buffer[0..size];
+}
+
+fn samePath(first: []const u16, second: []const u16) bool {
+	return windows.CompareStringOrdinal(first.ptr, @intCast(first.len), second.ptr, @intCast(second.len), 1) == windows.CSTR_EQUAL;
+}
+
+/// The topmost game window whose process runs from executable, a full path.
+fn windowFrom(game: *const Game, executable: []const u16) ?windows.HWND {
+	var window = nextGameWindow(game, null);
+
+	while (window) |found| : (window = nextGameWindow(game, found)) {
+		var buffer: WidePath = undefined;
+		const handle = windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, 0, windowProcess(found)) orelse continue;
+		defer _ = windows.CloseHandle(handle);
+
+		if (processExecutable(handle, &buffer)) |running| {
+			if (samePath(running, executable))
+				return found;
+		}
+	}
+	return null;
+}
+
+/// A path as a full path with backslashes, in buffer, or null for one that Windows can't make full.
+fn fullPath(text: []const u8, buffer: *WidePath) ?[:0]const u16 {
+	var path_buffer: Path = undefined;
+	var wide_buffer: WidePath = undefined;
+	const given = path(&path_buffer, "{s}", .{text});
+
+	std.mem.replaceScalar(u8, path_buffer[0..given.len], '/', '\\');
+	const length = windows.GetFullPathNameW(wide(given, &wide_buffer), buffer.len, buffer, null);
+	if (given.len == 0 or length == 0 or length >= buffer.len)
+		return null;
+	buffer[length] = 0;
+	return buffer[0..length :0];
+}
+
+/// The executable that launch starts unless told otherwise: the game's environment variable, or its default.
+pub fn configuredExecutable(game: *const Game, buffer: *Path) []const u8 {
+	return common.text.environment(game.executable_variable, buffer) orelse game.default_executable;
+}
+
+/// Keeps the server to process from now on. handle is one the server already holds on it, if any.
+fn pinProcess(process: windows.DWORD, handle: ?windows.HANDLE) void {
+	if (pinned_handle) |old|
+		_ = windows.CloseHandle(old);
+	pinned = process;
+	pinned_handle = handle orelse windows.OpenProcess(windows.SYNCHRONIZE | windows.PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+	pinned_executable_length = 0;
+	if (pinned_handle) |opened| {
+		if (processExecutable(opened, &pinned_executable)) |executable|
+			pinned_executable_length = executable.len;
+	}
+	if (pipe != null and pipe_process != process)
+		disconnect();
+}
+
+/// Keeps the server to process, as --pid asks, whether or not it runs the game yet.
+pub fn pin(process: windows.DWORD) void {
+	pinProcess(process, null);
+}
+
+fn pinnedExited() bool {
+	const handle = pinned_handle orelse return true;
+
+	return windows.WaitForSingleObject(handle, 0) == windows.WAIT_OBJECT_0;
+}
+
+/// The main window of the game the server keeps to: the pinned process's, or once that has exited, the window of a
+/// game started again from the same executable. Without a pin, it is the window of a game running from the executable
+/// that launch starts, or else the topmost game window, and the server keeps to that game from then on.
+pub fn gameWindow(game: *const Game) ?windows.HWND {
+	if (pinned) |process| {
+		if (windowOf(game, process)) |window|
+			return window;
+		if (pinned_executable_length == 0 or !pinnedExited())
+			return null;
+		const window = windowFrom(game, pinned_executable[0..pinned_executable_length]) orelse return null;
+		pinProcess(windowProcess(window), null);
+		return window;
+	}
+	var configured_buffer: Path = undefined;
+	var full_buffer: WidePath = undefined;
+	const configured = fullPath(configuredExecutable(game, &configured_buffer), &full_buffer);
+	const window = (if (configured) |executable| windowFrom(game, executable) else null) orelse
+		nextGameWindow(game, null) orelse return null;
+	pinProcess(windowProcess(window), null);
+	return window;
 }
 
 fn findGame(game: *const Game) ?windows.DWORD {
 	const window = gameWindow(game) orelse return null;
-	var process: windows.DWORD = 0;
+	const process = windowProcess(window);
 
-	_ = windows.GetWindowThreadProcessId(window, &process);
 	return if (process != 0) process else null;
 }
 
@@ -252,9 +381,13 @@ fn connect(game: *const Game, failure: *Failure) bool {
 	if (pipe != null)
 		return true;
 	const process = findGame(game) orelse {
-		failure.set("{s} isn't running; start it with the launch tool", .{game.title});
+		if (pinned) |kept|
+			failure.set("{s} in process {d} isn't running; launch starts it again, or keeps the server to another game", .{ game.title, kept })
+		else
+			failure.set("{s} isn't running; start it with the launch tool", .{game.title});
 		return false;
 	};
+	pipe_process = process;
 	pipe = openPipe(process, 200, &last_error);
 	if (pipe == null and last_error == windows.ERROR_PIPE_BUSY) {
 		failure.set("another MCP server is connected to the game's agent", .{});
@@ -299,37 +432,56 @@ pub fn request(game: *const Game, text: []const u8, response: *json.Buffer, fail
 	return false;
 }
 
-pub fn launch(game: *const Game, executable: []const u8, failure: *Failure) bool {
-	if (findGame(game) != null)
-		return true;
-	var path_buffer: Path = undefined;
-	var wide_path: WidePath = undefined;
-	var wide_folder: WidePath = undefined;
-	const executable_path = path(&path_buffer, "{s}", .{executable});
-	std.mem.replaceScalar(u8, path_buffer[0..executable_path.len], '/', '\\');
+/// Starts the game from executable, or takes the game running from there, and keeps the server to its process.
+/// Returns the process id.
+pub fn launch(game: *const Game, executable: []const u8, failure: *Failure) ?windows.DWORD {
+	var full_buffer: WidePath = undefined;
+	const full = fullPath(executable, &full_buffer) orelse {
+		failure.set("{s} isn't a path to the game", .{executable});
+		return null;
+	};
+	if (pinned) |process| {
+		if (windowOf(game, process) != null and samePath(pinned_executable[0..pinned_executable_length], full))
+			return process;
+	}
+	if (windowFrom(game, full)) |window| {
+		pinProcess(windowProcess(window), null);
+		return pinned;
+	}
 	// The game finds its Data folder through the working directory.
-	const folder: ?[*:0]const u16 = if (std.mem.findScalarLast(u8, executable_path, '\\')) |slash|
-		wide(executable_path[0..slash], &wide_folder).ptr
-	else
-		null;
+	var folder_buffer: WidePath = undefined;
+	const slash = std.mem.findScalarLast(u16, full, '\\') orelse full.len;
+	@memcpy(folder_buffer[0..slash], full[0..slash]);
+	folder_buffer[slash] = 0;
 	var startup: windows.STARTUPINFOW = .{};
 	var process: windows.PROCESS_INFORMATION = undefined;
 
-	if (windows.CreateProcessW(wide(executable_path, &wide_path), null, null, null, 0, 0, null, folder, &startup, &process) == 0) {
-		failure.set("can't start {s} (Windows error {d})", .{ executable_path, windows.GetLastError() });
-		return false;
+	if (windows.CreateProcessW(full.ptr, null, null, null, 0, 0, null, folder_buffer[0..slash :0].ptr, &startup, &process) == 0) {
+		failure.set("can't start {s} (Windows error {d})", .{ executable, windows.GetLastError() });
+		return null;
 	}
 	_ = windows.CloseHandle(process.thread);
-	_ = windows.CloseHandle(process.process);
+	pinProcess(process.process_id, process.process);
 	const start = windows.GetTickCount();
 	while (windows.GetTickCount() -% start < 30000) : (windows.Sleep(200)) {
-		if (gameWindow(game)) |window| {
+		if (windowOf(game, process.process_id)) |window| {
 			if (windows.IsWindowVisible(window) != 0)
-				return true;
+				return process.process_id;
 		}
 	}
-	failure.set("the game started but its window didn't appear within 30 seconds", .{});
-	return false;
+	failure.set("the game started in process {d}, but its window didn't appear within 30 seconds", .{process.process_id});
+	return null;
+}
+
+/// Keeps the server to the game running in process. Fails, keeping to the game before, when no game window belongs to
+/// that process.
+pub fn attach(game: *const Game, process: windows.DWORD, failure: *Failure) bool {
+	if (windowOf(game, process) == null) {
+		failure.set("no {s} window belongs to process {d}", .{ game.title, process });
+		return false;
+	}
+	pinProcess(process, null);
+	return true;
 }
 
 /// Unloads the agent from the game and loads the agent DLL next to this executable instead.

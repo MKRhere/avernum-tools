@@ -92,6 +92,9 @@ The server sends `notifications/tools/list_changed` whenever a client connects a
 Claude Code keeps the definition a tool had when a conversation first loaded it, through reconnects and restarts, until the conversation is compacted.
 After changing a tool's arguments or description, run `/compact` in the conversation that uses it, or start a new conversation.
 
+To try a build on a copy of the game while another game is being played, start the server with `--pid` and the copy's process id, or call `launch` with the copy's executable.
+The server then keeps to the copy, and never loads the agent into the other game.
+
 ## 5. How the parts fit
 
 `ddraw.dll`, `opengl32.dll` and the agent run inside the game, and identify it by its executable's link time stamp and image size (`src/common/games.zig`).
@@ -101,6 +104,7 @@ After changing a tool's arguments or description, run `/compact` in the conversa
 The server serves the game that `--game` names (`src/mcp/main.zig`), with the tools that the game's description lists, such as `src/mcp/avernum3.zig`.
 Most tools pass their arguments to the agent as a request with the tool's op (`src/mcp/tools.zig`); a few, such as `launch` and the window screenshot, the server does itself.
 `src/mcp/agent.zig` finds the game, loads the agent into it with `LoadLibraryW`, and holds the named pipe to it.
+It keeps to one game process: the one that `--pid` or `launch` names, or else the first game it finds, and after that process exits, a game started again from the same executable.
 
 The agent's core (`src/agent/core.zig`) takes requests from the pipe on a thread of its own and hands them to the game's thread, where the backend gives it its turns.
 There each request runs as an action, one step on each turn, until the step says it is done.

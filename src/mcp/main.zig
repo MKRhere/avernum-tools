@@ -1,6 +1,7 @@
 //! avernum-mcp.exe: an MCP server over stdio for playing an Avernum game.
 //! `--game 3` or `--game 5` chooses the game; each game has its own tools, and a
-//! server serves one game.
+//! server serves one game. `--pid` and a process id keep the server to the game
+//! in that process (agent.zig).
 //!
 //! Messages are JSON-RPC 2.0, one per line on stdin and stdout. A thread reads
 //! stdin, so that the main thread can poll the game for a watch call that
@@ -29,7 +30,7 @@ const games = [_]struct { number: []const u8, title: []const u8, game: ?*const G
 	.{ .number = "5", .title = "Avernum 5", .game = &avernum5.description },
 };
 
-const usage = "usage: avernum-mcp.exe --game 3, or --game 5\n";
+const usage = "usage: avernum-mcp.exe --game 3, or --game 5, and --pid with a process id to keep to that game's process\n";
 
 var output: windows.HANDLE = undefined;
 var tokens: [max_tokens]json.Token = undefined;
@@ -237,6 +238,35 @@ fn chosenGame() ?*const Game {
 	return null;
 }
 
+/// Keeps the server to the process that --pid names, if any. Returns false after printing the usage for a number that
+/// isn't a process id.
+fn pinChosenProcess() bool {
+	var count: c_int = 0;
+	const arguments = windows.CommandLineToArgvW(windows.GetCommandLineW(), &count) orelse return true;
+	defer _ = windows.LocalFree(@ptrCast(arguments));
+	var i: usize = 1;
+
+	while (i + 1 < @as(usize, @intCast(count))) : (i += 1) {
+		if (!argumentIs(arguments[i], "--pid"))
+			continue;
+		var process: windows.DWORD = 0;
+		for (std.mem.span(arguments[i + 1])) |unit| {
+			if (unit < '0' or unit > '9' or process > (std.math.maxInt(windows.DWORD) - 9) / 10) {
+				printError(usage, .{});
+				return false;
+			}
+			process = process * 10 + (unit - '0');
+		}
+		if (process == 0) {
+			printError(usage, .{});
+			return false;
+		}
+		@import("agent.zig").pin(process);
+		return true;
+	}
+	return true;
+}
+
 /// Reads stdin until it ends and hands what it reads to the main thread.
 fn readInput(parameter: ?*anyopaque) callconv(.winapi) windows.DWORD {
 	const input: windows.HANDLE = @ptrCast(parameter.?);
@@ -258,6 +288,8 @@ fn readInput(parameter: ?*anyopaque) callconv(.winapi) windows.DWORD {
 
 pub fn main() u8 {
 	const game = chosenGame() orelse return 2;
+	if (!pinChosenProcess())
+		return 2;
 	const input = windows.GetStdHandle(windows.STD_INPUT_HANDLE) orelse return 1;
 	var line: json.Buffer = .{};
 	defer line.free();
