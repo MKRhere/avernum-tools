@@ -446,6 +446,25 @@ fn appendString(message: *const json.Json, index: c_int, out: *json.Buffer) void
 	out.append(text);
 }
 
+/// Appends a string token as appendString does, with the lines after each of its line breaks indented by two spaces,
+/// so that a text the game breaks into lines, such as a sign's, reads as one event.
+fn appendIndented(message: *const json.Json, index: c_int, out: *json.Buffer) void {
+	const length = message.string(index, &decoded);
+
+	if (length <= 0)
+		return;
+	var parts = std.mem.splitScalar(u8, decoded[0..@intCast(length)], '\n');
+	var first = true;
+	while (parts.next()) |part| {
+		const text = std.mem.trim(u8, part, " ");
+
+		if (!first)
+			out.append("\n  ");
+		out.append(text);
+		first = false;
+	}
+}
+
 /// Appends a value as text: a string unescaped, an array of numbers, such as a position, as it stands, other
 /// arrays' elements separated by " · ", and an object's members as "key value" separated by ", ", or for an object
 /// with a name, such as an item, the name and its other members in brackets.
@@ -552,7 +571,7 @@ fn appendText(message: *const json.Json, body: c_int, out: *json.Buffer) void {
 
 	while (message.element(text, line) >= 0) : (line += 1) {
 		out.append(" ");
-		appendString(message, message.element(text, line), out);
+		appendIndented(message, message.element(text, line), out);
 	}
 	appendMembers(message, body, &.{ "with", "text", "speaker", "template" }, &rest);
 	if (rest.length > 0) {
