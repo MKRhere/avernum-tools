@@ -25,7 +25,7 @@ pub fn description(comptime kinds: []const u8, comptime state: []const u8) []con
 		\\Follows a person playing the game: waits until something happens and returns what happened since the last result.
 		\\events lists, in order:
 		\\{[kinds]s}
-		\\now is the party's state as the result goes out: {[state]s}
+		\\now is the party's state as the result goes out, with only the members that changed since the previous result's now, and null for one that went away; the first result gives all of it: {[state]s}
 		\\While the party walks about with nothing else happening, a result with no events and only now says where the party is, every few minutes at most.
 		\\Nothing is returned while the game sits idle: when wait seconds pass with nothing to report, events is empty and now is left out.
 		\\The first call returns at once with now.
@@ -36,7 +36,7 @@ pub fn description(comptime kinds: []const u8, comptime state: []const u8) []con
 
 /// The events that the tool reports in every game, for description, one to a line.
 pub const log_event =
-	\\log (the game's message log lines: each attack, hit, spell, find and message; a fight comes over several results, each with the lines since the one before),
+	\\log (the game's message log lines: each attack, hit, spell, find and message, but not the prompts that ask for a space or a target; a fight comes over several results, each with the lines since the one before),
 ;
 pub const common_events =
 	\\mode (combat starting or ending, with the enemies' names),
@@ -103,6 +103,10 @@ var last_event_time: u32 = 0;
 /// The party's state that the agent last sent, and its position member.
 var now: json.Buffer = .{};
 var position: json.Buffer = .{};
+/// The party's state as the last result that gave now had it, which the next result's now is compared with.
+var sent_now: json.Buffer = .{};
+var now_tokens: [1024]json.Token = undefined;
+var sent_tokens: [1024]json.Token = undefined;
 /// Whether a result has gone out since the server started, and when and where the last one that said anything did.
 var reported = false;
 var result_time: u32 = 0;
@@ -158,6 +162,38 @@ fn rawValue(message: *const json.Json, index: c_int) []const u8 {
 	const quoted: c_int = @intFromBool(token.type == .string);
 
 	return message.text[@intCast(token.start - quoted)..@intCast(token.end + quoted)];
+}
+
+/// Whether a log line only asks the player to pick something, such as a space to look at or a target.
+/// The lines after it tell what came of it, so results leave it out.
+fn isPrompt(line: []const u8) bool {
+	return std.mem.find(u8, line, "Press Escape to cancel") != null or std.mem.startsWith(u8, line, "\"Look: Select a space.");
+}
+
+/// Copies an event, as JSON, without the buttons of its dialog or the options of its conversation;
+/// depth is 0 for the event and 1 for its dialog or conversation.
+fn copyWithoutChoices(message: *const json.Json, object: c_int, depth: u8, out: *json.Buffer) void {
+	var member = object + 1;
+	var written: usize = 0;
+
+	out.append("{");
+	for (0..@intCast(message.tokens[@intCast(object)].size)) |_| {
+		const value = member + 1;
+
+		if (depth == 0 or !(message.equals(member, "buttons") or message.equals(member, "options"))) {
+			if (written > 0)
+				out.append(",");
+			written += 1;
+			out.append(rawValue(message, member));
+			out.append(":");
+			if (depth == 0 and message.typeOf(value) == .object and (message.equals(member, "dialog") or message.equals(member, "conversation")))
+				copyWithoutChoices(message, value, 1, out)
+			else
+				out.append(rawValue(message, value));
+		}
+		member = message.tokens[@intCast(value)].next;
+	}
+	out.append("}");
 }
 
 fn noteEvent(time: u32) void {
@@ -239,8 +275,19 @@ fn takeEvents(message: *const json.Json, list: c_int, time: u32) void {
 				closeLines();
 			lines_by.clear();
 			lines_by.append(source);
-			while (message.element(event_lines, line) >= 0) : (line += 1)
-				addLine(rawValue(message, message.element(event_lines, line)), time);
+			while (message.element(event_lines, line) >= 0) : (line += 1) {
+				const text = rawValue(message, message.element(event_lines, line));
+				if (!isPrompt(text))
+					addLine(text, time);
+			}
+		} else if (message.equals(message.get(event, "by"), "player") and
+			(message.equals(message.get(event, "kind"), "dialog") or message.equals(message.get(event, "kind"), "conversation")))
+		{
+			// The player answers what their own input brought up, so its buttons or options would only fill the result.
+			var copy: json.Buffer = .{};
+			defer copy.free();
+			copyWithoutChoices(message, event, 0, &copy);
+			addEvent(copy.items(), time);
 		} else {
 			addEvent(rawValue(message, event), time);
 		}
@@ -343,6 +390,55 @@ fn due(time: u32) bool {
 		time -% result_time >= place_interval;
 }
 
+/// Appends now with only the members that changed since the last result's now, and null for one that went away,
+/// such as the enemies after a fight; it leaves now out when nothing changed. The first result gives all of it.
+fn appendNowChanges(text: *json.Buffer) void {
+	var current: json.Json = undefined;
+	var previous: json.Json = undefined;
+	var changes: json.Buffer = .{};
+	defer changes.free();
+
+	if (current.parse(now.items(), &now_tokens) < 0 or current.typeOf(0) != .object) {
+		text.append(",\"now\":");
+		text.append(now.items());
+		return;
+	}
+	const compared = previous.parse(sent_now.items(), &sent_tokens) >= 0 and previous.typeOf(0) == .object;
+	var member: c_int = 1;
+	for (0..@intCast(current.tokens[0].size)) |_| {
+		const value = member + 1;
+		const key = current.tokens[@intCast(member)];
+		const before = if (compared) previous.get(0, current.text[@intCast(key.start)..@intCast(key.end)]) else -1;
+
+		if (before < 0 or !std.mem.eql(u8, rawValue(&previous, before), rawValue(&current, value))) {
+			if (changes.length > 0)
+				changes.append(",");
+			changes.append(rawValue(&current, member));
+			changes.append(":");
+			changes.append(rawValue(&current, value));
+		}
+		member = current.tokens[@intCast(value)].next;
+	}
+	if (compared) {
+		member = 1;
+		for (0..@intCast(previous.tokens[0].size)) |_| {
+			const key = previous.tokens[@intCast(member)];
+			if (current.get(0, previous.text[@intCast(key.start)..@intCast(key.end)]) < 0) {
+				if (changes.length > 0)
+					changes.append(",");
+				changes.append(rawValue(&previous, member));
+				changes.append(":null");
+			}
+			member = previous.tokens[@intCast(member + 1)].next;
+		}
+	}
+	if (changes.length > 0) {
+		text.append(",\"now\":{");
+		text.append(changes.items());
+		text.append("}");
+	}
+}
+
 /// Answers the waiting call: the events, and the party's state with them, or after a
 /// wait with nothing to report, an empty list of events alone.
 fn respond(time: u32) void {
@@ -359,8 +455,9 @@ fn respond(time: u32) void {
 		text.append(std.fmt.bufPrint(&number, ",\"missed_events\":{d}", .{missed}) catch unreachable);
 	}
 	if (telling and now.length > 0) {
-		text.append(",\"now\":");
-		text.append(now.items());
+		appendNowChanges(&text);
+		sent_now.clear();
+		sent_now.append(now.items());
 	}
 	text.append("}");
 	sendResult(text.items(), false);

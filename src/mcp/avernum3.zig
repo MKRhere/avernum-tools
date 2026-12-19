@@ -597,7 +597,7 @@ const tools = [_]Tool{
 		.description = watch.description(text(
 			\\{[log_event]s}
 			\\{[common_events]s}
-			\\dialog and conversation (what the game shows, with its text and options, as state gives them),
+			\\dialog and conversation (what the game shows, with its text and options, as state gives them; the buttons or options are left out of one that the player's input brought up, which the player answers),
 			\\chose (a dialog button or conversation option picked, by the player or by choose: button and label, or option and text; it comes before what it led to),
 			\\conversation_ended (the conversation closing, by an option, the end button or escape),
 			\\shop (a shop opening, with its title, shopper and entries as state gives them),
