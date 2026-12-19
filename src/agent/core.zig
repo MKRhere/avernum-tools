@@ -18,9 +18,11 @@ const windows = common.windows;
 pub const panic = std.debug.no_panic;
 
 comptime {
-	// The backends' C code uses the JSON functions through json.h, and the text conversions through text.h.
+	// The backends' C code uses the JSON functions through json.h, the text conversions through text.h, and the hooks
+	// through hook.h.
 	_ = json;
 	_ = common.text;
+	_ = common.hook;
 }
 
 const max_tokens = 2048;

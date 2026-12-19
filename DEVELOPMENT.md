@@ -20,7 +20,7 @@ This document covers building the tools, how their parts fit together, and where
 | `src/windowing` | `opengl32.dll` | Replaces Avernum 6's OpenGL so that it runs in a resizable window. |
 | `src/agent` | `avernum-agent.dll` | Runs inside the game. It answers requests from the MCP server on the game's own thread. |
 | `src/mcp` | `avernum-mcp.exe` | The MCP server. It loads the agent into the running game and passes tool calls to it over a named pipe. |
-| `src/common` | – | Code that the parts share: JSON, text encodings, the pipe's protocol, identifying the game, and the Win32 and DirectX declarations. |
+| `src/common` | – | Code that the parts share: JSON, text encodings, the pipe's protocol, identifying the game, hooks on a game's functions, and the Win32 and DirectX declarations. |
 
 Each game has its own part in the window, the agent and the server:
 
@@ -40,7 +40,7 @@ Each game has its own part in the window, the agent and the server:
 Both it and `src/windowing/opengl.zig` show the game in the resizable window of `src/windowing/window.zig`, scaled or unscaled.
 `src/windowing/opengl32.zig` is the root of `opengl32.dll`, which passes the functions that `src/windowing/opengl32_exports.zig` lists on to the system's `opengl32.dll`.
 Everything is Zig except Avernum 3's backend and `gdi.c`, which are C.
-They reach the Zig code through `src/agent/core.h` and `src/common/json.h`, whose types must stay laid out as the Zig code declares them.
+They reach the Zig code through `src/agent/core.h`, `src/common/json.h` and `src/common/hook.h`, whose types must stay laid out as the Zig code declares them.
 New code is written in Zig.
 
 ## 2. Documents

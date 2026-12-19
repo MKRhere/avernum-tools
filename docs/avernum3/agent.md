@@ -39,11 +39,12 @@ It then puts back everything the drawing touches, so the screen and the game's o
 ### The transcript
 
 Results and `watch` give the message log as the transcript (`src/agent/avernum3/combat.c`), which adds what the game's lines leave out.
-For it, the backend hooks the start of the game's two log functions and of the functions that change creatures.
+For it, the backend hooks the start of the game's two log functions and of the functions that change creatures, with the hooks that `ddraw.dll` can use too (`src/common/hook.zig`).
 A jump replaces each function's first instructions and leads to a stub, which tells `combat.c` of the call with its stack, runs the replaced instructions and jumps on into the function.
 For a hook around a function, the stub also swaps the return address for an exit of its own, so `combat.c` hears when the call returns and reads in memory what the call changed.
 All the hooked functions are cdecl and return with a plain `ret`, so the hooks need no knowledge of their arguments.
-Unloading the agent puts the original instructions back.
+A function that another hook already starts with a jump, such as one of `ddraw.dll`'s, is hooked in a chain: the stub follows that jump instead of running the function's own instructions, so both hooks run.
+Unloading the agent puts back what its jumps replaced, and turns its stubs into plain jumps on, so a hook chained to one of them keeps working.
 The agent's own checks, such as whether a walk met a message, read the game's ring of lines, which the transcript's additions would confuse.
 
 | Address | Function |

@@ -19,6 +19,7 @@
 #include "avernum3.h"
 #include <commdlg.h>
 #include "game.h"
+#include "hook.h"
 
 #define MAX_INPUT 128
 
@@ -65,56 +66,34 @@ static POINT cursor_position;
 /*
  * The conversation's two texts as the game last drew them. The game builds some
  * answers in code (gold handed out, refusals) in stack buffers that it draws and
- * then discards, so the agent copies them on their way to the drawing function.
- * TALK_DRAW_WRAPPER only forwards its arguments to talk_draw, and its one caller
- * is the dialogue node handler, so the agent replaces it with a jump.
+ * then discards, so the agent copies them on their way to the drawing function,
+ * as they go through the wrapper (0x464E30, (first, second, options, ...)) that
+ * passes them on and that the dialogue node handler calls.
  */
-#define TALK_DRAW_WRAPPER 0x464E30u
-#define talk_draw GAME_FUNCTION(0x464E60, void, char *, char *, char *, int, int)
 #define TALK_TEXT_SIZE 256
 
-static const BYTE talk_draw_wrapper_start[5] = {0x55, 0x89, 0xE5, 0x8B, 0x45};
 /* As UTF-8. */
 static char talk_drawn[2][GAME_TEXT_SIZE(TALK_TEXT_SIZE)];
 static int talk_drawn_any;
-/* 0 not tried yet, 1 patched, 2 the code wasn't as expected. */
-static int talk_patch;
 
-static void __cdecl hooked_talk_draw(char *first, char *second, char *options, int a, int b)
+static int __cdecl talk_draw_entered(struct hook *hook, uint32_t *stack)
 {
-	text_from_game(first, TALK_TEXT_SIZE, talk_drawn[0], sizeof(talk_drawn[0]));
-	text_from_game(second, TALK_TEXT_SIZE, talk_drawn[1], sizeof(talk_drawn[1]));
+	if (GetCurrentThreadId() != game_thread)
+		return 0;
+	text_from_game((const char *)(uintptr_t)stack[1], TALK_TEXT_SIZE, talk_drawn[0], sizeof(talk_drawn[0]));
+	text_from_game((const char *)(uintptr_t)stack[2], TALK_TEXT_SIZE, talk_drawn[1], sizeof(talk_drawn[1]));
 	talk_drawn_any = 1;
-	talk_draw(first, second, options, a, b);
+	return 0;
 }
+
+static struct hook talk_draw_hook = {
+	.function = 0x464E30u, .start = {0x55, 0x89, 0xE5, 0x8B, 0x45, 0x18}, .length = 6, .enter = talk_draw_entered,
+};
 
 /* What the game drew as text 1 or 2 of the conversation, which may be empty; NULL if it hasn't drawn one since the agent was loaded. */
 const char *talk_drawn_text(int second)
 {
 	return talk_drawn_any ? talk_drawn[second ? 1 : 0] : NULL;
-}
-
-/* Runs on the game thread, which therefore isn't inside the wrapper. */
-static void patch_talk_draw(void)
-{
-	BYTE *code = (BYTE *)(uintptr_t)TALK_DRAW_WRAPPER;
-	BYTE jump[5] = {0xE9};
-	int32_t offset = (int32_t)((uintptr_t)hooked_talk_draw - ((uintptr_t)code + sizeof(jump)));
-
-	if (memcmp(code, talk_draw_wrapper_start, sizeof(talk_draw_wrapper_start)) != 0) {
-		talk_patch = 2;
-		return;
-	}
-	memcpy(jump + 1, &offset, sizeof(offset));
-	write_code(code, jump, sizeof(jump));
-	talk_patch = 1;
-}
-
-static void unpatch_talk_draw(void)
-{
-	if (talk_patch == 1)
-		write_code((void *)(uintptr_t)TALK_DRAW_WRAPPER, talk_draw_wrapper_start, sizeof(talk_draw_wrapper_start));
-	talk_patch = 0;
 }
 
 /*
@@ -265,185 +244,95 @@ static void unpatch_calls(void)
 }
 
 /*
- * Hooks at the start of game functions, for the transcript (combat.c): the
- * game's two functions that write a message log line, and the functions that
- * change creatures in combat. A jump replaces the function's first
- * instructions and leads to a stub, which calls function_hook_enter with the
- * call's stack, runs the replaced instructions and jumps on into the
- * function. For a hook around the function, function_hook_enter also swaps the
- * return address for the stub's exit, which calls function_hook_exit when the
- * function returns and then returns to the caller. The functions are cdecl,
- * so the caller removes the arguments, and the hook needs no knowledge of
- * them. Each call hooked around keeps the agent loaded until it returns.
+ * Hooks (hook.h) for the transcript (combat.c): on the game's two functions
+ * that write a message log line, which the transcript hears of as they start,
+ * and on the functions that change creatures, which it also hears of as they
+ * return. Each call hooked around keeps the agent loaded until it returns.
  */
-static struct function_hook {
-	uintptr_t function;
-	BYTE start[10];
-	size_t length;
-	int kind, around;
-	BYTE *exit;
-	int patched;
-} function_hooks[] = {
+static int __cdecl function_entered(struct hook *hook, uint32_t *stack);
+static void __cdecl function_returned(struct hook *hook, int returned);
+
+/* The first instructions of most of the functions: push ebp; mov ebp, esp; push ebx; push esi; push edi. */
+#define SAVES_REGISTERS .start = {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, .length = 6
+#define AROUND(address, kind) \
+	{.function = address, SAVES_REGISTERS, .enter = function_entered, .exit = function_returned, .data = kind}
+
+static struct hook function_hooks[] = {
 	/* Write a log line: (text) and (text, flag). */
-	{0x4A57D0u, {0x55, 0x89, 0xE5, 0x56, 0x57}, 5, HOOK_LOG, 0, NULL, 0},
-	{0x4A58A0u, {0x55, 0x89, 0xE5, 0x80, 0x3D, 0x44, 0xC7, 0x4C, 0x00, 0x00}, 10, HOOK_LOG_FLAGGED, 0, NULL, 0},
+	{.function = 0x4A57D0u, .start = {0x55, 0x89, 0xE5, 0x56, 0x57}, .length = 5, .enter = function_entered, .data = HOOK_LOG},
+	{.function = 0x4A58A0u, .start = {0x55, 0x89, 0xE5, 0x80, 0x3D, 0x44, 0xC7, 0x4C, 0x00, 0x00}, .length = 10,
+		.enter = function_entered, .data = HOOK_LOG_FLAGGED},
 	/* Damage a creature: (creature, amount, type, ...). Kill one: (creature, kind, ...). */
-	{0x47BF60u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_DAMAGE, 1, NULL, 0},
-	{0x47CBC0u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_KILL, 1, NULL, 0},
+	AROUND(0x47BF60u, HOOK_DAMAGE),
+	AROUND(0x47CBC0u, HOOK_KILL),
 	/* Heal a creature, and put effects on it: bless and curse, sleep, paralysis and the like. */
-	{0x479AC0u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_HEAL, 1, NULL, 0},
-	{0x479CA0u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_EFFECT, 1, NULL, 0},
-	{0x479DB0u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_EFFECT, 1, NULL, 0},
-	{0x479EC0u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_EFFECT, 1, NULL, 0},
-	{0x47A050u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_EFFECT, 1, NULL, 0},
-	{0x47A1F0u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_EFFECT, 1, NULL, 0},
-	{0x47A330u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_EFFECT, 1, NULL, 0},
-	{0x47A420u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_EFFECT, 1, NULL, 0},
-	{0x47A530u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_EFFECT, 1, NULL, 0},
-	{0x47A640u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_EFFECT, 1, NULL, 0},
-	{0x47A8E0u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_EFFECT, 1, NULL, 0},
-	{0x47AC90u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_EFFECT, 1, NULL, 0},
-	{0x47BD60u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_EFFECT, 1, NULL, 0},
+	AROUND(0x479AC0u, HOOK_HEAL),
+	AROUND(0x479CA0u, HOOK_EFFECT),
+	AROUND(0x479DB0u, HOOK_EFFECT),
+	AROUND(0x479EC0u, HOOK_EFFECT),
+	AROUND(0x47A050u, HOOK_EFFECT),
+	AROUND(0x47A1F0u, HOOK_EFFECT),
+	AROUND(0x47A330u, HOOK_EFFECT),
+	AROUND(0x47A420u, HOOK_EFFECT),
+	AROUND(0x47A530u, HOOK_EFFECT),
+	AROUND(0x47A640u, HOOK_EFFECT),
+	AROUND(0x47A8E0u, HOOK_EFFECT),
+	AROUND(0x47AC90u, HOOK_EFFECT),
+	AROUND(0x47BD60u, HOOK_EFFECT),
 	/* Attack in melee and with a missile: (attacker, target). */
-	{0x40A770u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_MELEE, 1, NULL, 0},
-	{0x40B970u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_MISSILE, 1, NULL, 0},
+	AROUND(0x40A770u, HOOK_MELEE),
+	AROUND(0x40B970u, HOOK_MISSILE),
 	/* Cast a spell or use an item's spell, a monster's special ability, and a monster's turn. */
-	{0x411240u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_SPELL, 1, NULL, 0},
-	{0x40FF10u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_SPECIAL, 1, NULL, 0},
-	{0x40C700u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_MONSTER_TURN, 1, NULL, 0},
+	AROUND(0x411240u, HOOK_SPELL),
+	AROUND(0x40FF10u, HOOK_SPECIAL),
+	AROUND(0x40C700u, HOOK_MONSTER_TURN),
 	/* A creature's upkeep as its turn starts: (creature). The start of a round. */
-	{0x40DEE0u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_UPKEEP, 1, NULL, 0},
-	{0x40DD70u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_ROUND, 1, NULL, 0},
+	AROUND(0x40DEE0u, HOOK_UPKEEP),
+	AROUND(0x40DD70u, HOOK_ROUND),
 	/* A monster's step: (creature, position, dx, dy). The party's move. Summoning a creature. */
-	{0x46D840u, {0x55, 0x89, 0xE5, 0x53, 0x56}, 5, HOOK_STEP, 1, NULL, 0},
-	{0x47F440u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_PARTY_MOVE, 1, NULL, 0},
-	{0x45F410u, {0x55, 0x89, 0xE5, 0x53, 0x56}, 5, HOOK_SUMMON, 1, NULL, 0},
+	{.function = 0x46D840u, .start = {0x55, 0x89, 0xE5, 0x53, 0x56}, .length = 5, .enter = function_entered,
+		.exit = function_returned, .data = HOOK_STEP},
+	AROUND(0x47F440u, HOOK_PARTY_MOVE),
+	{.function = 0x45F410u, .start = {0x55, 0x89, 0xE5, 0x53, 0x56}, .length = 5, .enter = function_entered,
+		.exit = function_returned, .data = HOOK_SUMMON},
 	/* Open the get items window, from Look or the g key, with the items at or around a place. */
-	{0x444FE0u, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6, HOOK_GET_ITEMS, 1, NULL, 0},
+	AROUND(0x444FE0u, HOOK_GET_ITEMS),
 };
 #define FUNCTION_HOOK_COUNT (sizeof(function_hooks) / sizeof(function_hooks[0]))
 static int functions_patched;
-/* The stubs, in memory the agent never frees, since a call may still return through one after an unload starts. */
-static BYTE *stubs;
 
-/* The callers' return addresses of the calls hooked around that haven't returned, and where each was on the stack. */
-static struct {
-	uint32_t *slot;
-	uint32_t address;
-} returns[64];
-static int return_count;
-
-static void __cdecl function_hook_enter(int index, uint32_t *stack)
+static int __cdecl function_entered(struct hook *hook, uint32_t *stack)
 {
-	struct function_hook *hook = &function_hooks[index];
-
 	if (GetCurrentThreadId() != game_thread)
-		return;
-	if (hook->around && return_count == (int)(sizeof(returns) / sizeof(returns[0])))
-		return;
-	transcript_enter(hook->kind, stack);
-	if (!hook->around)
-		return;
+		return 0;
+	transcript_enter(hook->data, stack);
+	if (!hook->exit)
+		return 0;
 	enter_wrapper();
-	returns[return_count].slot = stack;
-	returns[return_count].address = stack[0];
-	return_count++;
-	stack[0] = (uint32_t)(uintptr_t)hook->exit;
+	return 1;
 }
 
-/*
- * slot is where the caller's return address was. A call that never returned,
- * which the game would only leave by a jump out of it, is dropped when a call
- * it was inside returns.
- */
-static void __cdecl function_hook_exit(int index, uint32_t *slot)
+/* A call that a jump left, which the game would only do to leave it, ends as the call it was inside returns. */
+static void __cdecl function_returned(struct hook *hook, int returned)
 {
-	int found = return_count - 1;
-
-	while (found > 0 && returns[found].slot != slot)
-		found--;
-	*slot = returns[found].address;
-	while (return_count > found) {
-		return_count--;
-		transcript_exit(return_count == found ? function_hooks[index].kind : -1);
-		leave_wrapper();
-	}
+	transcript_exit(returned ? hook->data : -1);
+	leave_wrapper();
 }
 
-static BYTE *put_byte(BYTE *at, BYTE value)
-{
-	*at = value;
-	return at + 1;
-}
-
-/* Writes at at a CALL (0xE8) or JMP (0xE9) to target that will run at location. */
-static BYTE *put_branch_from(BYTE *at, uintptr_t location, BYTE opcode, const void *target)
-{
-	int32_t offset = (int32_t)((uintptr_t)target - (location + 5));
-
-	at = put_byte(at, opcode);
-	memcpy(at, &offset, sizeof(offset));
-	return at + sizeof(offset);
-}
-
-static BYTE *put_branch(BYTE *at, BYTE opcode, const void *target)
-{
-	return put_branch_from(at, (uintptr_t)at, opcode, target);
-}
-
-/* Writes the code that calls handler(index, the stack above the registers pushad saved) with every register kept. */
-static BYTE *put_handler_call(BYTE *at, int index, void *handler)
-{
-	static const BYTE stack_above_registers[] = {0x8D, 0x44, 0x24, 0x20}; /* lea eax, [esp + 0x20] */
-
-	at = put_byte(at, 0x60); /* pushad */
-	memcpy(at, stack_above_registers, sizeof(stack_above_registers));
-	at += sizeof(stack_above_registers);
-	at = put_byte(at, 0x50); /* push eax */
-	at = put_byte(at, 0x6A); /* push index */
-	at = put_byte(at, (BYTE)index);
-	at = put_branch(at, 0xE8, handler);
-	at = put_byte(at, 0x83); /* add esp, 8 */
-	at = put_byte(at, 0xC4);
-	at = put_byte(at, 0x08);
-	return put_byte(at, 0x61); /* popad */
-}
-
-/* Runs on the game thread; a function whose first bytes aren't the expected ones is left alone. */
+/* Runs on the game thread; a function whose first bytes are neither the expected ones nor another hook's jump is left alone. */
 static void patch_functions(void)
 {
-	BYTE *at;
 	size_t i;
 	int logs = 0;
 
 	functions_patched = 1;
-	if (!stubs)
-		stubs = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-	if (!stubs)
-		return;
-	at = stubs;
+	hook_install(&talk_draw_hook);
 	for (i = 0; i < FUNCTION_HOOK_COUNT; i++) {
-		struct function_hook *hook = &function_hooks[i];
-		BYTE *entry = at, jump[10];
+		struct hook *hook = &function_hooks[i];
 
-		if (memcmp((const void *)hook->function, hook->start, hook->length) != 0)
-			continue;
-		at = put_handler_call(at, (int)i, (void *)function_hook_enter);
-		memcpy(at, hook->start, hook->length);
-		at = put_branch(at + hook->length, 0xE9, (const void *)(hook->function + hook->length));
-		/* The exit: room for the return address, which function_hook_exit writes, then ret to it. */
-		hook->exit = at;
-		at = put_byte(at, 0x50); /* push eax */
-		at = put_handler_call(at, (int)i, (void *)function_hook_exit);
-		at = put_byte(at, 0xC3); /* ret */
-		memset(jump, 0x90, sizeof(jump));
-		put_branch_from(jump, hook->function, 0xE9, entry);
-		write_code((void *)hook->function, jump, hook->length);
-		hook->patched = 1;
-		if (hook->kind == HOOK_LOG || hook->kind == HOOK_LOG_FLAGGED)
+		if (hook_install(hook) && (hook->data == HOOK_LOG || hook->data == HOOK_LOG_FLAGGED))
 			logs++;
 	}
-	FlushInstructionCache(GetCurrentProcess(), stubs, 4096);
 	transcript_hooked(logs == 2);
 }
 
@@ -451,14 +340,9 @@ static void unpatch_functions(void)
 {
 	size_t i;
 
-	for (i = 0; i < FUNCTION_HOOK_COUNT; i++) {
-		struct function_hook *hook = &function_hooks[i];
-
-		if (hook->patched) {
-			write_code((void *)hook->function, hook->start, hook->length);
-			hook->patched = 0;
-		}
-	}
+	for (i = 0; i < FUNCTION_HOOK_COUNT; i++)
+		hook_remove(&function_hooks[i]);
+	hook_remove(&talk_draw_hook);
 	functions_patched = 0;
 	transcript_hooked(0);
 }
@@ -703,8 +587,6 @@ static BOOL WINAPI hooked_GetMessageA(MSG *message, HWND window, UINT first, UIN
 	BOOL result;
 
 	InterlockedIncrement(&hook_depth);
-	if (!talk_patch && !agent_unloading())
-		patch_talk_draw();
 	if (!calls_patched && !agent_unloading())
 		patch_calls();
 	if (!functions_patched && !agent_unloading())
@@ -716,7 +598,6 @@ static BOOL WINAPI hooked_GetMessageA(MSG *message, HWND window, UINT first, UIN
 	for (;;) {
 		if (agent_unloading()) {
 			restore_hooks();
-			unpatch_talk_draw();
 			unpatch_calls();
 			unpatch_functions();
 			/* WM_NULL does nothing; the game's next call goes straight to GetMessageA. */
@@ -801,7 +682,7 @@ static BOOL WINAPI hooked_GetSaveFileNameA(OPENFILENAMEA *dialog)
 	return file_dialog_answer[0] ? answer(dialog) : real_get_save_file_name(dialog);
 }
 
-static struct hook {
+static struct import_hook {
 	const char *library;
 	const char *function;
 	void *replacement;
