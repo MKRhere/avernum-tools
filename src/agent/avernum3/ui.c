@@ -218,6 +218,164 @@ RECT dialog_item_rect(int item)
 	return rect;
 }
 
+/* The window that tells about an item, which the item's Info button opens. */
+#define ITEM_INFORMATION 998
+
+/* Whether text starts with prefix; if it does, moves text past it. */
+static int take(const char **text, const char *prefix)
+{
+	size_t length = strlen(prefix);
+
+	if (strncmp(*text, prefix, length) != 0)
+		return 0;
+	*text += length;
+	return 1;
+}
+
+/*
+ * Appends the text up to end, such as the weight in "0.2 pounds.", and moves
+ * text past the full stop after it. Returns 0 when the text has no end.
+ */
+static int take_until(const char **text, const char *end, struct buffer *out)
+{
+	const char *found = strstr(*text, end), *stop;
+
+	if (!found)
+		return 0;
+	buffer_append(out, *text, (size_t)(found - *text));
+	stop = strchr(found, '.');
+	*text = stop ? stop + 1 : found + strlen(found);
+	return 1;
+}
+
+/*
+ * Appends what a line such as "This is a Ring. It weighs 0.2 pounds. It's
+ * worth 1300 coins." says, as "Ring, 0.2lb, worth 1300 coins", with "not
+ * identified" and "cursed" where the line says so. The rest of a line in
+ * another form is appended as it is.
+ */
+static void append_item_summary(struct buffer *out, const char *line)
+{
+	const char *end;
+
+	if (!take(&line, "This is ")) {
+		buffer_puts(out, line);
+		return;
+	}
+	if (!take(&line, "a ") && !take(&line, "an "))
+		take(&line, "some ");
+	end = strchr(line, '.');
+	if (!end)
+		end = line + strlen(line);
+	buffer_append(out, line, (size_t)(end - line));
+	line = *end ? end + 1 : end;
+	for (;;) {
+		while (*line == ' ')
+			line++;
+		if (!*line)
+			return;
+		if (take(&line, "It's not identified.")) {
+			buffer_puts(out, ", not identified");
+			continue;
+		}
+		if (take(&line, "It's cursed.")) {
+			buffer_puts(out, ", cursed");
+			while (*line == ' ')
+				line++;
+			take(&line, "You can't sell or unequip it.");
+			continue;
+		}
+		if (take(&line, "It weighs ")) {
+			buffer_puts(out, ", ");
+			if (take_until(&line, " pound", out)) {
+				buffer_puts(out, "lb");
+				continue;
+			}
+		} else if (take(&line, "It's worth ")) {
+			buffer_puts(out, ", worth ");
+			if (take_until(&line, " coins", out)) {
+				buffer_puts(out, " coins");
+				continue;
+			}
+		} else {
+			buffer_puts(out, ", ");
+		}
+		buffer_puts(out, line);
+		return;
+	}
+}
+
+/*
+ * Reads the text of the dialog item numbered number on one line, with single
+ * spaces between its sentences, or returns 0 when it shows none.
+ */
+static size_t numbered_text(const int *items, int count, int number, char *out, size_t out_size)
+{
+	int i;
+
+	for (i = 0; i < count; i++) {
+		size_t size, length, c, kept = 0;
+		const char *text;
+
+		if (GAME_I16(DIALOG_ITEM_NUMBER + 2 * items[i]) != number)
+			continue;
+		text = item_text(items[i], &size);
+		if (!size || !text[0] || text[0] == ' ')
+			return 0;
+		length = text_from_game(text, size, out, out_size);
+		for (c = 0; c < length; c++) {
+			char character = out[c] == '\r' ? ' ' : out[c];
+
+			if (character != ' ' || (kept > 0 && out[kept - 1] != ' '))
+				out[kept++] = character;
+		}
+		out[kept] = 0;
+		return kept;
+	}
+	return 0;
+}
+
+/*
+ * The item information window as one line, such as "Firewalker Band (Ring,
+ * 0.2lb, worth 1300 coins). Abilities: +40% Resistance: Elements, Magic": the
+ * item's name (item 2), its kind, weight and worth from the line under the name
+ * (item 6), the game's line on damage or protection (item 7), and the
+ * abilities (items 10 to 17). The item's description (item 8) is left out: it
+ * tells what kind of thing the item is, which the kind already says.
+ */
+static void write_item_information(struct json_writer *out, const int *items, int count)
+{
+	struct buffer line = {0};
+	char text[GAME_TEXT_SIZE(256)];
+	int number, abilities = 0;
+
+	if (numbered_text(items, count, 2, text, sizeof(text)))
+		buffer_puts(&line, text);
+	if (numbered_text(items, count, 6, text, sizeof(text))) {
+		buffer_puts(&line, " (");
+		append_item_summary(&line, text);
+		buffer_puts(&line, ").");
+	}
+	/*
+	 * Without what every item of a kind says: that an item isn't identified,
+	 * which the line above tells, and what food is for.
+	 */
+	if (numbered_text(items, count, 7, text, sizeof(text)) && strncmp(text, "You won't be able to tell", 25) != 0 &&
+		strncmp(text, "This is food.", 13) != 0) {
+		buffer_puts(&line, " ");
+		buffer_puts(&line, text);
+	}
+	for (number = 10; number <= 17; number++) {
+		if (!numbered_text(items, count, number, text, sizeof(text)) || strcmp(text, "None.") == 0 ||
+			strcmp(text, "Not identified.") == 0)
+			continue;
+		buffer_puts(&line, abilities++ ? "; " : " Abilities: ");
+		buffer_puts(&line, text);
+	}
+	json_write_string_n(out, line.data ? line.data : "", line.length);
+	buffer_free(&line);
+}
+
 void write_dialog(struct json_writer *out)
 {
 	int slot = top_dialog();
@@ -233,7 +391,9 @@ void write_dialog(struct json_writer *out)
 	json_write_int(out, dialog_template(slot));
 	json_key(out, "text");
 	json_array_begin(out);
-	for (i = 0; i < count; i++) {
+	if (dialog_template(slot) == ITEM_INFORMATION)
+		write_item_information(out, items, count);
+	else for (i = 0; i < count; i++) {
 		int type = GAME_BYTE(DIALOG_ITEM_TYPE + items[i]);
 		size_t size;
 		const char *text;
