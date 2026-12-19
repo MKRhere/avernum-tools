@@ -50,6 +50,11 @@ const item_property = "\"item\":{\"type\":\"string\",\"description\":\"The item'
 const item_arguments = "{\"type\":\"object\",\"properties\":{" ++ pc_property ++ "," ++ slot_property ++ "," ++ item_property ++
 	"},\"required\":[\"pc\",\"slot\",\"item\"]}";
 
+/// The target of look, talk and fire: a creature by its id, or the creature or thing on a tile.
+const target_arguments = "{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\",\"description\":\"Creature id " ++
+	"from the state.\"},\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},\"minItems\":2," ++
+	"\"maxItems\":2,\"description\":\"A tile [x, y], in place of creature.\"}}}";
+
 /// What counts as an enemy in enemies lists, by the monsters' own rule for what they go for.
 const enemies_meaning =
 	\\each hostile creature the party can see, or that can go for the party (within 7 tiles of a party member on a clear line, light or not, invisible ones included)
@@ -307,19 +312,17 @@ const tools = [_]Tool{
 			\\On such a tile next to a party member, outside combat, Look also searches a container, crate or barrel, reads a sign, clears a web, or closes an open door or gate.
 			\\A sign further away isn't read.
 		,
-		.schema = "{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\",\"description\":\"Creature id " ++
-			"from the state.\"},\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},\"minItems\":2," ++
-			"\"maxItems\":2}}}",
+		.schema = target_arguments,
 	},
 	.{
 		.name = "talk",
 		.kind = .{ .agent = "talk" },
 		.description =
-			\\Starts a conversation with a creature in town.
+			\\Starts a conversation with a creature in town, by its id from the state or its position.
 			\\The result has the conversation: what is said and the numbered options for choose.
 			\\Escape (press) ends it.
 		,
-		.schema = "{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\"}},\"required\":[\"creature\"]}",
+		.schema = target_arguments,
 	},
 	.{
 		.name = "attack",
@@ -338,11 +341,11 @@ const tools = [_]Tool{
 		.name = "fire",
 		.kind = .{ .agent = "fire" },
 		.description = text(
-			\\In combat, the acting party member shoots or throws the equipped missile weapon at a creature.
+			\\In combat, the acting party member shoots or throws the equipped missile weapon at a creature, by its id from the state or its position.
 			\\Missiles reach creatures up to distance 8, with a clear line of fire.
 			\\{[combat_turns]s}
 		, .{ .combat_turns = combat_turns }),
-		.schema = "{\"type\":\"object\",\"properties\":{\"creature\":{\"type\":\"integer\"}},\"required\":[\"creature\"]}",
+		.schema = target_arguments,
 	},
 	.{
 		.name = "cast",

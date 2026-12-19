@@ -97,7 +97,15 @@ static int read_target(struct action *action)
 		if (request.x >= 0 && request.y >= 0)
 			return 1;
 	}
-	fail(action, "give a creature id from the state, or a position [x, y]");
+	if (index >= 0) {
+		char message[128];
+
+		snprintf(message, sizeof(message), "there is no creature %d here; give a creature id from the state, or a position [x, y]",
+			index);
+		fail(action, message);
+	} else {
+		fail(action, "give a creature id from the state, or a position [x, y]");
+	}
 	return 0;
 }
 
