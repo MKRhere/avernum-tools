@@ -18,7 +18,8 @@ The window behaviour and the tool results come from running a copy of the game o
 10. Background pattern
 11. Windows display scaling
 12. Item Lore
-13. Existing tools
+13. Refused items
+14. Existing tools
 
 ## 1. Executable
 
@@ -162,7 +163,16 @@ The first time it passes, they write "(Item Lore ID's some items.)" (`0x445480`)
 So that the log says which items, `gdi.c` hooks both routines (`src/common/hook.zig`), leaves out their lines, and notes each item as they mark it, with the party member whose pack holds it.
 As a routine returns, it writes "(Item Lore identifies Garrick's Wand of Ice, Wand of Fire and Health Charm.)" through the log function (`0x4A57D0`), in lines of at most the 69 characters the log shows, so the agent's transcript has the line too.
 
-## 13. Existing tools
+## 13. Refused items
+
+The routines that give a creature an item, `0x442E80(creature, item, print, ignore_weight)`, and equip one, `0x443EC0(creature, item, print)`, refuse an item the creature can't carry with a red line, through the log function `0x4A58A0(text, 1)`.
+Both write "Item is too heavy. (Weighs 1.0, Carrying 109/110 lbs)" (`0x4430E0`, `0x4443D0`), and the first also writes "Character has too many items." (`0x44311B`).
+
+So that the log says whose, `gdi.c` hooks both routines to note the creature, and replaces the three calls.
+The lines become "Item is too heavy for Ysolde. (Weighs 1.0, Carrying 109/110 lbs)" and "Tamsin has too many items.", cut into lines of at most 69 characters like the Item Lore line.
+The agent's `get_items` stops at a full pack when it finds " has too many items." in the log, which matches the line with or without the name.
+
+## 14. Existing tools
 
 Tested on 2026-12-01.
 Each run used "Avernum takes up full screen" on.

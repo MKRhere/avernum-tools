@@ -540,17 +540,21 @@ static int wanted(const struct game_item *item)
 /* Floor items tried once already, which the game didn't hand over (too heavy, no room). */
 static unsigned char tried[GROUND_ITEM_COUNT];
 
-/* Whether the game wrote since start that the pack is full, after which it refuses every other item too. */
+/*
+ * Whether the game wrote since start that the pack is full, after which it
+ * refuses every other item too: "Character has too many items.", which
+ * ddraw.dll writes with the member's name, as "Garrick has too many items.".
+ */
 static int pack_full_since(unsigned start)
 {
-	static const char full[] = "Character has too many items";
+	static const char full[] = " has too many items.";
 	unsigned count = (log_position() + LOG_LINE_COUNT - start) % LOG_LINE_COUNT, i;
 
 	for (i = 0; i < count; i++) {
 		char line[GAME_TEXT_SIZE(LOG_TEXT_SIZE)];
 
 		log_line(start + i, line, sizeof(line));
-		if (strncmp(line, full, sizeof(full) - 1) == 0)
+		if (strstr(line, full))
 			return 1;
 	}
 	return 0;

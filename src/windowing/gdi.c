@@ -114,6 +114,24 @@ struct item_lore {
 	DWORD creatures, creature_size, creature_name, creature_name_size, party_size;
 };
 
+/*
+ * Where a game refuses an item that a party member can't carry, so that its
+ * message log can name the member. The routines that give a member an item
+ * and equip one take the member first, and write the refusal with log(text,
+ * flag): "Item is too heavy. (Weighs 45.0, Carrying 282/290 lbs)", and from
+ * give also "Character has too many items.".
+ */
+struct carry_refusal {
+	/* The routines, which both start with the same instructions. */
+	DWORD give, equip;
+	BYTE start[6];
+	/* The calls that write the refusals: too heavy, in give and in equip, and too many items, in give. */
+	DWORD give_heavy, equip_heavy, give_full;
+	DWORD log;
+	/* The creatures: where they start, a creature's size, its name's place and size, and how many the party may have. */
+	DWORD creatures, creature_size, creature_name, creature_name_size, party_size;
+};
+
 /* What differs between the games. */
 struct game {
 	const char *main_class;
@@ -125,6 +143,8 @@ struct game {
 	const struct automap_game *automap;
 	/* NULL for a game whose Item Lore lines the DLL leaves as they are. */
 	const struct item_lore *item_lore;
+	/* NULL for a game whose lines that refuse an item the DLL leaves as they are. */
+	const struct carry_refusal *carry_refusal;
 };
 
 static const struct game *game;
@@ -1873,11 +1893,19 @@ static const struct item_lore avernum3_item_lore = {
 	0xC1BF70, 0x3D0, 0x02, 20, 6,
 };
 
+static const struct carry_refusal avernum3_carry_refusal = {
+	0x442E80, 0x443EC0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57},
+	0x4430E0, 0x4443D0, 0x44311B,
+	0x4A58A0,
+	0xC1BF70, 0x3D0, 0x02, 20, 6,
+};
+
 static const struct game avernum3 = {
 	"Avernum 3", "Avernum 3 Dialogs",
 	avernum3_patches, sizeof(avernum3_patches) / sizeof(avernum3_patches[0]),
 	&avernum3_automap,
 	&avernum3_item_lore,
+	&avernum3_carry_refusal,
 };
 
 /*
@@ -1923,7 +1951,6 @@ static void patch_code(void)
  */
 #define ITEM_LORE_ITEMS 64
 #define ITEM_LORE_NAME 64
-#define LOG_LINE_LENGTH 69
 
 static struct hook lore_window_hook, lore_party_hook;
 /*
@@ -1946,6 +1973,36 @@ static void copy_game_name(char *out, const BYTE *name, size_t size)
 		length--;
 	memcpy(out, name, length);
 	out[length] = 0;
+}
+
+/* The game cuts each line of its message log to this many characters. */
+#define LOG_LINE_LENGTH 69
+
+/*
+ * Cuts the next log line of text, from *at, into line: at most LOG_LINE_LENGTH
+ * characters, at a space where it can, with the lines after the first indented
+ * by two spaces. Returns 0 at the end of text.
+ */
+static int next_log_line(const char *text, const char **at, char line[LOG_LINE_LENGTH + 1])
+{
+	size_t indent = *at == text ? 0 : 2, room = LOG_LINE_LENGTH - indent, cut = strlen(*at);
+
+	if (cut == 0)
+		return 0;
+	if (cut > room) {
+		cut = room;
+		while (cut > 0 && (*at)[cut] != ' ')
+			cut--;
+		if (cut == 0)
+			cut = room;
+	}
+	memset(line, ' ', indent);
+	memcpy(line + indent, *at, cut);
+	line[indent + cut] = 0;
+	*at += cut;
+	while (**at == ' ')
+		(*at)++;
+	return 1;
 }
 
 static int __cdecl lore_entered(struct hook *hook, uint32_t *stack)
@@ -1990,8 +2047,9 @@ static void write_item_lore(void)
 {
 	void (__cdecl *log)(const char *) = (void (__cdecl *)(const char *))(DWORD_PTR)game->item_lore->log;
 	char sentence[ITEM_LORE_ITEMS * (ITEM_LORE_NAME + 2) + 32] = "(Item Lore identifies ";
+	char line[LOG_LINE_LENGTH + 1];
 	const char *at = sentence;
-	int i, first = 1;
+	int i;
 
 	for (i = 0; i < lore_count; i++) {
 		if (i > 0)
@@ -1999,25 +2057,8 @@ static void write_item_lore(void)
 		strcat(sentence, lore_names[i]);
 	}
 	strcat(sentence, ".)");
-	while (*at) {
-		char line[LOG_LINE_LENGTH + 1] = "  ";
-		size_t indent = first ? 0 : 2, room = LOG_LINE_LENGTH - indent, cut = strlen(at);
-
-		if (cut > room) {
-			cut = room;
-			while (cut > 0 && at[cut] != ' ')
-				cut--;
-			if (cut == 0)
-				cut = room;
-		}
-		memcpy(line + indent, at, cut);
-		line[indent + cut] = 0;
+	while (next_log_line(sentence, &at, line))
 		log(line);
-		at += cut;
-		while (*at == ' ')
-			at++;
-		first = 0;
-	}
 }
 
 static void __cdecl lore_returned(struct hook *hook, int returned)
@@ -2047,6 +2088,94 @@ static void start_item_lore(const struct item_lore *lore)
 	redirect_call(lore->party_line, lore->log, lore_line);
 	redirect_call(lore->window_mark, lore->mark, lore_mark);
 	redirect_call(lore->party_mark, lore->mark, lore_mark);
+}
+
+/*
+ * The lines that refuse an item name the party member: "Item is too heavy for
+ * Garrick. (Weighs 45.0, Carrying 282/290 lbs)" and "Garrick has too many
+ * items.", in place of "Item is too heavy. (...)" and "Character has too many
+ * items.". A longer name than the log's line takes goes on in a second line.
+ */
+static struct hook carry_give_hook, carry_equip_hook;
+/*
+ * The creature that the game last started to give an item or equip one: the
+ * routines write their refusal before they call anything that gives or equips.
+ */
+static int carry_member = -1;
+
+static int __cdecl carry_entered(struct hook *hook, uint32_t *stack)
+{
+	carry_member = (int)stack[1];
+	return 0;
+}
+
+/* Copies carry_member's name into name, or returns 0 for a creature outside the party. */
+static int carry_member_name(char *name)
+{
+	const struct carry_refusal *carry = game->carry_refusal;
+
+	if (carry_member < 0 || (DWORD)carry_member >= carry->party_size)
+		return 0;
+	copy_game_name(name, (const BYTE *)(DWORD_PTR)(carry->creatures + (DWORD)carry_member * carry->creature_size +
+		carry->creature_name), carry->creature_name_size);
+	return name[0] != 0;
+}
+
+/* Writes text to the log as the routines would, in lines of at most LOG_LINE_LENGTH characters. */
+static void write_carry_refusal(const char *text, int flag)
+{
+	void (__cdecl *log)(const char *, int) = (void (__cdecl *)(const char *, int))(DWORD_PTR)game->carry_refusal->log;
+	char line[LOG_LINE_LENGTH + 1];
+	const char *at = text;
+
+	while (next_log_line(text, &at, line))
+		log(line, flag);
+}
+
+/* Replaces "Item is too heavy. (Weighs ...)", which the routine has formatted before the call. */
+static void __cdecl heavy_line(const char *text, int flag)
+{
+	static const char heavy[] = "Item is too heavy.";
+	/* wsprintfA writes at most 1024 bytes. */
+	char name[64], sentence[1024];
+
+	if (strncmp(text, heavy, sizeof(heavy) - 1) != 0 || !carry_member_name(name)) {
+		write_carry_refusal(text, flag);
+		return;
+	}
+	wsprintfA(sentence, "Item is too heavy for %s.%s", name, text + sizeof(heavy) - 1);
+	write_carry_refusal(sentence, flag);
+}
+
+/* Replaces "Character has too many items.". */
+static void __cdecl full_line(const char *text, int flag)
+{
+	char name[64], sentence[128];
+
+	if (!carry_member_name(name)) {
+		write_carry_refusal(text, flag);
+		return;
+	}
+	wsprintfA(sentence, "%s has too many items.", name);
+	write_carry_refusal(sentence, flag);
+}
+
+static void start_carry_refusal(const struct carry_refusal *carry)
+{
+	struct hook hook = {.length = sizeof(carry->start), .enter = carry_entered};
+
+	memcpy(hook.start, carry->start, sizeof(carry->start));
+	carry_give_hook = hook;
+	carry_give_hook.function = carry->give;
+	carry_equip_hook = hook;
+	carry_equip_hook.function = carry->equip;
+	if (!hook_install(&carry_give_hook) || !hook_install(&carry_equip_hook)) {
+		hook_remove(&carry_give_hook);
+		return;
+	}
+	redirect_call(carry->give_heavy, carry->log, heavy_line);
+	redirect_call(carry->equip_heavy, carry->log, heavy_line);
+	redirect_call(carry->give_full, carry->log, full_line);
 }
 
 static void start(HINSTANCE instance, const struct game *started)
@@ -2089,6 +2218,8 @@ static void start(HINSTANCE instance, const struct game *started)
 		redirect_call(game->automap->panel_copy, game->automap->blit.address, copy_panel);
 	if (game->item_lore)
 		start_item_lore(game->item_lore);
+	if (game->carry_refusal)
+		start_carry_refusal(game->carry_refusal);
 }
 
 void avernum1_window_start(HINSTANCE instance)
