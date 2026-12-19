@@ -19,7 +19,8 @@ The window behaviour and the tool results come from running a copy of the game o
 11. Windows display scaling
 12. Item Lore
 13. Refused items
-14. Existing tools
+14. Saving and loading
+15. Existing tools
 
 ## 1. Executable
 
@@ -172,7 +173,14 @@ So that the log says whose, `gdi.c` hooks both routines to note the creature, an
 The lines become "Item is too heavy for Ysolde. (Weighs 1.0, Carrying 109/110 lbs)" and "Tamsin has too many items.", cut into lines of at most 69 characters like the Item Lore line.
 The agent's `get_items` stops at a full pack when it finds " has too many items." in the log, which matches the line with or without the name.
 
-## 14. Existing tools
+## 14. Saving and loading
+
+The save routine (`0x4257C0`) writes "Save: Game saved." (`0x425E6F`) and the load routine (`0x424EC0`) "Load: Save file loaded." (`0x4257AF`), through the log function `0x4A57D0`.
+Both write the line after the file is saved or loaded, when `0x4B8F3C` (1024 bytes, in the system's code page) holds the path that the file dialog returned.
+
+So that the log names the file, `gdi.c` replaces both calls: "Save: Game saved to test-party.sav." and "Load: Game loaded from test-party.sav.", with the file's name without its folder, cut into lines of at most 69 characters like the Item Lore line.
+
+## 15. Existing tools
 
 Tested on 2026-12-01.
 Each run used "Avernum takes up full screen" on.

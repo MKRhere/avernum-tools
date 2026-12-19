@@ -132,6 +132,18 @@ struct carry_refusal {
 	DWORD creatures, creature_size, creature_name, creature_name_size, party_size;
 };
 
+/*
+ * Where a game writes that it saved or loaded the game, so that its message
+ * log can name the file: the calls that write "Save: Game saved." and "Load:
+ * Save file loaded." with log(text), and the path of the file the game last
+ * saved or loaded, in the system's code page.
+ */
+struct save_lines {
+	DWORD saved, loaded;
+	DWORD log;
+	DWORD path, path_size;
+};
+
 /* What differs between the games. */
 struct game {
 	const char *main_class;
@@ -145,6 +157,8 @@ struct game {
 	const struct item_lore *item_lore;
 	/* NULL for a game whose lines that refuse an item the DLL leaves as they are. */
 	const struct carry_refusal *carry_refusal;
+	/* NULL for a game whose save and load lines the DLL leaves as they are. */
+	const struct save_lines *save_lines;
 };
 
 static const struct game *game;
@@ -1900,12 +1914,19 @@ static const struct carry_refusal avernum3_carry_refusal = {
 	0xC1BF70, 0x3D0, 0x02, 20, 6,
 };
 
+static const struct save_lines avernum3_save_lines = {
+	0x425E6F, 0x4257AF,
+	0x4A57D0,
+	0x4B8F3C, 0x400,
+};
+
 static const struct game avernum3 = {
 	"Avernum 3", "Avernum 3 Dialogs",
 	avernum3_patches, sizeof(avernum3_patches) / sizeof(avernum3_patches[0]),
 	&avernum3_automap,
 	&avernum3_item_lore,
 	&avernum3_carry_refusal,
+	&avernum3_save_lines,
 };
 
 /*
@@ -2178,6 +2199,54 @@ static void start_carry_refusal(const struct carry_refusal *carry)
 	redirect_call(carry->give_full, carry->log, full_line);
 }
 
+/*
+ * The lines that say the game was saved or loaded name the file: "Save: Game
+ * saved to Delan.sav." and "Load: Game loaded from Delan.sav.", in place of
+ * "Save: Game saved." and "Load: Save file loaded.". The game writes them
+ * after it has saved or loaded, so its path is that file's by then.
+ */
+static void write_save_line(const char *format, const char *text)
+{
+	const struct save_lines *save = game->save_lines;
+	void (__cdecl *log)(const char *) = (void (__cdecl *)(const char *))(DWORD_PTR)save->log;
+	const char *path = (const char *)(DWORD_PTR)save->path;
+	/* wsprintfA writes at most 1024 bytes. */
+	char name[MAX_PATH], sentence[1024], line[LOG_LINE_LENGTH + 1];
+	const char *at = sentence;
+	size_t length = 0, start = 0;
+
+	while (length < save->path_size && path[length]) {
+		if (path[length] == '\\' || path[length] == '/')
+			start = length + 1;
+		length++;
+	}
+	if (length == start || length - start >= sizeof(name)) {
+		log(text);
+		return;
+	}
+	memcpy(name, path + start, length - start);
+	name[length - start] = 0;
+	wsprintfA(sentence, format, name);
+	while (next_log_line(sentence, &at, line))
+		log(line);
+}
+
+static void __cdecl saved_line(const char *text)
+{
+	write_save_line("Save: Game saved to %s.", text);
+}
+
+static void __cdecl loaded_line(const char *text)
+{
+	write_save_line("Load: Game loaded from %s.", text);
+}
+
+static void start_save_lines(const struct save_lines *save)
+{
+	redirect_call(save->saved, save->log, saved_line);
+	redirect_call(save->loaded, save->log, loaded_line);
+}
+
 static void start(HINSTANCE instance, const struct game *started)
 {
 	game = started;
@@ -2220,6 +2289,8 @@ static void start(HINSTANCE instance, const struct game *started)
 		start_item_lore(game->item_lore);
 	if (game->carry_refusal)
 		start_carry_refusal(game->carry_refusal);
+	if (game->save_lines)
+		start_save_lines(game->save_lines);
 }
 
 void avernum1_window_start(HINSTANCE instance)
