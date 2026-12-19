@@ -32,6 +32,8 @@ static int started;
 static unsigned last_log;
 static int last_mode;
 static char last_area[256];
+/* The town the party was in, or -1 outdoors. */
+static int last_town = -1;
 static int last_status[PARTY_SIZE];
 /* The dialog, conversation and quests as JSON, compared whole, since their texts change in place. */
 static struct buffer last_dialog, last_conversation, last_quests, current;
@@ -185,7 +187,8 @@ static int record_log(void)
 		char text[GAME_TEXT_SIZE(LOG_TEXT_SIZE)];
 		size_t length = log_line(line, text, sizeof(text));
 
-		if (!length || log_line_routine(text))
+		/* The area event names a town the party enters (record_mode_and_area). */
+		if (!length || log_line_routine(text) || strncmp(text, "Now entering: ", 14) == 0)
 			continue;
 		if (!out) {
 			out = event_begin("log");
@@ -202,10 +205,23 @@ static int record_log(void)
 	return 1;
 }
 
+/* The town the party is in, or -1 outdoors, in an outdoor fight too. */
+static int current_town(int mode)
+{
+	if (mode == MODE_TOWN || (mode == MODE_COMBAT && GAME_I16(COMBAT_IN_TOWN)))
+		return GAME_I16(TOWN_NUMBER);
+	return -1;
+}
+
+/*
+ * area: the party entering an area, with town when it enters a town and
+ * left_town when it leaves one for the outdoors. record_log leaves out the
+ * game's "Now entering:" line, which says the same on the way in only.
+ */
 static int record_mode_and_area(void)
 {
-	int mode = GAME_I16(MODE), recorded = 0;
-	char area[256] = "";
+	int mode = GAME_I16(MODE), recorded = 0, town = playing(mode) ? current_town(mode) : last_town;
+	char area[256] = "", name[256];
 
 	if (playing(mode))
 		area_name(area, sizeof(area));
@@ -218,15 +234,23 @@ static int record_mode_and_area(void)
 		event_end();
 		recorded = 1;
 	}
-	if (started && area[0] && strcmp(area, last_area) != 0) {
+	if (started && area[0] && (strcmp(area, last_area) != 0 || town != last_town)) {
 		struct json_writer *out = event_begin("area");
 
 		json_key(out, "area");
 		json_write_string(out, area);
+		if (town >= 0 && town != last_town && town_name(town, name, sizeof(name))) {
+			json_key(out, "town");
+			json_write_string(out, name);
+		} else if (town < 0 && last_town >= 0 && town_name(last_town, name, sizeof(name))) {
+			json_key(out, "left_town");
+			json_write_string(out, name);
+		}
 		event_end();
 		recorded = 1;
 	}
 	last_mode = mode;
+	last_town = town;
 	strcpy(last_area, area);
 	return recorded;
 }

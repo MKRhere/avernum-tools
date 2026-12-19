@@ -286,6 +286,7 @@ Between two calls, the events wait in the game, so a model that played through t
 A result's `events` list, in order, the game's message log lines, which tell each attack, hit, spell and find, combat starting and ending, the party entering an area, the dialogs and conversations the game shows, a party member's status changing, the current quests when they change, and the game closing or starting.
 Avernum 5 shows a script's message and a conversation on the same screen, and both come as `dialog`.
 In Avernum 3, `chose` gives the dialog button or conversation option picked, before what it led to, and `conversation_ended` the conversation closing.
+In Avernum 3, `area` also has `town` when the party enters a town and `left_town` when it leaves one for the outdoors, so the log leaves out the game's "Now entering:" line.
 A dialog or conversation comes without its buttons or options, which the person playing answers; `state` gives them.
 In an Avernum 3 beam puzzle, `beams` tells a mirror moving, a receiver charging or a projector breaking, and the beams whose path changed, with the paths as `map` gives them.
 In Avernum 3, `shop` gives a shop's list when it opens, and `shop_changed` only what changes in it after that: another shopper, entries gone, such as one that sold out, new entries, and new prices.
