@@ -111,7 +111,7 @@ Each tool's description tells the model what it does.
 | Moving | `goto`, `move`, `push` | `goto`, `move` |
 | Talking and exploring | `talk`, `choose`, `look`, `get_items` | `talk`, `use`, `get_items` |
 | Combat | `attack`, `fire`, `cast` | `attack`, `fire`, `cast` |
-| Items | `equip`, `unequip`, `give`, `drop`, `use_item` | `equip`, `unequip`, `give`, `drop`, `use_item` |
+| Items | `equip`, `unequip`, `give`, `drop`, `use_item`, `brew` | `equip`, `unequip`, `give`, `drop`, `use_item` |
 | Party | `select`, `switch_places`, `train` | `train` |
 | Shops | `buy`, `sell`, `identify`, `leave_shop` | `buy`, `sell` |
 | Input | `press`, `click`, `scroll`, `wait` | `press`, `click`, `wait` |
