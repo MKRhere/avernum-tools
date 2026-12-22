@@ -272,7 +272,7 @@ int inventory_begin(struct action *action, const char *op)
 	if (!check_pc(action, request.pc))
 		return 0;
 	if (request.slot < 0 || request.slot >= CREATURE_ITEM_COUNT) {
-		fail(action, "slot must be an item slot number from the state (0 to 12 equipped, 13 to 31 in the pack)");
+		fail(action, "slot must be an item slot number from inventory (0 to 12 equipped, 13 to 31 in the pack)");
 		return 0;
 	}
 	item = load_item(item_slot(request.pc, request.slot));

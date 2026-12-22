@@ -162,16 +162,16 @@ int check_item_name(struct action *action, const struct game_item *item, int slo
 	size_t length;
 
 	if (json_string(action->request, json_get(action->request, 0, "item"), wanted, sizeof(wanted)) < 0) {
-		fail(action, "item is required: the item's name as the state gives it for that slot");
+		fail(action, "item is required: the item's name as inventory gives it for that slot");
 		return 0;
 	}
-	/* Without the spaces that some names end in, which the state leaves out too (text_from_game). */
+	/* Without the spaces that some names end in, which inventory leaves out too (text_from_game). */
 	item_name(item, name, sizeof(name));
 	for (length = strlen(wanted); length > 0 && wanted[length - 1] == ' '; length--)
 		wanted[length - 1] = '\0';
 	if (_stricmp(wanted, name) != 0) {
 		snprintf(action->text, sizeof(action->text), "slot %d holds %s, not %s; pack slots shift after every change, so "
-			"take the slot from the latest state", slot, name, wanted);
+			"call inventory again for the slot", slot, name, wanted);
 		fail(action, action->text);
 		return 0;
 	}
