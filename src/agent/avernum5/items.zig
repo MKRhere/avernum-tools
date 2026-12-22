@@ -264,7 +264,7 @@ pub fn beginGetItems(action: *core.Action) bool {
 			return false;
 		}
 		if (id < 0 or id >= game.ground_item_count or !game.groundItem(@intCast(id)).exists()) {
-			core.fail(action, "ids must be the ids of items on the ground, as the state lists them");
+			core.fail(action, "ids must be the ids of items on the ground, as the map lists them");
 			return false;
 		}
 		wanted[wanted_count] = @intCast(id);

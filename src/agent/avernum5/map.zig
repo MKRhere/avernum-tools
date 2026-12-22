@@ -11,6 +11,7 @@ const std = @import("std");
 const json = @import("common").json;
 const core = @import("root");
 const game = @import("game.zig");
+const state = @import("state.zig");
 
 pub const max_radius = 20;
 pub const default_radius = 10;
@@ -403,6 +404,8 @@ fn mapStep(action: *core.Action) callconv(.c) core.StepResult {
 	action.out.arrayEnd();
 	action.out.key("features");
 	writeFeatures(action, &view);
+	action.out.key("items");
+	state.writeGroundItems(action.out, centre, @intCast(radius));
 	writeFrontiers(action.out);
 	return .done;
 }

@@ -21,6 +21,7 @@ const core = @import("root");
 const act = @import("act.zig");
 const actions = @import("actions.zig");
 const events = @import("events.zig");
+const game = @import("game.zig");
 const input = @import("input.zig");
 const inventory = @import("inventory.zig");
 const items = @import("items.zig");
@@ -169,10 +170,33 @@ fn beginState(action: *core.Action) bool {
 	return true;
 }
 
+fn inventoryStep(action: *core.Action) callconv(.c) core.StepResult {
+	state.writeInventory(action.out, if (action.values[0] < 0) null else @intCast(action.values[0]));
+	return .done;
+}
+
+fn beginInventory(action: *core.Action) bool {
+	const member = action.request.int(action.request.get(0, "member"), -1);
+
+	// A dead member's items are listed too, since the party can take them.
+	if (action.request.get(0, "member") >= 0 and (member < 0 or member >= game.party_slots or !game.creature(@intCast(member)).exists())) {
+		core.fail(action, "member must be the slot of a party member, 0 to 3");
+		return false;
+	}
+	if (game.mode.* != game.mode_world and game.mode.* != game.mode_combat) {
+		core.fail(action, "there is no party on the title screen");
+		return false;
+	}
+	action.values[0] = member;
+	action.step = &inventoryStep;
+	return true;
+}
+
 /// Each op sets up its action, or writes "error" and returns false.
 const ops = [_]struct { name: []const u8, begin: *const fn (*core.Action) bool }{
 	.{ .name = "screenshot", .begin = &beginScreenshot },
 	.{ .name = "state", .begin = &beginState },
+	.{ .name = "inventory", .begin = &beginInventory },
 	.{ .name = "map", .begin = &map.beginMap },
 	.{ .name = "keys", .begin = &actions.beginKeys },
 	.{ .name = "click", .begin = &actions.beginClick },

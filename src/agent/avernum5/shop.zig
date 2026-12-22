@@ -307,7 +307,7 @@ pub fn beginSell(action: *core.Action) bool {
 		return false;
 	}
 	if (slot < 0 or slot >= game.pack_slots or !game.memberItem(@intCast(member), game.first_pack_slot + @as(usize, @intCast(slot))).exists()) {
-		core.fail(action, "slot must be the slot of an item in the member's pack, as the state lists them");
+		core.fail(action, "slot must be the slot of an item in the member's pack, as inventory lists them");
 		return false;
 	}
 	const place = game.first_pack_slot + @as(usize, @intCast(slot));

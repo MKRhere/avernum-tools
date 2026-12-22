@@ -392,7 +392,7 @@ fn requestedItem(action: *core.Action, key: []const u8, first: usize, slots: usi
 		return null;
 	}
 	if (number < 0 or number >= slots or !game.memberItem(@intCast(index), first + @as(usize, @intCast(number))).exists()) {
-		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "{s} must be the slot of an item in the member's {s}, as the state lists them", .{ key, area }, 0) catch "the slot must hold an item";
+		const message: [:0]const u8 = std.mem.printSentinel(&action.text, "{s} must be the slot of an item in the member's {s}, as inventory lists them", .{ key, area }, 0) catch "the slot must hold an item";
 		core.fail(action, message);
 		return null;
 	}

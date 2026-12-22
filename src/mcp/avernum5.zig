@@ -10,7 +10,7 @@ pub const description = game.Game{
 	.server_name = "avernum5",
 	.instructions =
 		\\Plays Avernum 5 (Spiderweb Software, 2008) through an agent inside the running game.
-		\\Call state to see the party and what the game is asking, move to walk, and press for the game's keys.
+		\\Call state to see the party and what the game is asking, inventory for its items and map for the ground around it, move to walk, and press for the game's keys.
 		\\Every action returns once the game takes input again, with the new message log lines.
 		\\To follow a person playing instead, call watch, and call it again after each result.
 	,
@@ -31,8 +31,7 @@ const enemy_stop =
 const ignore_enemies_property = "\"ignore_enemies\":{\"type\":\"boolean\",\"description\":\"Walk on in the world " ++
 	"while the party sees a hostile creature. Default false.\"}";
 
-/// What every action returns.
-/// The frontiers member of state, map, move and goto.
+/// The frontiers member of map, move and goto.
 const frontiers_meaning =
 	\\In the world, frontiers lists up to 20 spots in the loaded area where explored ground meets unexplored ground that a step can reach, nearest first by walking distance over explored ground: in each stretch of such ground, the tile nearest its middle that the party can walk to.
 	\\A stretch the party can't walk to isn't listed.
@@ -40,6 +39,7 @@ const frontiers_meaning =
 	\\An empty list means no explored ground the party can walk to borders open unexplored ground.
 ;
 
+/// What every action returns.
 const action_result =
 	\\Returns the mode, the screen and the script's message if one is open, in combat the party member acting, the position of the party member who moves, and the message log lines written meanwhile.
 	\\In combat an action returns once it is a party member's turn again.
@@ -49,14 +49,25 @@ const tools = [_]Tool{
 	.{
 		.name = "state",
 		.kind = .{ .agent = "state" },
-		.description = text(
-			\\Returns the mode (title, world or combat), the screen open over the world by its number, with the text and options of a script's message (screen 18; press the option's number to choose it) or an open shop (screen 27: its name, prices, the shopper's slot, and each entry's number, name, kind, price, how many are left unless they don't run out, and for a spell or skill the shopper's level in it), the area, the coins, the party (slot, name, position, hp, energy, level, skill_points when there are some to spend with train, in combat the action points left of 8 a turn, and the items equipped, for quick use and in the pack, each by its slot; an equipped item has its slot's name too: weapon, cloak, armour, shield, gloves, belt, boots, ring, leggings, necklace, missile weapon or helmet), in combat the slot of the party member acting (space ends that member's turn, and f ends combat), the creatures within 12 tiles that the party can see (id, name, attitude, position, distance, hp), and the items on the ground within 12 tiles that the party has seen (id, name, position, distance).
+		.description =
+			\\Returns the mode (title, world or combat), the screen open over the world by its number, with the text and options of a script's message (screen 18; press the option's number to choose it) or an open shop (screen 27: its name, prices, the shopper's slot, and each entry's number, name, kind, price, how many are left unless they don't run out, and for a spell or skill the shopper's level in it), the area, the coins, the party (slot, name, position, hp, energy, level, skill_points when there are some to spend with train, and in combat the action points left of 8 a turn), in combat the slot of the party member acting (space ends that member's turn, and f ends combat), and the creatures within 12 tiles that the party can see (id, name, attitude, position, distance, hp).
 			\\
-			\\An item has charges when it is a stack or has uses, its weight for one in pounds, and not_yours when taking it is stealing; items still hidden, such as in a container that hasn't been searched, aren't listed.
-			\\{[frontiers_meaning]s}
+			\\The inventory tool lists the items the party carries, and the map tool draws the map and lists the items on the ground.
 			\\Positions are [x, y] on the map: x grows to the east and y to the south; on the screen north is up and to the right.
-		, .{ .frontiers_meaning = frontiers_meaning }),
+		,
 		.schema = "{\"type\":\"object\",\"properties\":{}}",
+	},
+	.{
+		.name = "inventory",
+		.kind = .{ .agent = "inventory" },
+		.description =
+			\\Lists the items each party member carries, by slot: equipped, quick (the quick use slots) and pack, each counted from 0; an equipped item has its slot's name too: weapon, cloak, armour, shield, gloves, belt, boots, ring, leggings, necklace, missile weapon or helmet.
+			\\
+			\\An item has charges when it is a stack or has uses, its weight for one in pounds, and not_yours when taking it is stealing.
+			\\While a merchant's conversation has the inventory open to sell (screen 10), each pack item the merchant buys has sell_price, for all of it.
+		,
+		.schema = "{\"type\":\"object\",\"properties\":{\"member\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3," ++
+			"\"description\":\"Only this party member, by slot. Default: every member.\"}}}",
 	},
 	.{
 		.name = "map",
@@ -75,6 +86,7 @@ const tools = [_]Tool{
 			\\Between tiles: | and - a step between the two tiles is blocked, as at the edge of a raised floor; + where those meet.
 			\\
 			\\features lists the usable objects on tiles the party has seen, with the ids that use takes.
+			\\items lists the items on the ground in the map that the party has seen, with the ids that get_items takes, each with its position, distance and what inventory gives for an item; items still hidden, such as in a container that hasn't been searched, aren't listed.
 			\\{[frontiers_meaning]s}
 		, .{ .frontiers_meaning = frontiers_meaning }),
 		.schema = "{\"type\":\"object\",\"properties\":{\"radius\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":20," ++
@@ -91,7 +103,7 @@ const tools = [_]Tool{
 			\\Stops early when the party is blocked, when a screen opens, when the mode changes, when another party member's turn begins, or when a message appears.
 			\\{[enemy_stop]s}
 			\\After each step it centres the view on the party member who moves: the leader in the world, or the member whose turn it is in combat.
-			\\Returns the steps taken, why it stopped, and frontiers as the state gives them.
+			\\Returns the steps taken, why it stopped, and frontiers as the map tool gives them.
 			\\{[action_result]s}
 		, .{ .enemy_stop = enemy_stop, .action_result = action_result }),
 		.schema = "{\"type\":\"object\",\"properties\":{" ++
@@ -108,7 +120,7 @@ const tools = [_]Tool{
 			\\The game walks fewer than 40 tiles at a time, and says in the log why it can't get somewhere when it does.
 			\\In the world it doesn't start while the party sees a hostile creature (stopped: enemies), unless ignore_enemies is true; the game's walk can't be stopped part of the way, but a creature that notices the party on the way starts combat, which ends the walk.
 			\\When the walk ends it centres the view on the party member who moves.
-			\\Returns frontiers as the state gives them.
+			\\Returns frontiers as the map tool gives them.
 			\\{[action_result]s}
 		, .{ .action_result = action_result }),
 		.schema = "{\"type\":\"object\",\"properties\":{\"position\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"," ++
@@ -203,7 +215,7 @@ const tools = [_]Tool{
 		.name = "get_items",
 		.kind = .{ .agent = "get_items" },
 		.description = text(
-			\\Picks up items within reach of the party, through the game's inventory screen as a player would, and closes it again: all of them, or the ones whose ids the state lists, or the ones a searched container holds while use has the inventory open.
+			\\Picks up items within reach of the party, through the game's inventory screen as a player would, and closes it again: all of them, or the ones whose ids the map lists, or the ones a searched container holds while use has the inventory open.
 			\\
 			\\Items go to member's pack, or without member to the pack of the member whose inventory the game opens, and coins to the party's coins.
 			\\Items that aren't the party's are left unless steal is true; the game then checks whether anyone sees the theft.
@@ -213,7 +225,7 @@ const tools = [_]Tool{
 		, .{ .action_result = action_result }),
 		.schema = "{\"type\":\"object\",\"properties\":{\"ids\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"," ++
 			"\"minimum\":0},\"minItems\":1,\"maxItems\":64,\"description\":\"Ids of items on the ground from the " ++
-			"state. Default: every item in reach.\"},\"member\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3," ++
+			"map. Default: every item in reach.\"},\"member\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3," ++
 			"\"description\":\"The party member whose pack gets the items.\"},\"steal\":{\"type\":\"boolean\"," ++
 			"\"description\":\"Take items that aren't the party's too.\"}}}",
 	},
@@ -221,7 +233,7 @@ const tools = [_]Tool{
 		.name = "equip",
 		.kind = .{ .agent = "equip" },
 		.description = text(
-			\\Equips an item from a party member's pack, by its pack slot in the state, through the game's own routine.
+			\\Equips an item from a party member's pack, by its pack slot in inventory, through the game's own routine.
 			\\
 			\\An item already in that place goes to the pack, and a stack of the same kind, such as arrows, takes the new ones in.
 			\\In combat only the acting member can, for 1 action point.
@@ -235,7 +247,7 @@ const tools = [_]Tool{
 		.name = "unequip",
 		.kind = .{ .agent = "unequip" },
 		.description = text(
-			\\Takes off an item a party member has equipped, by its slot in the state's equipped list, into their pack.
+			\\Takes off an item a party member has equipped, by its slot in inventory's equipped list, into their pack.
 			\\
 			\\{[action_result]s}
 		, .{ .action_result = action_result }),
@@ -265,7 +277,7 @@ const tools = [_]Tool{
 		.name = "give",
 		.kind = .{ .agent = "give" },
 		.description = text(
-			\\Gives an item from a party member's pack, by its slot in the state, or count of a stack, to another party member's pack, as the inventory screen does when the item is put on their portrait.
+			\\Gives an item from a party member's pack, by its slot in inventory, or count of a stack, to another party member's pack, as the inventory screen does when the item is put on their portrait.
 			\\
 			\\In combat only the acting member can give.
 			\\Returns the item, the count for part of a stack, and who got it.
@@ -280,10 +292,10 @@ const tools = [_]Tool{
 		.name = "drop",
 		.kind = .{ .agent = "drop" },
 		.description = text(
-			\\Drops an item from a party member's pack, by its slot in the state, or count of a stack, on the ground where the member stands, or on the nearest free spot, as the inventory screen does.
+			\\Drops an item from a party member's pack, by its slot in inventory, or count of a stack, on the ground where the member stands, or on the nearest free spot, as the inventory screen does.
 			\\
 			\\In combat only the acting member can drop.
-			\\Returns the item and the count for part of a stack; the state lists it on the ground.
+			\\Returns the item and the count for part of a stack; the map lists it on the ground.
 			\\{[action_result]s}
 		, .{ .action_result = action_result }),
 		.schema = "{\"type\":\"object\",\"properties\":{\"member\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":7}," ++
@@ -369,7 +381,7 @@ const tools = [_]Tool{
 		.name = "sell",
 		.kind = .{ .agent = "sell" },
 		.description = text(
-			\\Sells an item from a party member's pack, by its slot in the state, or count of a stack, while a merchant's conversation has the inventory open to sell (screen 10; the state then gives each pack item's sell_price, for all of it), as a click on the item's Coins icon does.
+			\\Sells an item from a party member's pack, by its slot in inventory, or count of a stack, while a merchant's conversation has the inventory open to sell (screen 10; inventory then gives each pack item's sell_price, for all of it), as a click on the item's Coins icon does.
 			\\
 			\\Items without a sell_price aren't bought.
 			\\Returns the item, how many, the price and the coins.

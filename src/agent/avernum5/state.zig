@@ -1,10 +1,10 @@
 //! Avernum 5's state as JSON: the mode, what the game is asking, the party and
-//! the creatures around it.
+//! the creatures around it; and the items the party carries (the inventory op)
+//! and the items on the ground (in the map).
 
 const std = @import("std");
 const json = @import("common").json;
 const game = @import("game.zig");
-const map = @import("map.zig");
 const shop = @import("shop.zig");
 const skills = @import("skills.zig");
 
@@ -132,15 +132,15 @@ fn writeMemberItems(out: *json.Writer, member: usize, first: usize, count: usize
 	out.arrayEnd();
 }
 
-/// The items the party could see on the ground around a creature.
-fn writeGroundItems(out: *json.Writer, centre: game.Creature) void {
+/// The items the party could see on the ground up to range tiles from a creature.
+pub fn writeGroundItems(out: *json.Writer, centre: game.Creature, range: u32) void {
 	out.arrayBegin();
 	for (0..game.ground_item_count) |index| {
 		const item = game.groundItem(index);
 		if (!item.exists() or item.hidden() or !item.onLevel() or !game.seen(item.x(), item.y()))
 			continue;
 		const away = @max(@abs(item.x() - centre.x()), @abs(item.y() - centre.y()));
-		if (away > creature_range)
+		if (away > range)
 			continue;
 		out.objectBegin();
 		out.key("id");
@@ -222,12 +222,6 @@ pub fn write(out: *json.Writer) void {
 			out.key("action_points");
 			out.int(@divTrunc(member.actionPoints(), 1000));
 		}
-		out.key("equipped");
-		writeMemberItems(out, index, 0, game.equipment_slots);
-		out.key("quick");
-		writeMemberItems(out, index, game.first_quick_slot, game.quick_slots);
-		out.key("pack");
-		writeMemberItems(out, index, game.first_pack_slot, game.pack_slots);
 		out.objectEnd();
 	}
 	out.arrayEnd();
@@ -253,7 +247,30 @@ pub fn write(out: *json.Writer) void {
 		out.objectEnd();
 	}
 	out.arrayEnd();
-	out.key("items");
-	writeGroundItems(out, centre);
-	map.writeFrontiers(out);
+}
+
+/// The items each party member carries, or only the member at slot only.
+pub fn writeInventory(out: *json.Writer, only: ?usize) void {
+	var name: game.Text = undefined;
+
+	out.key("party");
+	out.arrayBegin();
+	for (0..game.party_slots) |index| {
+		const member = game.creature(index);
+		if (!member.exists() or (only != null and only.? != index))
+			continue;
+		out.objectBegin();
+		out.key("slot");
+		out.int(@intCast(index));
+		out.key("name");
+		out.string(member.name(&name));
+		out.key("equipped");
+		writeMemberItems(out, index, 0, game.equipment_slots);
+		out.key("quick");
+		writeMemberItems(out, index, game.first_quick_slot, game.quick_slots);
+		out.key("pack");
+		writeMemberItems(out, index, game.first_pack_slot, game.pack_slots);
+		out.objectEnd();
+	}
+	out.arrayEnd();
 }
