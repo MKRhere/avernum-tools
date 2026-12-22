@@ -462,6 +462,18 @@ For creatures, `0x414530` sets how many targets the spell takes, the i16 at `0xC
 The number comes from the caster's spell power, `0x414480(pc, priest)`: Intelligence, Mage Spells or Priest Spells, and Magery, plus the level / 7 + 3 when the byte at +0x2A7 is above 0, plus 3 for an equipped item with ability 47 (mage) or 48 (priest).
 With power p and the level l the spell is known at, mage spell 5 takes p / 10 + 1 + l targets, mage spells 6, 10 and 16 and priest spell 13 p / 8 + l, mage spell 19 p / 12 + l, priest spell 4 p / 4 + 1 from level 2 on, priest spell 5 three from level 2 on, priest spell 14 p / 12 + 1, priest spell 15 l, priest spell 17 p / 12 + 2, and every other spell one; the result is kept between 1 and 8.
 
+### Potions
+
+Make a Potion is the first of a party member's abilities (`u`, then `a`), offered outside combat to one with Potion Making (`0x47DA60`).
+It opens the recipes, screen 7, where the letter `a` + *r* makes recipe *r* of 17 (`0x492C8B`), if the party knows it, the byte at `0xC64836` + *r*, and the member has the Potion Making it needs, the i16 at `0x4C86C4` + 2 × *r*.
+
+`0x47B7D0(pc, recipe)` makes the potion.
+It refuses without a free pack slot, even when the potion would stack, and without the ingredients, and leaves the recipes open then.
+A recipe has up to four ingredients, as the abilities that `0x4435A0` looks for among the party's items, in tables of 17 i16 at `0x4C3F5C`, `0x4C3F80`, `0x4C3FA4` and `0x4C3FC8`: 214 Healing Herbs, 215 Spiritual Herbs, 216 Energetic Herbs, 217 Graymold, 218 Toadstools and 219 Mandrake, which are also the numbers of those item types.
+The game uses up one of each, then rolls 0 to 100 against 50, plus 8 for each level of Potion Making above the one needed; a higher roll fails, and the ingredients are lost.
+The potion, the item type in the table at `0x4C3FEC`, goes into the member's pack, or on the ground when the member can't carry it.
+String 7501 + *r* names the recipe and 7518 + *r* describes it; the item can have another name, as the Hasting Potion makes a Haste Potion.
+
 ## 8. Game functions the agent calls
 
 All are cdecl.

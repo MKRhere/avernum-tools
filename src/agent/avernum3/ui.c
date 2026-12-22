@@ -979,6 +979,15 @@ void write_spell_list(struct json_writer *out, int pc, int priest, int uncastabl
 #define KNOWN_RECIPES 0xC64836u
 #define RECIPE_SKILL 0x4C86C4u
 #define SKILL_POTION_MAKING 14
+/*
+ * What making a potion (0x47B7D0) reads: 5 tables of i16 per recipe, the first
+ * 4 with an ingredient's ability, or 0, and the last with the type of the item
+ * made. An ingredient's ability is the number of its item type too: 214
+ * Healing Herbs to 219 Mandrake.
+ */
+#define RECIPE_TABLES 0x4C3F5Cu
+#define RECIPE_TABLE_SIZE 0x24
+#define RECIPE_INGREDIENTS 4
 
 /* Go Berzerk ("Awaken your natural rage") and Divine Aid ("Become a mighty warrior"). */
 int buff_ability(int ability)
@@ -1039,6 +1048,165 @@ void write_recipes(struct json_writer *out, int pc)
 		json_key(out, "effect");
 		game_string(RECIPE_EFFECTS + r, text, sizeof(text));
 		json_write_string(out, text);
+		json_object_end(out);
+	}
+	json_array_end(out);
+}
+
+static int recipe_table(int table, int recipe)
+{
+	return GAME_I16(RECIPE_TABLES + (uint32_t)table * RECIPE_TABLE_SIZE + 2 * (uint32_t)recipe);
+}
+
+static void type_name(int type, char *name, size_t size)
+{
+	text_from_game(item_type(type) + ITEM_TYPE_NAME, ITEM_TYPE_NAME_SIZE, name, size);
+}
+
+/* How many of an ingredient the living party members have, in the slots where the game looks for it (0x4435A0). */
+static int ingredient_count(int ability)
+{
+	int pc, slot, count = 0;
+
+	for (pc = 0; pc < FIRST_TOWN_CREATURE; pc++) {
+		if (creature_present(pc) != 1)
+			continue;
+		for (slot = 0; slot < CREATURE_ITEM_COUNT; slot++) {
+			struct game_item item = load_item(item_slot(pc, slot));
+			int16_t found;
+
+			if (item.type <= 0)
+				continue;
+			memcpy(&found, item_type(item.type) + ITEM_TYPE_ABILITY, sizeof(found));
+			if (found == ability)
+				count += item.charges > 1 ? item.charges : 1;
+		}
+	}
+	return count;
+}
+
+/* The chance to make a recipe's potion: 50 percent, and 8 more for each level of skill above the one it needs. */
+int recipe_chance(int pc, int recipe)
+{
+	int chance = 50 + 8 * (skill_level(pc, SKILL_POTION_MAKING) - GAME_I16(RECIPE_SKILL + 2 * recipe));
+
+	return chance > 100 ? 100 : chance;
+}
+
+int best_potion_maker(void)
+{
+	int pc, best = -1;
+
+	for (pc = 0; pc < PARTY_SIZE; pc++) {
+		if (creature_present(pc) == 1 &&
+			(best < 0 || skill_level(pc, SKILL_POTION_MAKING) > skill_level(best, SKILL_POTION_MAKING)))
+			best = pc;
+	}
+	return best;
+}
+
+int recipe_number(const char *name)
+{
+	int r;
+
+	for (r = 0; r < RECIPE_COUNT; r++) {
+		char recipe[128], item[128];
+
+		recipe_name(r, recipe, sizeof(recipe));
+		type_name(recipe_table(RECIPE_INGREDIENTS, r), item, sizeof(item));
+		if (_stricmp(recipe, name) == 0 || _stricmp(item, name) == 0)
+			return r;
+	}
+	return -1;
+}
+
+int recipe_refused(int pc, int recipe, char *reason, size_t size)
+{
+	int skill = skill_level(pc, SKILL_POTION_MAKING), needed = GAME_I16(RECIPE_SKILL + 2 * recipe), i;
+	char potion[128], name[128];
+
+	recipe_name(recipe, potion, sizeof(potion));
+	creature_name(pc, name, sizeof(name));
+	if (GAME_BYTE(KNOWN_RECIPES + recipe) != 1) {
+		snprintf(reason, size, "the party doesn't know the recipe for %s", potion);
+		return 1;
+	}
+	if (skill < needed) {
+		snprintf(reason, size, "%s needs Potion Making %d, and %s has %d", potion, needed, name, skill);
+		return 1;
+	}
+	for (i = 0; i < RECIPE_INGREDIENTS; i++) {
+		int ability = recipe_table(i, recipe);
+		char ingredient[128];
+
+		if (ability <= 0 || ingredient_count(ability))
+			continue;
+		type_name(ability, ingredient, sizeof(ingredient));
+		snprintf(reason, size, "%s needs %s, and the party has none", potion, ingredient);
+		return 1;
+	}
+	/* The game asks for a free slot even when the potion would join a stack. */
+	if (free_pack_slot(pc) < 0) {
+		snprintf(reason, size, "%s has no free pack slot for the potion", name);
+		return 1;
+	}
+	return 0;
+}
+
+void write_potions(struct json_writer *out, int pc, int unknown)
+{
+	int skill = skill_level(pc, SKILL_POTION_MAKING), r, i;
+
+	json_array_begin(out);
+	for (r = 0; r < RECIPE_COUNT; r++) {
+		int known = GAME_BYTE(KNOWN_RECIPES + r) == 1, needed = GAME_I16(RECIPE_SKILL + 2 * r), can_make = -1;
+		char potion[128], text[128];
+
+		if (!known && !unknown)
+			continue;
+		json_object_begin(out);
+		json_key(out, "potion");
+		recipe_name(r, potion, sizeof(potion));
+		json_write_string(out, potion);
+		type_name(recipe_table(RECIPE_INGREDIENTS, r), text, sizeof(text));
+		if (_stricmp(potion, text) != 0) {
+			json_key(out, "item");
+			json_write_string(out, text);
+		}
+		json_key(out, "description");
+		game_string(RECIPE_EFFECTS + r, text, sizeof(text));
+		json_write_string(out, text);
+		if (!known) {
+			json_key(out, "known");
+			json_write_bool(out, 0);
+		}
+		json_key(out, "min_skill");
+		json_write_int(out, needed);
+		if (skill >= needed) {
+			json_key(out, "chance");
+			json_write_int(out, recipe_chance(pc, r));
+		}
+		json_key(out, "ingredients");
+		json_array_begin(out);
+		for (i = 0; i < RECIPE_INGREDIENTS; i++) {
+			int ability = recipe_table(i, r), have;
+
+			if (ability <= 0)
+				continue;
+			have = ingredient_count(ability);
+			if (can_make < 0 || have < can_make)
+				can_make = have;
+			json_object_begin(out);
+			json_key(out, "name");
+			type_name(ability, text, sizeof(text));
+			json_write_string(out, text);
+			json_key(out, "have");
+			json_write_int(out, have);
+			json_object_end(out);
+		}
+		json_array_end(out);
+		json_key(out, "can_make");
+		json_write_int(out, known && skill >= needed ? can_make : 0);
 		json_object_end(out);
 	}
 	json_array_end(out);

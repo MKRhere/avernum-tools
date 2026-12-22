@@ -380,8 +380,8 @@ static void replace(struct text *text, size_t offset, size_t count, const char *
 	*text = result;
 }
 
-/* "(%95)", the game's chance to hit, as "(95% to hit)". */
-static void fix_chances(struct text *text)
+/* "(%95)" as "(95% to hit)" in an attack's line, and as "(95%)" in others, such as "Making Potion: Failed. (%66)". */
+static void fix_chances(struct text *text, int attack)
 {
 	char *at = text->data;
 
@@ -395,7 +395,7 @@ static void fix_chances(struct text *text)
 			at += 2;
 			continue;
 		}
-		snprintf(chance, sizeof(chance), "(%.*s%% to hit)", (int)digits, at + 2);
+		snprintf(chance, sizeof(chance), "(%.*s%%%s)", (int)digits, at + 2, attack ? " to hit" : "");
 		replace(text, offset, digits + 3, chance);
 		at = text->data + offset + strlen(chance);
 	}
@@ -547,7 +547,7 @@ static void note_line(const char *game_text)
 		put_place(&body, frame->x, frame->y);
 		put(&body, " and see:");
 	}
-	fix_chances(&body);
+	fix_chances(&body, frame && (frame->kind == HOOK_MELEE || frame->kind == HOOK_MISSILE));
 	if (frame && is_effect(frame->kind) && under_action())
 		indent = 2;
 	for (i = 0; i < indent; i++)

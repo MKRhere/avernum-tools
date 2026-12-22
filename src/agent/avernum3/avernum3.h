@@ -158,6 +158,16 @@ void write_abilities(struct json_writer *out, int pc);
 void write_recipes(struct json_writer *out, int pc);
 /* The name of potion recipe r, which a shop sells as entry 500 + r; returns 0 when there is no such recipe. */
 int recipe_name(int recipe, char *name, int size);
+/* The recipe with this name, or that makes the item with this name; -1 for neither. */
+int recipe_number(const char *name);
+/* The living party member with the most Potion Making, or -1. */
+int best_potion_maker(void);
+/* The percent chance that a party member makes a recipe's potion; its ingredients are used up either way. */
+int recipe_chance(int pc, int recipe);
+/* Whether the game would refuse to let a party member make a recipe's potion now, with the reason. */
+int recipe_refused(int pc, int recipe, char *reason, size_t size);
+/* brew's list: the recipes the party knows, or all of them, with their ingredients and what pc can make of each. */
+void write_potions(struct json_writer *out, int pc, int unknown);
 /* The open spell list: the spells the party member can cast, with the keys that choose them. */
 void write_spell_menu(struct json_writer *out, int pc, int priest);
 /*

@@ -1,8 +1,9 @@
 /*
  * Commands built from the game's keys: answering dialogs and conversations,
- * looking, talking, attacking, firing, casting and getting items. Each step
- * presses one key and reads what the game asks next, so targets are chosen
- * by the letters the game puts on them rather than by screen positions.
+ * looking, talking, attacking, firing, casting, making potions and getting
+ * items. Each step presses one key and reads what the game asks next, so
+ * targets are chosen by the letters the game puts on them rather than by
+ * screen positions.
  */
 #include <stdio.h>
 
@@ -502,6 +503,129 @@ static int cast_begin(struct action *action)
 	return 1;
 }
 
+/* Whether the game wrote a line with this text since start, a position in its ring of lines. */
+static int logged_since(unsigned start, const char *text)
+{
+	unsigned count = (log_position() + LOG_LINE_COUNT - start) % LOG_LINE_COUNT, i;
+
+	for (i = 0; i < count; i++) {
+		char line[GAME_TEXT_SIZE(LOG_TEXT_SIZE)];
+
+		log_line(start + i, line, sizeof(line));
+		if (strstr(line, text))
+			return 1;
+	}
+	return 0;
+}
+
+/* brew: values: 0 who makes the potion, 1 the recipe, 2 the log position before the recipe's key. */
+
+static enum step_result brew_list_step(struct action *action)
+{
+	json_key(action->out, "pc");
+	json_write_int(action->out, action->values[0]);
+	json_key(action->out, "potions");
+	write_potions(action->out, action->values[0], action->values[1]);
+	return STEP_DONE;
+}
+
+static enum step_result brew_step(struct action *action)
+{
+	int pc = action->values[0], recipe = action->values[1], screen = GAME_I16(SCREEN), made;
+	char key[2] = {0, 0}, name[128];
+
+	switch (action->stage++) {
+	case 0:
+		if (pc != GAME_I16(ACTIVE_PC)) {
+			key[0] = (char)('1' + pc);
+			queue_key_name(key);
+			return STEP_WAIT;
+		}
+		/* Already the active party member. */
+		return brew_step(action);
+	case 1:
+		queue_key_name("u");
+		return STEP_WAIT;
+	case 2:
+		if (screen != SCREEN_ABILITIES)
+			break;
+		/* The first ability: Make a Potion. */
+		queue_key_name("a");
+		return STEP_WAIT;
+	case 3:
+		if (screen != SCREEN_POTIONS)
+			break;
+		action->values[2] = (int)log_position();
+		key[0] = (char)('a' + recipe);
+		queue_key_name(key);
+		return STEP_WAIT;
+	case 4:
+		made = logged_since((unsigned)action->values[2], "Making Potion: Successful") ||
+			logged_since((unsigned)action->values[2], "Potion placed on floor");
+		if (!made && !logged_since((unsigned)action->values[2], "Making Potion: Failed"))
+			break;
+		recipe_name(recipe, name, sizeof(name));
+		json_key(action->out, "potion");
+		json_write_string(action->out, name);
+		json_key(action->out, "pc");
+		json_write_int(action->out, pc);
+		json_key(action->out, "made");
+		json_write_bool(action->out, made);
+		write_outcome(action);
+		return STEP_DONE;
+	default:
+		fail(action, "the game didn't make the potion; the log says why");
+		write_outcome(action);
+		return STEP_DONE;
+	}
+	/* The game refused a key: leave the list it opened, if any. */
+	action->stage = 10;
+	if (screen != SCREEN_ABILITIES && screen != SCREEN_POTIONS)
+		return brew_step(action);
+	queue_key_name("escape");
+	return STEP_WAIT;
+}
+
+static int brew_begin(struct action *action)
+{
+	int pc = request_int(action, "pc", -1), mode = GAME_I16(MODE), recipe;
+	char name[128] = "";
+
+	if (mode != MODE_OUTDOORS && mode != MODE_TOWN && mode != MODE_COMBAT) {
+		fail(action, "no game is in progress");
+		return 0;
+	}
+	if (json_get(action->request, 0, "pc") < 0)
+		pc = best_potion_maker();
+	if (!check_pc(action, pc))
+		return 0;
+	action->values[0] = pc;
+	if (json_get(action->request, 0, "potion") < 0) {
+		action->values[1] = json_bool(action->request, json_get(action->request, 0, "include_unknown"), 0);
+		action->step = brew_list_step;
+		return 1;
+	}
+	if (!ready_for_command(action))
+		return 0;
+	if (mode == MODE_COMBAT) {
+		fail(action, "potions can only be made outside combat");
+		return 0;
+	}
+	json_string(action->request, json_get(action->request, 0, "potion"), name, sizeof(name));
+	recipe = recipe_number(name);
+	if (recipe < 0) {
+		fail(action, "potion must be the name of a potion, as brew lists them");
+		return 0;
+	}
+	if (recipe_refused(pc, recipe, action->text, sizeof(action->text))) {
+		fail(action, action->text);
+		return 0;
+	}
+	action->values[1] = recipe;
+	action->step = brew_step;
+	return 1;
+}
+
 /* get_items */
 
 /* Whether an item in the get items list, on any page of the window, has exactly this name. */
@@ -555,17 +679,7 @@ static unsigned char tried[GROUND_ITEM_COUNT];
  */
 static int pack_full_since(unsigned start)
 {
-	static const char full[] = " has too many items.";
-	unsigned count = (log_position() + LOG_LINE_COUNT - start) % LOG_LINE_COUNT, i;
-
-	for (i = 0; i < count; i++) {
-		char line[GAME_TEXT_SIZE(LOG_TEXT_SIZE)];
-
-		log_line(start + i, line, sizeof(line));
-		if (strstr(line, full))
-			return 1;
-	}
-	return 0;
+	return logged_since(start, " has too many items.");
 }
 
 /*
@@ -762,5 +876,7 @@ int command_begin(struct action *action, const char *op)
 	}
 	if (strcmp(op, "cast") == 0)
 		return cast_begin(action);
+	if (strcmp(op, "brew") == 0)
+		return brew_begin(action);
 	return get_items_begin(action);
 }

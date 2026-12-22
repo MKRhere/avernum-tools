@@ -497,6 +497,26 @@ const tools = [_]Tool{
 		.schema = item_arguments,
 	},
 	.{
+		.name = "brew",
+		.kind = .{ .agent = "brew" },
+		.description =
+			\\Lists the potions the party can make, or with potion, makes one from the party's ingredients.
+			\\
+			\\The list has the recipes the party knows, or with include_unknown every recipe, those it doesn't know with known false.
+			\\Each has the potion's description, min_skill (the Potion Making it needs), its ingredients with how many the living party members have between them, and can_make, how many potions those are enough for: 0 when the party doesn't know the recipe or pc lacks the skill.
+			\\item gives the potion's name in the pack where it differs, such as Haste Potion for the Hasting Potion; potion takes either name.
+			\\chance is the percent chance that pc succeeds: 50 at min_skill and 8 more for each level above it.
+			\\Making a potion uses up one of each ingredient, also when it fails (made false), and makes pc the active party member.
+			\\The potion goes into pc's pack, which needs a free slot even when the potion would stack, or on the ground when pc can't carry it.
+			\\Potions can only be made outside combat.
+		,
+		.schema = "{\"type\":\"object\",\"properties\":{\"potion\":{\"type\":\"string\",\"description\":\"The potion to " ++
+			"make, by name. Without it, brew lists the potions.\"},\"pc\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3," ++
+			"\"description\":\"The party member who makes it. Default: the one with the most Potion Making.\"}," ++
+			"\"include_unknown\":{\"type\":\"boolean\",\"description\":\"Also list the recipes the party doesn't know. " ++
+			"Default false.\"}}}",
+	},
+	.{
 		.name = "select",
 		.kind = .{ .agent = "select" },
 		.description =

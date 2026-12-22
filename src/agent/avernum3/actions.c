@@ -1354,7 +1354,7 @@ int action_begin(struct action *action)
 	if (strcmp(op, "select") == 0 || strcmp(op, "switch_places") == 0 || strcmp(op, "train") == 0)
 		return party_begin(action, op);
 	if (strcmp(op, "choose") == 0 || strcmp(op, "look") == 0 || strcmp(op, "talk") == 0 || strcmp(op, "attack") == 0 ||
-		strcmp(op, "fire") == 0 || strcmp(op, "cast") == 0 || strcmp(op, "get_items") == 0)
+		strcmp(op, "fire") == 0 || strcmp(op, "cast") == 0 || strcmp(op, "brew") == 0 || strcmp(op, "get_items") == 0)
 		return command_begin(action, op);
 	snprintf(action->text, sizeof(action->text), "unknown op: %s", op);
 	fail(action, action->text);
