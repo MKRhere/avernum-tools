@@ -112,6 +112,9 @@ There each request runs as an action, one step on each turn, until the step says
 A request waits until the other servers' requests before it are done.
 So does a request to unload the agent, which then closes every connection; the other servers connect again at their next request.
 A server takes a named mutex while it loads or reloads the agent, so that two servers don't load it into the game twice.
+The agent's answer to a server's greeting has its protocol version and how many servers are connected.
+A server that finds another version than its own reloads the agent, unless other servers are connected.
+So raise `version` in `src/common/protocol.zig` with every change after which an older agent or server no longer fits.
 The server may load the agent while the game is still starting, before the backend can put in its hooks; the core then tries again on each request, and answers the server's greeting and its request to unload in the meantime.
 
 The events request, for the `watch` tool, doesn't go to the game's thread.

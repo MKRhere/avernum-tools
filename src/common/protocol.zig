@@ -7,8 +7,10 @@
 
 const std = @import("std");
 
-/// Changes whenever a request or response changes shape.
-pub const version = 1;
+/// Goes up whenever a request or response changes shape, or an op is added. A
+/// server that is the only one connected to an agent with another version loads
+/// its own agent instead.
+pub const version = 2;
 
 pub const request_max = 64 * 1024;
 

@@ -74,6 +74,9 @@ var start_lock: windows.CRITICAL_SECTION = undefined;
 /// Whether the backend has put in its hooks.
 var started = false;
 
+/// How many servers are connected.
+var servers: u32 = 0;
+
 /// Signalled while no pipe thread uses the game's thread. A pipe thread waits
 /// for it before it leaves a request for the game, or unloads the agent, and
 /// signals it again afterwards.
@@ -563,8 +566,8 @@ fn serve(connection: *const Connection) void {
 			} else if (contains(text, "\"op\":\"hello\"")) {
 				var hello: [128]u8 = undefined;
 
-				connection.writeLine(std.fmt.bufPrint(&hello, "{{\"agent\":\"avernum-agent\",\"protocol\":{d},\"pid\":{d}}}", .{
-					protocol.version, windows.GetCurrentProcessId(),
+				connection.writeLine(std.fmt.bufPrint(&hello, "{{\"agent\":\"avernum-agent\",\"protocol\":{d},\"pid\":{d},\"servers\":{d}}}", .{
+					protocol.version, windows.GetCurrentProcessId(), @atomicLoad(u32, &servers, .seq_cst),
 				}) catch unreachable);
 				allocator.free(text);
 			} else if (start()) |message| {
@@ -586,7 +589,9 @@ fn serve(connection: *const Connection) void {
 fn connectionThread(parameter: ?*anyopaque) callconv(.winapi) windows.DWORD {
 	const connection: *Connection = @ptrCast(@alignCast(parameter.?));
 
+	_ = @atomicRmw(u32, &servers, .Add, 1, .seq_cst);
 	serve(connection);
+	_ = @atomicRmw(u32, &servers, .Sub, 1, .seq_cst);
 	connection.close();
 	windows.FreeLibraryAndExitThread(module, 0);
 }

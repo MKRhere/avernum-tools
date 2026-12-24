@@ -52,6 +52,8 @@ var pinned_executable: WidePath = undefined;
 var pinned_executable_length: usize = 0;
 /// The process whose agent the pipe is open to.
 var pipe_process: windows.DWORD = 0;
+/// Whether reload is running, which connects to the old agent and then to the new one.
+var reloading = false;
 
 /// The next of the game's main windows after `after`, from the top: windows of its class and, where other games share
 /// the class, with its title.
@@ -407,27 +409,29 @@ fn openAgent(process: windows.DWORD, failure: *Failure) ?windows.HANDLE {
 
 	if (openPipe(process, 200, &last_error)) |handle|
 		return handle;
-	if (last_error != windows.ERROR_PIPE_BUSY) {
-		const loading = lockLoading(process, failure) orelse return null;
-		defer unlockLoading(loading);
+	// The pipe is busy while another server reloads the agent, which this waits for.
+	const loading = lockLoading(process, failure) orelse return null;
+	defer unlockLoading(loading);
 
-		// Another server may have loaded it while this one waited for the lock.
-		if (openPipe(process, 200, &last_error)) |handle|
-			return handle;
-		if (last_error != windows.ERROR_PIPE_BUSY) {
-			if (!unloadOlderAgent(process, failure) or !inject(process, failure))
-				return null;
-			if (openPipe(process, 5000, &last_error)) |handle|
-				return handle;
-			failure.set("the agent was loaded into the game but its pipe didn't open", .{});
-			return null;
-		}
+	// Another server may have loaded the agent meanwhile. While several servers connect at once, its pipe is busy for
+	// a moment at a time.
+	if (openPipe(process, if (last_error == windows.ERROR_PIPE_BUSY) 1000 else 200, &last_error)) |handle|
+		return handle;
+	if (last_error == windows.ERROR_PIPE_BUSY) {
+		failure.set("another MCP server is connected to the game's agent, an older build that takes one server at a time; " ++
+			"call reload_agent from that server, or restart the game", .{});
+		return null;
 	}
-	failure.set("another MCP server is connected to the game's agent, an older build that takes one server at a time; " ++
-		"call reload_agent from that server, or restart the game", .{});
+	if (!unloadOlderAgent(process, failure) or !inject(process, failure))
+		return null;
+	if (openPipe(process, 5000, &last_error)) |handle|
+		return handle;
+	failure.set("the agent was loaded into the game but its pipe didn't open", .{});
 	return null;
 }
 
+/// Connects to the agent, loading it into the game first if needed, and in place of an agent with another protocol
+/// version that no other server is connected to.
 fn connect(game: *const Game, failure: *Failure) bool {
 	if (pipe != null)
 		return true;
@@ -451,8 +455,18 @@ fn connect(game: *const Game, failure: *Failure) bool {
 		if (failure.length == 0)
 			failure.set("the agent didn't answer", .{});
 		disconnect();
+		return false;
 	}
-	return ok;
+	var hello: json.Json = undefined;
+	var tokens: [32]json.Token = undefined;
+	if (reloading or hello.parse(line.items(), &tokens) < 0 or hello.int(hello.get(0, "protocol"), 0) == common.protocol.version)
+		return true;
+	// Agents that don't say how many servers are connected took one at a time.
+	if (hello.int(hello.get(0, "servers"), 1) > 1)
+		return true;
+	// If the agent can't unload now, the connection to it stays open and the server uses that agent.
+	_ = reload(game, failure);
+	return pipe != null;
 }
 
 /// Sends a request to the agent and reads its response, loading the agent into the game first if needed.
@@ -532,15 +546,17 @@ pub fn reload(game: *const Game, failure: *Failure) bool {
 	// So that none of them loads an agent of its own between the two.
 	const loading = lockLoading(process, failure) orelse return false;
 	defer unlockLoading(loading);
+	reloading = true;
+	defer reloading = false;
 	var line: json.Buffer = .{};
 	defer line.free();
 	if (!request(game, "{\"op\":\"unload\"}", &line, failure))
 		return false;
-	disconnect();
 	if (std.mem.find(u8, line.items(), "\"unloaded\"") == null) {
 		failure.set("the agent didn't unload: {s}", .{line.items()});
 		return false;
 	}
+	disconnect();
 	// The old agent's pipe closes as it unloads.
 	const start = windows.GetTickCount();
 	while (windows.GetTickCount() -% start < 3000) : (windows.Sleep(50)) {
