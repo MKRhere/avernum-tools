@@ -42,7 +42,7 @@ pub const description = game.Game{
 			.{ .symbols = "*", .name = "items", .meaning = .items },
 			.{ .symbols = "!", .name = "switch or lever", .meaning = .lever },
 			.{ .symbols = "S", .name = "sign", .meaning = .sign },
-			.{ .symbols = "?", .name = "scripted event", .meaning = .event },
+			.{ .symbols = "?", .name = "special encounter", .meaning = .event },
 			.{ .symbols = "c", .name = "crate", .meaning = .object },
 			.{ .symbols = "o", .name = "barrel", .meaning = .object },
 			.{ .symbols = "╱", .name = "mirror", .meaning = .mirror },
@@ -195,16 +195,16 @@ const tools = [_]Tool{
 			\\Each tile is one character, and the character between two tiles says what separates them.
 			\\The map stops at the edges of the town or of the loaded outdoor area, and creatures show only while the party can see them.
 			\\
-			\\Tiles: 0 to 3 party members; @ the party outdoors; E hostile creature; A allied creature; N other creature; G wandering group; T town or dungeon entrance; b boat and h horses (walk onto them to use them); ! switch or lever; C container (look at it to search); S sign (look at it to read); ^ slope or stairs; v trapdoor (walking onto it opens it); X edge of the town or dungeon (walking onto it leaves); ? scripted event; B magic barrier; w web; c crate and o barrel (both pushable); ╱ and ╲ mirrors, which turn a beam as their slant does on this map; P beam projector; Q energy source; R energy receiver; I, _ and % a beam running north-south, east-west or both, which hurts whoever stands in it each turn; f spell field; x damaging ground; * items on the ground; ~ water; # impassable (wall, rock, boulder, darkness or pit); r road; . open ground; , unexplored; ; open ground that only Far Sight revealed, which the map draws with include_far_sight.
+			\\Tiles: 0 to 3 party members; @ the party outdoors; E hostile creature; A allied creature; N other creature; G wandering group; T town or dungeon entrance; b boat and h horses (walk onto them to use them); ! switch or lever; C container (look at it to search); S sign (look at it to read); ^ slope or stairs; v trapdoor (walking onto it opens it); X edge of the town or dungeon (walking onto it leaves); ? special encounter; B magic barrier; w web; c crate and o barrel (both pushable); ╱ and ╲ mirrors, which turn a beam as their slant does on this map; P beam projector; Q energy source; R energy receiver; I, _ and % a beam running north-south, east-west or both, which hurts whoever stands in it each turn; f spell field; x damaging ground; * items on the ground; ~ water; # impassable (wall, rock, boulder, darkness or pit); r road; . open ground; , unexplored; ; open ground that only Far Sight revealed, which the map draws with include_far_sight.
 			\\
 			\\Between tiles: | and - a wall or fence; D closed door (walk through it to open it); L locked door; d open door; : and = a ledge, whose higher side can't be reached from the lower, while walking off the higher side asks whether to jump; + where walls meet.
 			\\A door's entry in features gives the tile it belongs to and its side.
 			\\
-			\\features names the doors, signs, containers, boats, horses, town entrances (with town_name) and scripted events in view.
-			\\A town entrance or scripted event covers a rectangle of tiles, all drawn as T or ?, and a step into the rectangle enters the town or starts the event.
+			\\features names the doors, signs, containers, boats, horses, town entrances (with town_name) and special encounters in view.
+			\\A town entrance or special encounter covers a rectangle of tiles, all drawn as T or ?, and a step into the rectangle enters the town or starts the encounter.
 			\\features lists each rectangle once, at its centre, with area giving its top left and bottom right corners when it covers more than one tile.
-			\\A scripted event over more than 4 tiles, mostly a room with a message on entering, isn't drawn as ?, and features lists it without a symbol; goto keeps out of it all the same.
-			\\The map leaves out an event that won't run again: one the game has marked done, or a description of the place that has already shown.
+			\\A special encounter over more than 4 tiles, mostly a room with a message on entering, isn't drawn as ?, and features lists it without a symbol; goto keeps out of it all the same.
+			\\The map leaves out a special encounter that won't run again: one the game has marked done, or a description of the place that has already shown.
 			\\Most others, such as a wheel, a lever or beds, run each time the party steps in.
 			\\
 			\\In a town and in combat, items lists the items on the ground in the map that the party has seen, each with its position and what inventory gives for an item, and in_reach false when get_items can't pick it up from where the party stands; what lies in a container shows once it has been searched.
@@ -271,7 +271,7 @@ const tools = [_]Tool{
 			\\
 			\\Each step waits until the game has finished with it.
 			\\Stops early when the party is blocked, when the mode changes (for example when combat starts) or when a dialog opens.
-			\\A step into a scripted event opens its dialog before the party moves (stopped: dialog opened, with moved 0), and the answer decides whether the party then takes the step; leaving often lets it.
+			\\A step into a special encounter opens its dialog before the party moves (stopped: dialog opened, with moved 0), and the answer decides whether the party then takes the step; leaving often lets it.
 			\\A step into a closed door opens it and leaves the party where it was (stopped: door opened), whether the door is on the tile ahead or on the party's own tile; the next step goes through.
 			\\In town mode it doesn't take a step while {[enemy_stop]s} (stopped: enemies near), unless ignore_enemies is true.
 			\\Unless accept_damaging_terrain is true, it doesn't step {[harmful_step]s}: such a first step is refused with the reason, and a walk under way stops before one (stopped: damaging terrain ahead).
@@ -321,8 +321,8 @@ const tools = [_]Tool{
 			\\A position on ground that hurts or in a spell field that hurts needs accept_damaging_terrain, and so do members walking behind the leader on such ground: without it, the walk stops before that step (stopped: damaging terrain ahead), or is refused with the reason when it is the first.
 			\\{[harmful_step_safe]s}
 			\\{[free_attack_step]s}
-			\\It steps into a scripted event's rectangle only when the position is inside it, or when the way around is about 30 steps longer or there is none; that includes larger rectangles that the map doesn't draw as ?, such as the one on a portal's dais.
-			\\The game starts an event when a step enters its rectangle from outside, so steps within one or out of it start nothing.
+			\\It steps into a special encounter's rectangle only when the position is inside it, or when the way around is about 30 steps longer or there is none; that includes larger rectangles that the map doesn't draw as ?, such as the one on a portal's dais.
+			\\The game starts a special encounter when a step enters its rectangle from outside, so steps within one or out of it start nothing.
 			\\It stops when it arrives, when the mode changes (combat, a town entered), when a dialog or screen opens, in town when {[enemy_stop]s} (before the first step too, unless ignore_enemies is true), when a message appears, or when the way is blocked; stopped says which, and steps_left how far the position still is.
 			\\enemies lists {[enemies_meaning]s}, or outdoors the wandering groups the view shows, and is left out when there are none; in town, explored is as the map tool gives it; frontiers is as the map tool gives it.
 			\\Not in combat or in a boat.

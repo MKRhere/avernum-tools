@@ -199,7 +199,7 @@ static int town_exit(int x, int y)
 	return x <= left || x >= right || y <= top || y >= bottom;
 }
 
-/* The small special-node rectangle in use that holds a town tile, or -1; area gets the rectangle. A step into it from outside it starts a scripted event. */
+/* The small special-node rectangle in use that holds a town tile, or -1; area gets the rectangle. A step into it from outside it starts a special encounter. */
 static int town_trigger_record(int x, int y, struct rect *area)
 {
 	struct rect event;
@@ -698,7 +698,7 @@ static int outdoor_event(int slot, int i, int small, struct rect *area)
 /*
  * The window's small special-node rectangle that holds a window position, or
  * -1; area gets the rectangle in window coordinates. A move into it from
- * outside it starts a scripted event.
+ * outside it starts a special encounter.
  */
 static int outdoor_trigger_record(int x, int y, struct rect *area)
 {
@@ -967,7 +967,7 @@ static int town_rect_seen(struct rect area)
 }
 
 /*
- * Lists the scripted events over more than SMALL_TRIGGER_TILES tiles that hold
+ * Lists the special encounters over more than SMALL_TRIGGER_TILES tiles that hold
  * a tile, once each, without a symbol: the map doesn't draw them as ?, since
  * most are rooms with a message on entering, but goto keeps out of them all
  * (route_step_cost), so a session can see why a route goes around one.
@@ -994,7 +994,7 @@ static void write_large_events(struct json_writer *out, const struct view *view,
 			area.bottom += view->offset_y;
 			write_area_feature_start(out, area, 0, 0);
 			json_key(out, "name");
-			json_write_string(out, "scripted event");
+			json_write_string(out, "special encounter");
 			json_object_end(out);
 		}
 		return;
@@ -1009,7 +1009,7 @@ static void write_large_events(struct json_writer *out, const struct view *view,
 		listed[i] = 1;
 		write_area_feature_start(out, area, 0, !town_rect_seen(area));
 		json_key(out, "name");
-		json_write_string(out, "scripted event");
+		json_write_string(out, "special encounter");
 		json_object_end(out);
 	}
 }
@@ -1083,7 +1083,7 @@ static void write_features(struct json_writer *out, const struct view *view)
 					area.bottom += view->offset_y;
 					write_area_feature_start(out, area, '?', 0);
 					json_key(out, "name");
-					json_write_string(out, "scripted event");
+					json_write_string(out, "special encounter");
 					json_object_end(out);
 					continue;
 				}
@@ -1099,7 +1099,7 @@ static void write_features(struct json_writer *out, const struct view *view)
 					event_listed[record] = 1;
 					write_area_feature_start(out, area, '?', !town_rect_seen(area));
 					json_key(out, "name");
-					json_write_string(out, "scripted event");
+					json_write_string(out, "special encounter");
 					json_object_end(out);
 					continue;
 				}
@@ -1189,7 +1189,7 @@ int route_walkable(int x, int y)
 }
 
 /*
- * What a step into a scripted event's rectangle costs a route, in steps: a
+ * What a step into a special encounter's rectangle costs a route, in steps: a
  * route walks up to this many steps further to keep out of one, but enters it
  * when there is no other way, since some events cover the only doorway into a
  * part of a town.
@@ -1197,7 +1197,7 @@ int route_walkable(int x, int y)
 #define EVENT_COST 30
 
 /*
- * Whether a step enters a scripted event's rectangle from outside it, which is
+ * Whether a step enters a special encounter's rectangle from outside it, which is
  * when the game runs the event's node (0x47F440); a step within it or out of
  * it runs nothing. Unlike the map's ?, this takes rectangles of any size: in
  * the Portal Fortress, a 3 by 3 rectangle on the portal's dais asks whether to

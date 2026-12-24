@@ -137,7 +137,7 @@ const tools = [_]Tool{
 		.name = "goto",
 		.kind = .{ .agent = "goto" },
 		.description = text(
-			\\Walks to a position by the game's own path, as a click on the ground does, and returns once the walk ends: whether the position was reached and, if not, how far it still is and why it stopped (screen: a scripted spot or a creature opened one on the way; no path: the game didn't start the walk, as for a blocked tile).
+			\\Walks to a position by the game's own path, as a click on the ground does, and returns once the walk ends: whether the position was reached and, if not, how far it still is and why it stopped (screen: a special encounter or a creature opened one on the way; no path: the game didn't start the walk, as for a blocked tile).
 			\\
 			\\The game walks fewer than 40 tiles at a time, and says in the log why it can't get somewhere when it does.
 			\\In the world it doesn't start while the party sees a hostile creature (stopped: enemies), unless ignore_enemies is true; the game's walk can't be stopped part of the way, but a creature that notices the party on the way starts combat, which ends the walk.

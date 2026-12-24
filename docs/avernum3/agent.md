@@ -301,7 +301,7 @@ A move from outside one of the party's section's rectangles into it runs its nod
 Using a Look target next to the party (`0x482C60`) also runs the node of each of the first 20 rectangles of the party's section that holds the target's tile.
 Its only caller is the click handler's Look case (`0x4924B7`), which a click reaches only inside the tile of one of the targets the game offers (`0x492420` tests each target's tile in turn), and outdoors those are the party's own tile, signs and wandering groups.
 So only a target with a node on its tile runs it, such as a container, statue or body in a town or dungeon; a tile that isn't a target, such as a pile of bones outdoors, never does.
-The agent marks the rectangles of up to 4 tiles as scripted events, and routes keep out of rectangles of any size, as in towns.
+The agent marks the rectangles of up to 4 tiles as special encounters, and routes keep out of rectangles of any size, as in towns.
 
 Special nodes below 10 have one-time flags, 30 bytes for each town at `0xC5CA9E + town × 30`, and for each outdoor section as town 200 + section, where sections are numbered y × 9 + x across the world.
 The node runners do nothing for a node whose flag is set: `0x47EC60` in town for nodes 1 to 9, with the current town from `0xC64A78`, and `0x46DC00` (sections below 45) and `0x4729D0` outdoors for nodes 0 to 9.

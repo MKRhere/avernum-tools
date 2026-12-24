@@ -398,7 +398,7 @@ static enum step_result move_step(struct action *action)
 			action->count++;
 		if (GAME_I16(MODE) != action->values[3])
 			stopped = "mode changed";
-		/* A step into a scripted event opens its dialog before the party moves, and its answer decides whether it does. */
+		/* A step into a special encounter opens its dialog before the party moves, and its answer decides whether it does. */
 		if (!stopped && top_dialog() >= 0)
 			stopped = "dialog opened";
 		if (!stopped && GAME_I16(SCREEN) != SCREEN_NORMAL)

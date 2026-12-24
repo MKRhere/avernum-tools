@@ -4,7 +4,7 @@
  *
  * Before each step the agent plans the shortest route again, so creatures that
  * moved and doors that opened are taken into account. The route keeps off
- * scripted events, and outdoors the tiles beside wandering groups, where a
+ * special encounters, and outdoors the tiles beside wandering groups, where a
  * short detour avoids them. A step is legal when the
  * game's own move check allows it (step_blocked, ignoring creatures, and
  * height_step); a closed door counts as open, since walking into it opens it.
@@ -240,7 +240,7 @@ static int16_t route_steps[MAX_TILES];
 /*
  * Fills route_steps from a tile, with walk_queue as the queue. Every step
  * counts the same, so a breadth-first search gives the fewest steps; goto's
- * own route can be a few steps longer where it keeps off scripted events.
+ * own route can be a few steps longer where it keeps off special encounters.
  */
 static void plan_route_steps(int x, int y)
 {
