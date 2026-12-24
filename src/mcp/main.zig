@@ -39,6 +39,7 @@ const usage =
 	\\       avernum-mcp.exe --game <3|5> [--pid <id>] map [options]
 	\\       avernum-mcp.exe --game <3|5> [--pid <id>] watch
 	\\       avernum-mcp.exe --game <3|5> --help
+	\\       avernum-mcp.exe --version
 	\\
 ;
 
@@ -302,6 +303,10 @@ pub fn main(init: std.process.Init.Minimal) u8 {
 			process = value
 		else
 			break;
+	}
+	if (rest.len == 1 and std.mem.eql(u8, rest[0], "--version")) {
+		cli.print("avernum-mcp.exe " ++ build_options.version ++ "\n");
+		return 0;
 	}
 	if (number == null) {
 		if (rest.len == 1 and (std.mem.eql(u8, rest[0], "--help") or std.mem.eql(u8, rest[0], "-h"))) {
