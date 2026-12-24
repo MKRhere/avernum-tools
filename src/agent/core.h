@@ -2,7 +2,7 @@
  * The C interface of the agent's core in core.zig, for the games' backends. The
  * types here must stay laid out as core.zig declares them.
  *
- * The core works the same in every game: the named pipe to the MCP server,
+ * The core works the same in every game: the named pipes to the MCP servers,
  * handing each request to the game's thread, and running it there as an
  * action, one step at a time. Each game has a backend. It puts in the hooks
  * through which the game's thread gives the core its turns, at moments when
@@ -44,11 +44,11 @@ void fail(struct action *action, const char *message);
 int request_int(struct action *action, const char *key, int fallback);
 
 struct backend {
-	/* Why the agent can't run in this build of the game, or NULL; called first, on the pipe thread. */
+	/* Why the agent can't run in this build of the game, or NULL; called first, on a pipe thread. */
 	const char *(*check)(void);
-	/* Puts in the hooks through which the game's thread calls agent_turn; called on the pipe thread. */
+	/* Puts in the hooks through which the game's thread calls agent_turn; called once, on a pipe thread. */
 	void (*start)(void);
-	/* Makes the game's thread come to the backend's hook soon; called on the pipe thread. */
+	/* Makes the game's thread come to the backend's hook soon; called on any pipe thread. */
 	void (*wake)(void);
 	/* Sets up the action for its request. Returns 0 after writing "error" for an unknown or invalid request. */
 	int (*begin)(struct action *action);
@@ -63,7 +63,7 @@ extern const struct backend avernum3_backend;
  */
 void agent_turn(void);
 /*
- * Whether the server asked the agent to unload. The backend's hook then takes
+ * Whether a server asked the agent to unload. The backend's hook then takes
  * out its hooks and calls agent_released once nothing of the agent's runs on
  * the game's thread any more.
  */

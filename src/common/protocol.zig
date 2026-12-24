@@ -1,8 +1,9 @@
-//! The named pipe between the MCP server and the agent inside the game.
+//! The named pipe between an MCP server and the agent inside the game.
 //!
 //! The server writes one request per line and the agent answers each with one
 //! line. Both are JSON objects. A request has an "op" member and the op's
-//! arguments; a response has either the result members or "error".
+//! arguments; a response has either the result members or "error". Several
+//! servers can be connected at once, each with an instance of the pipe.
 
 const std = @import("std");
 

@@ -79,9 +79,14 @@ pub const INFINITE: DWORD = 0xFFFFFFFF;
 /// The system's code page, for MultiByteToWideChar and WideCharToMultiByte.
 pub const CP_ACP = 0;
 pub const WAIT_OBJECT_0 = 0;
+pub const WAIT_ABANDONED = 0x80;
 pub const ERROR_FILE_NOT_FOUND = 2;
 pub const ERROR_PIPE_BUSY = 231;
 pub const ERROR_PIPE_CONNECTED = 535;
+pub const ERROR_IO_PENDING = 997;
+pub const GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS = 0x4;
+pub const FILE_FLAG_FIRST_PIPE_INSTANCE = 0x00080000;
+pub const FILE_FLAG_OVERLAPPED = 0x40000000;
 pub const PAGE_READWRITE = 0x04;
 pub const PAGE_EXECUTE_READWRITE = 0x40;
 pub const MEM_COMMIT = 0x1000;
@@ -92,6 +97,7 @@ pub const PIPE_TYPE_BYTE = 0x0;
 pub const PIPE_READMODE_BYTE = 0x0;
 pub const PIPE_WAIT = 0x0;
 pub const PIPE_REJECT_REMOTE_CLIENTS = 0x8;
+pub const PIPE_UNLIMITED_INSTANCES = 255;
 pub const GENERIC_READ = 0x80000000;
 pub const GENERIC_WRITE = 0x40000000;
 pub const CREATE_ALWAYS = 2;
@@ -158,6 +164,14 @@ pub const CONSOLE_SCREEN_BUFFER_INFO = extern struct {
 	attributes: u16,
 	window: SMALL_RECT,
 	largest_window: COORD,
+};
+
+pub const OVERLAPPED = extern struct {
+	internal: usize = 0,
+	internal_high: usize = 0,
+	offset: DWORD = 0,
+	offset_high: DWORD = 0,
+	event: ?HANDLE = null,
 };
 
 pub const FILETIME = extern struct {
@@ -349,8 +363,10 @@ pub extern "gdi32" fn StretchBlt(dc: HDC, x: c_int, y: c_int, width: c_int, heig
 
 pub extern "ole32" fn CreateStreamOnHGlobal(memory: ?HGLOBAL, delete_on_release: BOOL, stream: *?*IStream) callconv(.winapi) HRESULT;
 pub extern "ole32" fn GetHGlobalFromStream(stream: *IStream, memory: *HGLOBAL) callconv(.winapi) HRESULT;
+pub extern "kernel32" fn CancelIoEx(file: HANDLE, overlapped: ?*OVERLAPPED) callconv(.winapi) BOOL;
 pub extern "kernel32" fn ConnectNamedPipe(pipe: HANDLE, overlapped: ?*anyopaque) callconv(.winapi) BOOL;
 pub extern "kernel32" fn CreateEventW(attributes: ?*anyopaque, manual_reset: BOOL, initial_state: BOOL, name: ?[*:0]const u16) callconv(.winapi) ?HANDLE;
+pub extern "kernel32" fn CreateMutexW(attributes: ?*anyopaque, initial_owner: BOOL, name: ?[*:0]const u16) callconv(.winapi) ?HANDLE;
 pub extern "kernel32" fn CreateNamedPipeW(name: [*:0]const u16, open_mode: DWORD, pipe_mode: DWORD, max_instances: DWORD, out_buffer_size: DWORD, in_buffer_size: DWORD, default_timeout: DWORD, attributes: ?*anyopaque) callconv(.winapi) HANDLE;
 pub extern "kernel32" fn CreateThread(attributes: ?*anyopaque, stack_size: usize, start: ThreadProc, parameter: ?*anyopaque, flags: DWORD, thread_id: ?*DWORD) callconv(.winapi) ?HANDLE;
 pub extern "kernel32" fn DisableThreadLibraryCalls(module: HMODULE) callconv(.winapi) BOOL;
@@ -358,20 +374,26 @@ pub extern "kernel32" fn DisconnectNamedPipe(pipe: HANDLE) callconv(.winapi) BOO
 pub extern "kernel32" fn EnterCriticalSection(section: *CRITICAL_SECTION) callconv(.winapi) void;
 pub extern "kernel32" fn FlushFileBuffers(file: HANDLE) callconv(.winapi) BOOL;
 pub extern "kernel32" fn FlushInstructionCache(process: HANDLE, address: ?*const anyopaque, size: usize) callconv(.winapi) BOOL;
+pub extern "kernel32" fn FreeLibrary(module: HMODULE) callconv(.winapi) BOOL;
 pub extern "kernel32" fn FreeLibraryAndExitThread(module: HMODULE, exit_code: DWORD) callconv(.winapi) noreturn;
 pub extern "kernel32" fn GetCurrentProcess() callconv(.winapi) HANDLE;
 pub extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) DWORD;
 pub extern "kernel32" fn GetLastError() callconv(.winapi) DWORD;
+pub extern "kernel32" fn GetModuleHandleExW(flags: DWORD, name: ?*const anyopaque, module: *?HMODULE) callconv(.winapi) BOOL;
 pub extern "kernel32" fn GetModuleHandleW(name: ?[*:0]const u16) callconv(.winapi) ?HMODULE;
+pub extern "kernel32" fn GetOverlappedResult(file: HANDLE, overlapped: *OVERLAPPED, count: *DWORD, wait: BOOL) callconv(.winapi) BOOL;
 pub extern "kernel32" fn GetProcAddress(module: HMODULE, name: [*:0]const u8) callconv(.winapi) ?FARPROC;
 pub extern "kernel32" fn GetSystemDirectoryW(buffer: [*]u16, size: UINT) callconv(.winapi) UINT;
 pub extern "kernel32" fn GetTickCount() callconv(.winapi) DWORD;
 pub extern "kernel32" fn InitializeCriticalSection(section: *CRITICAL_SECTION) callconv(.winapi) void;
 pub extern "kernel32" fn LeaveCriticalSection(section: *CRITICAL_SECTION) callconv(.winapi) void;
 pub extern "kernel32" fn LoadLibraryW(name: [*:0]const u16) callconv(.winapi) ?HMODULE;
+pub extern "kernel32" fn PeekNamedPipe(pipe: HANDLE, buffer: ?[*]u8, size: DWORD, read: ?*DWORD, available: ?*DWORD, left: ?*DWORD) callconv(.winapi) BOOL;
 pub extern "kernel32" fn ReadFile(file: HANDLE, buffer: [*]u8, size: DWORD, read: ?*DWORD, overlapped: ?*anyopaque) callconv(.winapi) BOOL;
+pub extern "kernel32" fn ReleaseMutex(mutex: HANDLE) callconv(.winapi) BOOL;
 pub extern "kernel32" fn ResetEvent(event: HANDLE) callconv(.winapi) BOOL;
 pub extern "kernel32" fn SetEvent(event: HANDLE) callconv(.winapi) BOOL;
 pub extern "kernel32" fn VirtualProtect(address: *anyopaque, size: usize, protection: DWORD, old_protection: *DWORD) callconv(.winapi) BOOL;
+pub extern "kernel32" fn WaitForMultipleObjects(count: DWORD, handles: [*]const HANDLE, all: BOOL, milliseconds: DWORD) callconv(.winapi) DWORD;
 pub extern "kernel32" fn WaitForSingleObject(handle: HANDLE, milliseconds: DWORD) callconv(.winapi) DWORD;
 pub extern "kernel32" fn WriteFile(file: HANDLE, buffer: [*]const u8, size: DWORD, written: ?*DWORD, overlapped: ?*anyopaque) callconv(.winapi) BOOL;

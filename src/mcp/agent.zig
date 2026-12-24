@@ -375,9 +375,60 @@ fn unloadOlderAgent(process: windows.DWORD, failure: *Failure) bool {
 	return true;
 }
 
-fn connect(game: *const Game, failure: *Failure) bool {
+/// Keeps other servers from loading the agent into the game until unlockLoading, since two copies would hook the game
+/// twice. The server's thread can lock it again meanwhile, as reload does through connect.
+fn lockLoading(process: windows.DWORD, failure: *Failure) ?windows.HANDLE {
+	var name_buffer: Path = undefined;
+	var wide_buffer: WidePath = undefined;
+	const mutex = windows.CreateMutexW(null, 0, wide(path(&name_buffer, "Local\\avernum-agent-loading-{d}", .{process}), &wide_buffer)) orelse {
+		failure.set("can't make the lock for loading the agent (Windows error {d})", .{windows.GetLastError()});
+		return null;
+	};
+
+	switch (windows.WaitForSingleObject(mutex, 30000)) {
+		// A server that exited while it had the lock leaves it abandoned.
+		windows.WAIT_OBJECT_0, windows.WAIT_ABANDONED => return mutex,
+		else => {
+			_ = windows.CloseHandle(mutex);
+			failure.set("another MCP server is still loading the agent into the game", .{});
+			return null;
+		},
+	}
+}
+
+fn unlockLoading(mutex: windows.HANDLE) void {
+	_ = windows.ReleaseMutex(mutex);
+	_ = windows.CloseHandle(mutex);
+}
+
+/// Opens the pipe to the agent in the game's process, after loading the agent if the game has none.
+fn openAgent(process: windows.DWORD, failure: *Failure) ?windows.HANDLE {
 	var last_error: windows.DWORD = 0;
 
+	if (openPipe(process, 200, &last_error)) |handle|
+		return handle;
+	if (last_error != windows.ERROR_PIPE_BUSY) {
+		const loading = lockLoading(process, failure) orelse return null;
+		defer unlockLoading(loading);
+
+		// Another server may have loaded it while this one waited for the lock.
+		if (openPipe(process, 200, &last_error)) |handle|
+			return handle;
+		if (last_error != windows.ERROR_PIPE_BUSY) {
+			if (!unloadOlderAgent(process, failure) or !inject(process, failure))
+				return null;
+			if (openPipe(process, 5000, &last_error)) |handle|
+				return handle;
+			failure.set("the agent was loaded into the game but its pipe didn't open", .{});
+			return null;
+		}
+	}
+	failure.set("another MCP server is connected to the game's agent, an older build that takes one server at a time; " ++
+		"call reload_agent from that server, or restart the game", .{});
+	return null;
+}
+
+fn connect(game: *const Game, failure: *Failure) bool {
 	if (pipe != null)
 		return true;
 	const process = findGame(game) orelse {
@@ -388,20 +439,7 @@ fn connect(game: *const Game, failure: *Failure) bool {
 		return false;
 	};
 	pipe_process = process;
-	pipe = openPipe(process, 200, &last_error);
-	if (pipe == null and last_error == windows.ERROR_PIPE_BUSY) {
-		failure.set("another MCP server is connected to the game's agent", .{});
-		return false;
-	}
-	if (pipe == null) {
-		if (!unloadOlderAgent(process, failure) or !inject(process, failure))
-			return false;
-		pipe = openPipe(process, 5000, &last_error);
-	}
-	if (pipe == null) {
-		failure.set("the agent was loaded into the game but its pipe didn't open", .{});
-		return false;
-	}
+	pipe = openAgent(process, failure) orelse return false;
 	var line: json.Buffer = .{};
 	defer line.free();
 	var ok = writeLine("{\"op\":\"hello\"}") and readLine(&line);
@@ -484,22 +522,24 @@ pub fn attach(game: *const Game, process: windows.DWORD, failure: *Failure) bool
 	return true;
 }
 
-/// Unloads the agent from the game and loads the agent DLL next to this executable instead.
+/// Unloads the agent from the game and loads the agent DLL next to this executable instead. Other servers lose their
+/// connection to the old agent, and connect to the new one at their next request.
 pub fn reload(game: *const Game, failure: *Failure) bool {
 	const process = findGame(game) orelse 0;
 	var last_error: windows.DWORD = 0;
 
 	failure.length = 0;
-	if (pipe != null or connect(game, failure)) {
-		var line: json.Buffer = .{};
-		defer line.free();
-
-		if (!writeLine("{\"op\":\"unload\"}") or !readLine(&line) or std.mem.find(u8, line.items(), "\"unloaded\"") == null) {
-			failure.set("the agent didn't unload: {s}", .{line.items()});
-			disconnect();
-			return false;
-		}
-		disconnect();
+	// So that none of them loads an agent of its own between the two.
+	const loading = lockLoading(process, failure) orelse return false;
+	defer unlockLoading(loading);
+	var line: json.Buffer = .{};
+	defer line.free();
+	if (!request(game, "{\"op\":\"unload\"}", &line, failure))
+		return false;
+	disconnect();
+	if (std.mem.find(u8, line.items(), "\"unloaded\"") == null) {
+		failure.set("the agent didn't unload: {s}", .{line.items()});
+		return false;
 	}
 	// The old agent's pipe closes as it unloads.
 	const start = windows.GetTickCount();

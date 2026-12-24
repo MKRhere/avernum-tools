@@ -153,7 +153,7 @@ A call waits up to 50 seconds for something to happen; a client that allows long
 ```
 
 `--help` after any of them lists its options.
-Only one of the server, `run`, `map` and `watch` can be connected to a game at a time.
+Several servers and commands can be connected to a game at the same time, and their tool calls run one after another.
 
 ## 4. Wine and Proton
 

@@ -67,7 +67,7 @@ fn frame() callconv(.c) void {
 		input.unhook();
 		setFrameCall(frame_function);
 		run_frame();
-		// The last thing this function does: the pipe thread may now unload the DLL.
+		// The last thing this function does: a pipe thread may now unload the DLL.
 		core.agent_released();
 		return;
 	}

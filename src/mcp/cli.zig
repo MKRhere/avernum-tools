@@ -494,7 +494,7 @@ pub const watch_spec: args.Spec = .{
 	.description = "Follows the game as the watch tool does and prints each result, until stopped with Ctrl+C. " ++
 		"Results that say nothing happened are left out, and at most every 5 minutes a result comes after a line " ++
 		"with the time, the game's date and the turn.\n\n" ++
-		"Errors, such as another MCP server holding the game, go to stderr, once until the error changes, and watch " ++
+		"Errors, such as the game not running, go to stderr, once until the error changes, and watch " ++
 		"tries again every 10 seconds.",
 };
 

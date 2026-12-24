@@ -107,12 +107,16 @@ Most tools pass their arguments to the agent as a request with the tool's op (`s
 `src/mcp/agent.zig` finds the game, loads the agent into it with `LoadLibraryW`, and holds the named pipe to it.
 It keeps to one game process: the one that `--pid` or `launch` names, or else the first game it finds, and after that process exits, a game started again from the same executable.
 
-The agent's core (`src/agent/core.zig`) takes requests from the pipe on a thread of its own and hands them to the game's thread, where the backend gives it its turns.
+The agent's core (`src/agent/core.zig`) gives each server that connects a pipe and a thread of its own, which hands the server's requests to the game's thread, where the backend gives it its turns.
 There each request runs as an action, one step on each turn, until the step says it is done.
+A request waits until the other servers' requests before it are done.
+So does a request to unload the agent, which then closes every connection; the other servers connect again at their next request.
+A server takes a named mutex while it loads or reloads the agent, so that two servers don't load it into the game twice.
 The server may load the agent while the game is still starting, before the backend can put in its hooks; the core then tries again on each request, and answers the server's greeting and its request to unload in the meantime.
 
 The events request, for the `watch` tool, doesn't go to the game's thread.
-The backend records events there as the game changes, through `event_begin`, `event_end`, `snapshot_begin` and `snapshot_end` in `src/agent/core.h`, and the core answers the request on the pipe thread from the last 256, so the server can ask often without waiting for the game.
+The backend records events there as the game changes, through `event_begin`, `event_end`, `snapshot_begin` and `snapshot_end` in `src/agent/core.h`, and the core answers the request on the server's pipe thread from the last 256, so the server can ask often without waiting for the game.
+Each server keeps its own place in the events, so several can follow the game at once.
 Avernum 3's backend records them in `src/agent/avernum3/events.c` each time the game waits for input, and Avernum 5's in `src/agent/avernum5/events.zig` before each frame.
 In the server, a thread reads stdin, so that while a `watch` call waits, the main thread asks the agent for events every 250 milliseconds between the other requests, and answers the call when `src/mcp/watch.zig` says it is due.
 

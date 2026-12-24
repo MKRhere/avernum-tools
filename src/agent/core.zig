@@ -1,12 +1,13 @@
-//! The agent's core, which works the same in every game: the named pipe to the
-//! MCP server, handing each request to the game's thread, and running it there
+//! The agent's core, which works the same in every game: the named pipes to the
+//! MCP servers, handing each request to the game's thread, and running it there
 //! as an action, one step at a time.
 //!
-//! The MCP server loads the agent into the running game with LoadLibraryW. The
-//! core answers the pipe on a thread of its own and hands each request to the
-//! game's thread, where it runs on the turns that the game's backend gives it.
-//! Each game has a backend, in C against core.h or in Zig, which puts in the
-//! hooks that give the core its turns and does each request's work.
+//! An MCP server loads the agent into the running game with LoadLibraryW. Each
+//! server that connects gets a pipe and a thread of its own, which hands its
+//! requests to the game's thread, one server's at a time. There a request runs
+//! on the turns that the game's backend gives it. Each game has a backend, in C
+//! against core.h or in Zig, which puts in the hooks that give the core its
+//! turns and does each request's work.
 
 const std = @import("std");
 const common = @import("common");
@@ -53,11 +54,11 @@ pub const Action = extern struct {
 
 /// What a game's backend provides, as core.h declares it.
 pub const Backend = extern struct {
-	/// Why the agent can't run in this build of the game, or null; called first, on the pipe thread.
+	/// Why the agent can't run in this build of the game, or null; called first, on a pipe thread.
 	check: *const fn () callconv(.c) ?[*:0]const u8,
-	/// Puts in the hooks through which the game's thread calls agent_turn; called on the pipe thread.
+	/// Puts in the hooks through which the game's thread calls agent_turn; called once, on a pipe thread.
 	start: *const fn () callconv(.c) void,
-	/// Makes the game's thread come to the backend's hook soon; called on the pipe thread.
+	/// Makes the game's thread come to the backend's hook soon; called on any pipe thread.
 	wake: *const fn () callconv(.c) void,
 	/// Sets up the action for its request. Returns 0 after writing "error" for an unknown or invalid request.
 	begin: *const fn (*Action) callconv(.c) c_int,
@@ -68,11 +69,18 @@ const avernum5 = @import("avernum5/backend.zig");
 
 var module: windows.HMODULE = undefined;
 var backend: ?*const Backend = null;
-/// Whether the backend has put in its hooks. Used on the pipe thread only.
+/// Keeps two pipe threads from putting in the backend's hooks at once, or one from putting them in while another unloads the agent.
+var start_lock: windows.CRITICAL_SECTION = undefined;
+/// Whether the backend has put in its hooks.
 var started = false;
 
-// Requests pass from the pipe thread to the game thread through these, under lock.
+/// Signalled while no pipe thread uses the game's thread. A pipe thread waits
+/// for it before it leaves a request for the game, or unloads the agent, and
+/// signals it again afterwards.
+var turn: windows.HANDLE = undefined;
+// Requests pass from the pipe thread whose turn it is to the game thread through these, under lock.
 var lock: windows.CRITICAL_SECTION = undefined;
+/// The request, until the game thread has finished it.
 var pending_request: ?[:0]u8 = null;
 var request_taken = false;
 /// The pipe stopped waiting; the game thread discards the response.
@@ -80,13 +88,16 @@ var request_abandoned = false;
 var response: json.Buffer = .{};
 var response_ready: windows.HANDLE = undefined;
 
-// Unloading: the game thread takes out the backend's hooks and then stops entering them.
+// Unloading: the game thread takes out the backend's hooks and then stops
+// entering them, and then every pipe thread closes its pipe and ends.
 var unload_requested: bool = false;
 var hook_released: windows.HANDLE = undefined;
+/// Signalled once the hooks are out, for the pipe threads to end.
+var stopping: windows.HANDLE = undefined;
 
-// Events, which the backend records on the game thread and the pipe thread
-// answers the events request with, pass under a lock of their own, so that
-// recording never waits for a response being written to the pipe.
+// Events, which the backend records on the game thread and the pipe threads
+// answer the events request with, pass under a lock of their own, so that
+// recording never waits for a response being written to a pipe.
 const event_capacity = 256;
 /// The most events one response carries; the server asks again for the rest.
 const events_per_response = 64;
@@ -142,7 +153,7 @@ export fn write_code(address: [*]u8, bytes: [*]const u8, size: usize) void {
 	_ = windows.FlushInstructionCache(windows.GetCurrentProcess(), address, size);
 }
 
-/// Takes the request that the pipe thread left, if any.
+/// Takes the request that a pipe thread left, if any.
 fn takeRequest() ?[:0]u8 {
 	windows.EnterCriticalSection(&lock);
 	defer windows.LeaveCriticalSection(&lock);
@@ -209,7 +220,7 @@ pub export fn agent_turn() void {
 		finishRequest();
 }
 
-/// Whether the server asked the agent to unload. The backend's hook then takes
+/// Whether a server asked the agent to unload. The backend's hook then takes
 /// out its hooks and calls agent_released once nothing of the agent's runs on
 /// the game's thread any more.
 pub export fn agent_unloading() c_int {
@@ -259,9 +270,10 @@ pub export fn snapshot_end() void {
 
 /// Answers the events request on the pipe thread, without the game's thread:
 /// the events from number since, or none if since is absent or negative, and
-/// the latest state. next is the number to ask from next time; missed counts
-/// the events since that were replaced before anyone asked for them.
-fn writeEvents(pipe: windows.HANDLE, text: []const u8) void {
+/// the latest state. next is the number to ask from next time, which each
+/// server keeps for itself; missed counts the events since that were replaced
+/// before it asked for them.
+fn writeEvents(connection: *const Connection, text: []const u8) void {
 	var parsed: json.Json = undefined;
 	var parsed_tokens: [16]json.Token = undefined;
 	var line: json.Buffer = .{};
@@ -295,41 +307,172 @@ fn writeEvents(pipe: windows.HANDLE, text: []const u8) void {
 		writer.@"null"();
 	writer.objectEnd();
 	windows.LeaveCriticalSection(&events_lock);
-	writeLine(pipe, line.items());
+	connection.writeLine(line.items());
 }
 
-fn writeLine(pipe: windows.HANDLE, text: []const u8) void {
-	var written: windows.DWORD = undefined;
+/// Waits for handle, or returns false once the agent is unloading.
+fn waitFor(handle: windows.HANDLE) bool {
+	const handles = [_]windows.HANDLE{ stopping, handle };
 
-	_ = windows.WriteFile(pipe, text.ptr, @intCast(text.len), &written, null);
-	_ = windows.WriteFile(pipe, "\n", 1, &written, null);
+	return windows.WaitForMultipleObjects(handles.len, &handles, 0, windows.INFINITE) == windows.WAIT_OBJECT_0 + 1;
 }
 
-fn writeError(pipe: windows.HANDLE, message: []const u8) void {
-	var line: json.Buffer = .{};
-	defer line.free();
+/// The agent's end of a pipe that one server connects to. Its calls on the
+/// pipe are overlapped, so that a pipe thread waiting in one can still end when
+/// the agent unloads.
+const Connection = struct {
+	pipe: windows.HANDLE,
+	/// Signalled when the call under way on the pipe ends.
+	ended: windows.HANDLE,
 
-	line.append("{\"error\":");
-	line.jsonString(message);
-	line.append("}");
-	writeLine(pipe, line.items());
-}
+	/// Makes a pipe for the next server. flags is FILE_FLAG_FIRST_PIPE_INSTANCE to fail if the pipe's name is taken, or 0.
+	fn open(flags: windows.DWORD) ?*Connection {
+		var name_buffer: [64]u8 = undefined;
+		var wide_name: [64]u16 = undefined;
+		const name = common.text.toWide(protocol.pipeName(&name_buffer, windows.GetCurrentProcessId()), &wide_name);
+		const ended = windows.CreateEventW(null, 1, 0, null) orelse return null;
+		const pipe = windows.CreateNamedPipeW(name, windows.PIPE_ACCESS_DUPLEX | windows.FILE_FLAG_OVERLAPPED | flags,
+			windows.PIPE_TYPE_BYTE | windows.PIPE_READMODE_BYTE | windows.PIPE_WAIT | windows.PIPE_REJECT_REMOTE_CLIENTS,
+			windows.PIPE_UNLIMITED_INSTANCES, 1 << 16, 1 << 16, 0, null);
 
-/// Unloads the agent from the pipe thread. Returns false if the game thread didn't let go of the hooks.
-fn requestUnload() bool {
+		if (pipe == windows.INVALID_HANDLE_VALUE) {
+			_ = windows.CloseHandle(ended);
+			return null;
+		}
+		const connection = allocator.create(Connection) catch @panic("out of memory");
+		connection.* = .{ .pipe = pipe, .ended = ended };
+		return connection;
+	}
+
+	fn close(connection: *Connection) void {
+		// The server reads the last response before the pipe goes.
+		_ = windows.FlushFileBuffers(connection.pipe);
+		// Without this, the pipe's name would last until the server closes its end too.
+		_ = windows.DisconnectNamedPipe(connection.pipe);
+		_ = windows.CloseHandle(connection.pipe);
+		_ = windows.CloseHandle(connection.ended);
+		allocator.destroy(connection);
+	}
+
+	/// Waits for the call that was made on the pipe to end. result is what the call returned. Returns how many bytes
+	/// it moved, or null if it failed or the agent is unloading.
+	fn finish(connection: *const Connection, result: windows.BOOL, overlapped: *windows.OVERLAPPED) ?windows.DWORD {
+		var count: windows.DWORD = 0;
+
+		if (result == 0) {
+			if (windows.GetLastError() != windows.ERROR_IO_PENDING)
+				return null;
+			if (!waitFor(connection.ended))
+				_ = windows.CancelIoEx(connection.pipe, overlapped);
+		}
+		// A cancelled call uses overlapped and its buffer until it has ended, so this waits for that too.
+		return if (windows.GetOverlappedResult(connection.pipe, overlapped, &count, 1) != 0) count else null;
+	}
+
+	/// Waits for a server to connect. Returns false if that failed or the agent is unloading.
+	fn accept(connection: *const Connection) bool {
+		var overlapped: windows.OVERLAPPED = .{ .event = connection.ended };
+		const result = windows.ConnectNamedPipe(connection.pipe, &overlapped);
+
+		if (result == 0 and windows.GetLastError() == windows.ERROR_PIPE_CONNECTED)
+			return true;
+		return connection.finish(result, &overlapped) != null;
+	}
+
+	/// Reads what has arrived, or null once the server has gone or the agent is unloading.
+	fn read(connection: *const Connection, buffer: []u8) ?[]const u8 {
+		var overlapped: windows.OVERLAPPED = .{ .event = connection.ended };
+		const result = windows.ReadFile(connection.pipe, buffer.ptr, @intCast(buffer.len), null, &overlapped);
+		const length = connection.finish(result, &overlapped) orelse return null;
+
+		return if (length != 0) buffer[0..length] else null;
+	}
+
+	fn writeLine(connection: *const Connection, text: []const u8) void {
+		for ([_][]const u8{ text, "\n" }) |part| {
+			var overlapped: windows.OVERLAPPED = .{ .event = connection.ended };
+			const result = windows.WriteFile(connection.pipe, part.ptr, @intCast(part.len), null, &overlapped);
+
+			if (connection.finish(result, &overlapped) == null)
+				return;
+		}
+	}
+
+	fn writeError(connection: *const Connection, message: []const u8) void {
+		var line: json.Buffer = .{};
+		defer line.free();
+
+		line.append("{\"error\":");
+		line.jsonString(message);
+		line.append("}");
+		connection.writeLine(line.items());
+	}
+
+	/// Whether the server still has its end open.
+	fn isOpen(connection: *const Connection) bool {
+		return windows.PeekNamedPipe(connection.pipe, null, 0, null, null, null) != 0;
+	}
+};
+
+/// Takes out the backend's hooks for good. Returns false, leaving them in, if the game thread didn't let go of them.
+fn unhook() bool {
+	windows.EnterCriticalSection(&start_lock);
+	defer windows.LeaveCriticalSection(&start_lock);
 	@atomicStore(bool, &unload_requested, true, .seq_cst);
+	if (!started)
+		return true;
 	backend.?.wake();
-	return windows.WaitForSingleObject(hook_released, 5000) == windows.WAIT_OBJECT_0;
+	if (windows.WaitForSingleObject(hook_released, 5000) == windows.WAIT_OBJECT_0)
+		return true;
+	@atomicStore(bool, &unload_requested, false, .seq_cst);
+	return false;
 }
 
-/// Hands a request to the game thread and writes its response.
-fn runRequest(pipe: windows.HANDLE, text: [:0]u8) void {
+/// Answers a request to unload the agent, once the other servers' requests before it are done.
+fn unload(connection: *const Connection) void {
+	if (!waitFor(turn))
+		return;
+	if (!unhook()) {
+		_ = windows.SetEvent(turn);
+		connection.writeError("the game didn't return to its message loop, so the agent can't unload safely");
+		return;
+	}
+	connection.writeLine("{\"unloaded\":true}");
+	// The turn stays taken, so requests that wait for one end here, and their servers send them to the next agent.
+	_ = windows.SetEvent(stopping);
+}
+
+/// Runs a request on the game's thread once it is this server's turn, and writes the response.
+fn runRequest(connection: *const Connection, text: [:0]u8) void {
+	if (!waitFor(turn)) {
+		allocator.free(text);
+		return;
+	}
+	// A server that has gone while its request waited, such as a command stopped with Ctrl+C, no longer wants it done.
+	if (!connection.isOpen()) {
+		_ = windows.SetEvent(turn);
+		allocator.free(text);
+		return;
+	}
+	var reply: json.Buffer = .{};
+	defer reply.free();
+	const failure = runInGame(text, &reply);
+
+	// Before the write, which could wait for the server to read.
+	_ = windows.SetEvent(turn);
+	if (failure) |message|
+		connection.writeError(message)
+	else
+		connection.writeLine(reply.items());
+}
+
+/// Hands a request to the game thread and moves its response into reply, or returns why there is none.
+fn runInGame(text: [:0]u8, reply: *json.Buffer) ?[]const u8 {
 	windows.EnterCriticalSection(&lock);
 	if (pending_request != null) {
 		windows.LeaveCriticalSection(&lock);
-		writeError(pipe, "the previous request is still running");
 		allocator.free(text);
-		return;
+		return "an earlier request is still running";
 	}
 	pending_request = text;
 	request_taken = false;
@@ -338,20 +481,22 @@ fn runRequest(pipe: windows.HANDLE, text: [:0]u8) void {
 	windows.LeaveCriticalSection(&lock);
 
 	backend.?.wake();
-	const result = windows.WaitForSingleObject(response_ready, request_timeout);
+	_ = windows.WaitForSingleObject(response_ready, request_timeout);
 
 	windows.EnterCriticalSection(&lock);
 	defer windows.LeaveCriticalSection(&lock);
-	if (result == windows.WAIT_OBJECT_0) {
-		writeLine(pipe, response.items());
-	} else if (!request_taken) {
+	// The game thread may have finished it just after the wait gave up.
+	if (pending_request == null) {
+		std.mem.swap(json.Buffer, reply, &response);
+		return null;
+	}
+	if (!request_taken) {
 		pending_request = null;
 		allocator.free(text);
-		writeError(pipe, "the game didn't wait for input within 60 seconds; it may be showing an animation or a cutscene");
-	} else {
-		request_abandoned = true;
-		writeError(pipe, "the game didn't finish the request within 60 seconds");
+		return "the game didn't wait for input within 60 seconds; it may be showing an animation or a cutscene";
 	}
+	request_abandoned = true;
+	return "the game didn't finish the request within 60 seconds";
 }
 
 fn contains(text: []const u8, part: []const u8) bool {
@@ -376,7 +521,10 @@ fn findBackend() union(enum) { found: *const Backend, missing: []const u8 } {
 /// The server may load the agent while the game is still starting, so a
 /// request that finds the backend not started tries again.
 fn start() ?[]const u8 {
-	if (started)
+	windows.EnterCriticalSection(&start_lock);
+	defer windows.LeaveCriticalSection(&start_lock);
+	// Once the agent unloads, a request waits for a turn that doesn't come, until its connection closes.
+	if (started or agent_unloading() != 0)
 		return null;
 	switch (findBackend()) {
 		.found => |found| {
@@ -393,15 +541,14 @@ fn start() ?[]const u8 {
 	return null;
 }
 
-/// Answers requests from one client until it disconnects. Returns true if the client asked the agent to unload.
-fn serve(pipe: windows.HANDLE) bool {
+/// Answers a server's requests until it disconnects or the agent unloads.
+fn serve(connection: *const Connection) void {
 	var line: json.Buffer = .{};
 	defer line.free();
 	var chunk: [4096]u8 = undefined;
-	var length: windows.DWORD = 0;
 
-	while (windows.ReadFile(pipe, &chunk, chunk.len, &length, null) != 0 and length != 0) {
-		line.append(chunk[0..length]);
+	while (connection.read(&chunk)) |bytes| {
+		line.append(bytes);
 		while (std.mem.findScalar(u8, line.items(), '\n')) |size| {
 			const text = allocator.allocSentinel(u8, size, 0) catch @panic("out of memory");
 			const data = line.data.?;
@@ -412,59 +559,64 @@ fn serve(pipe: windows.HANDLE) bool {
 
 			if (contains(text, "\"op\":\"unload\"")) {
 				allocator.free(text);
-				if (!started or requestUnload()) {
-					writeLine(pipe, "{\"unloaded\":true}");
-					return true;
-				}
-				@atomicStore(bool, &unload_requested, false, .seq_cst);
-				writeError(pipe, "the game didn't return to its message loop, so the agent can't unload safely");
+				unload(connection);
 			} else if (contains(text, "\"op\":\"hello\"")) {
 				var hello: [128]u8 = undefined;
 
-				writeLine(pipe, std.fmt.bufPrint(&hello, "{{\"agent\":\"avernum-agent\",\"protocol\":{d},\"pid\":{d}}}", .{
+				connection.writeLine(std.fmt.bufPrint(&hello, "{{\"agent\":\"avernum-agent\",\"protocol\":{d},\"pid\":{d}}}", .{
 					protocol.version, windows.GetCurrentProcessId(),
 				}) catch unreachable);
 				allocator.free(text);
 			} else if (start()) |message| {
 				var reason: [256]u8 = undefined;
 
-				writeError(pipe, std.fmt.bufPrint(&reason, "the agent can't run in this game: {s}", .{message}) catch message);
+				connection.writeError(std.fmt.bufPrint(&reason, "the agent can't run in this game: {s}", .{message}) catch message);
 				allocator.free(text);
 			} else if (contains(text, "\"op\":\"events\"")) {
-				writeEvents(pipe, text);
+				writeEvents(connection, text);
 				allocator.free(text);
 			} else {
-				runRequest(pipe, text);
+				runRequest(connection, text);
 			}
 		}
 	}
-	return false;
 }
 
-fn pipeThread(parameter: ?*anyopaque) callconv(.winapi) windows.DWORD {
-	_ = parameter;
-	var name_buffer: [64]u8 = undefined;
-	var wide_name: [64]u16 = undefined;
+/// Serves one connection. The thread holds the DLL loaded until it ends, since the agent may unload meanwhile.
+fn connectionThread(parameter: ?*anyopaque) callconv(.winapi) windows.DWORD {
+	const connection: *Connection = @ptrCast(@alignCast(parameter.?));
 
-	_ = start();
-	const name = common.text.toWide(protocol.pipeName(&name_buffer, windows.GetCurrentProcessId()), &wide_name);
-	while (true) {
-		const pipe = windows.CreateNamedPipeW(name, windows.PIPE_ACCESS_DUPLEX,
-			windows.PIPE_TYPE_BYTE | windows.PIPE_READMODE_BYTE | windows.PIPE_WAIT | windows.PIPE_REJECT_REMOTE_CLIENTS,
-			1, 1 << 16, 1 << 16, 0, null);
+	serve(connection);
+	connection.close();
+	windows.FreeLibraryAndExitThread(module, 0);
+}
 
-		if (pipe == windows.INVALID_HANDLE_VALUE)
-			break;
-		if (windows.ConnectNamedPipe(pipe, null) == 0 and windows.GetLastError() != windows.ERROR_PIPE_CONNECTED) {
-			_ = windows.CloseHandle(pipe);
-			continue;
+/// Waits for a server to connect and serves it on a thread of its own.
+fn listen(connection: *Connection) void {
+	var held: ?windows.HMODULE = null;
+
+	if (connection.accept() and windows.GetModuleHandleExW(windows.GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, @ptrCast(module), &held) != 0) {
+		if (windows.CreateThread(null, 0, &connectionThread, connection, 0, null)) |thread| {
+			_ = windows.CloseHandle(thread);
+			return;
 		}
-		const unload = serve(pipe);
-		_ = windows.FlushFileBuffers(pipe);
-		_ = windows.DisconnectNamedPipe(pipe);
-		_ = windows.CloseHandle(pipe);
-		if (unload)
-			break;
+		_ = windows.FreeLibrary(module);
+	}
+	connection.close();
+}
+
+/// Takes each server's connection, from when the agent is loaded until it unloads.
+fn listenerThread(_: ?*anyopaque) callconv(.winapi) windows.DWORD {
+	// When another agent in this game has the pipe's name already, this one ends without putting in its hooks.
+	if (Connection.open(windows.FILE_FLAG_FIRST_PIPE_INSTANCE)) |first| {
+		_ = start();
+		listen(first);
+		while (windows.WaitForSingleObject(stopping, 0) != windows.WAIT_OBJECT_0) {
+			if (Connection.open(0)) |connection|
+				listen(connection)
+			else
+				_ = windows.WaitForSingleObject(stopping, 1000);
+		}
 	}
 	windows.FreeLibraryAndExitThread(module, 0);
 }
@@ -474,13 +626,17 @@ pub export fn DllMain(instance: windows.HINSTANCE, reason: windows.DWORD, reserv
 	if (reason == windows.DLL_PROCESS_ATTACH) {
 		module = instance;
 		_ = windows.DisableThreadLibraryCalls(instance);
+		windows.InitializeCriticalSection(&start_lock);
 		windows.InitializeCriticalSection(&lock);
 		windows.InitializeCriticalSection(&events_lock);
 		load_time = windows.GetTickCount();
+		// An auto-reset event, so that one waiting thread at a time gets the turn.
+		turn = windows.CreateEventW(null, 0, 1, null) orelse return 0;
 		response_ready = windows.CreateEventW(null, 1, 0, null) orelse return 0;
 		hook_released = windows.CreateEventW(null, 1, 0, null) orelse return 0;
+		stopping = windows.CreateEventW(null, 1, 0, null) orelse return 0;
 		// The thread starts once the loader lock is released.
-		const thread = windows.CreateThread(null, 0, &pipeThread, null, 0, null) orelse return 0;
+		const thread = windows.CreateThread(null, 0, &listenerThread, null, 0, null) orelse return 0;
 		_ = windows.CloseHandle(thread);
 	}
 	return 1;
