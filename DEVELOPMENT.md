@@ -116,8 +116,10 @@ The backend records events there as the game changes, through `event_begin`, `ev
 Avernum 3's backend records them in `src/agent/avernum3/events.c` each time the game waits for input, and Avernum 5's in `src/agent/avernum5/events.zig` before each frame.
 In the server, a thread reads stdin, so that while a `watch` call waits, the main thread asks the agent for events every 250 milliseconds between the other requests, and answers the call when `src/mcp/watch.zig` says it is due.
 
-The `run` and `watch` commands (`src/mcp/cli.zig`) go through the same code as the server.
+The `run`, `map` and `watch` commands (`src/mcp/cli.zig`) go through the same code as the server.
 Each tool is a command of `run`, made at compile time from its schema, whose properties become options of the same names, and the command calls the tool with `callTool` in `src/mcp/tools.zig`.
+`map` calls the `map` tool the same way, and `src/mcp/map.zig` draws the rows of its result.
+What each symbol in the rows means is in the game's description, so a symbol added to a game's `map` tool also goes there.
 `watch` calls `src/mcp/watch.zig` over and over, and takes each result through `watch.on_result` in place of a JSON-RPC response.
 `run` has no `watch` command, since a new process starts from where the agent's events stand and can't keep its place between calls.
 

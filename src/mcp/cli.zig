@@ -1,9 +1,10 @@
 //! The commands beside the MCP server: run, which calls one tool and prints its
-//! result, and watch, which follows the game as the watch tool does and prints
-//! each result. args.zig (lib/args) reads the command line. Each game's tools
-//! become run's commands at compile time, with their schemas' properties as
-//! options of the same names, and the calls go through the server's own code
-//! in tools.zig and watch.zig.
+//! result, map, which draws the map tool's result in colour (map.zig), and
+//! watch, which follows the game as the watch tool does and prints each result.
+//! args.zig (lib/args) reads the command line. Each game's tools become run's
+//! commands at compile time, with their schemas' properties as options of the
+//! same names, and the calls go through the server's own code in tools.zig and
+//! watch.zig.
 
 const std = @import("std");
 const args = @import("args");
@@ -326,10 +327,38 @@ fn writePicture(path: []const u8, png: []const u8) bool {
 	return windows.WriteFile(file, png.ptr, @intCast(png.len), &written, null) != 0 and written == png.len;
 }
 
-/// Calls a tool and prints its result: text on stdout, a picture in the file at out, and an error on stderr.
-fn call(game: *const Game, tool: *const Tool, arguments: []const Argument, values: []const ?[]const u8, out: ?[]const u8) void {
+/// Calls a tool and appends its result to result, or returns false after saying which argument is wrong.
+fn callTool(game: *const Game, tool: *const Tool, arguments: []const Argument, values: []const ?[]const u8, result: *json.Buffer) bool {
 	var message: json.Buffer = .{};
 	defer message.free();
+
+	message.append("{\"name\":");
+	message.jsonString(tool.name);
+	message.append(",\"arguments\":{");
+	if (!appendArguments(&message, arguments, values))
+		return false;
+	message.append("}}");
+
+	var tokens: [256]json.Token = undefined;
+	var request: json.Json = undefined;
+	if (request.parse(message.items(), &tokens) < 0) {
+		refuse("the arguments don't make a JSON object", .{});
+		return false;
+	}
+	var writer = json.Writer.init(result);
+	writer.objectBegin();
+	tools.callTool(game, &request, request.get(0, "name"), request.get(0, "arguments"), &writer);
+	writer.objectEnd();
+	return true;
+}
+
+fn failUnreadable() void {
+	printError("avernum-mcp.exe: the result isn't JSON that the server can read\n", .{});
+	status = 1;
+}
+
+/// Calls a tool and prints its result: text on stdout, a picture in the file at out, and an error on stderr.
+fn call(game: *const Game, tool: *const Tool, arguments: []const Argument, values: []const ?[]const u8, out: ?[]const u8) void {
 	var result: json.Buffer = .{};
 	defer result.free();
 
@@ -337,29 +366,16 @@ fn call(game: *const Game, tool: *const Tool, arguments: []const Argument, value
 		refuse("`--out` is missing: {s} returns a picture", .{tool.name});
 		return;
 	}
-	message.append("{\"name\":");
-	message.jsonString(tool.name);
-	message.append(",\"arguments\":{");
-	if (!appendArguments(&message, arguments, values))
-		return;
-	message.append("}}");
+	if (callTool(game, tool, arguments, values, &result))
+		printContent(result.items(), out);
+}
 
-	var request_tokens: [256]json.Token = undefined;
-	var request: json.Json = undefined;
-	if (request.parse(message.items(), &request_tokens) < 0) {
-		refuse("the arguments don't make a JSON object", .{});
-		return;
-	}
-	var writer = json.Writer.init(&result);
-	writer.objectBegin();
-	tools.callTool(game, &request, request.get(0, "name"), request.get(0, "arguments"), &writer);
-	writer.objectEnd();
-
-	var result_tokens: [64]json.Token = undefined;
+fn printContent(result: []const u8, out: ?[]const u8) void {
+	var tokens: [64]json.Token = undefined;
 	var reply: json.Json = undefined;
-	if (reply.parse(result.items(), &result_tokens) < 0) {
-		printError("avernum-mcp.exe: the result isn't JSON that the server can read\n", .{});
-		status = 1;
+
+	if (reply.parse(result, &tokens) < 0) {
+		failUnreadable();
 		return;
 	}
 	const failed = reply.typeOf(reply.get(0, "isError")) == .true;
@@ -391,6 +407,87 @@ fn call(game: *const Game, tool: *const Tool, arguments: []const Argument, value
 			write(windows.GetStdHandle(if (failed) windows.STD_ERROR_HANDLE else windows.STD_OUTPUT_HANDLE), "\n");
 		}
 	}
+}
+
+/// The map command, with the map tool's options.
+pub fn Map(comptime game: *const Game) type {
+	const tool = comptime for (game.tools) |tool| {
+		if (std.mem.eql(u8, tool.name, "map"))
+			break tool;
+	} else @compileError(game.title ++ " has no map tool");
+	const MapTool = ToolCommand(tool);
+
+	return struct {
+		const spec: args.Spec = .{
+			.options = MapTool.options,
+			.description = "Draws the map around the party in colour, with a legend and its features.\n\n" ++
+				"Terrain is colour alone, and everything else keeps the letter that `run map` gives it. " ++
+				"In a window too narrow for the map, it draws the columns around the party that fit. " ++
+				"A file or a pipe gets the colours too, as escape sequences.",
+		};
+		pub const command = args.Command("map", spec, run);
+
+		fn run(_: *const Game, parsed: args.Parsed(spec)) !void {
+			var result: json.Buffer = .{};
+			defer result.free();
+
+			if (callTool(game, &tool, MapTool.arguments, parsed.options[1 .. 1 + MapTool.arguments.len], &result))
+				drawMap(game, result.items());
+		}
+	};
+}
+
+/// Draws the map tool's result on stdout, or prints its error.
+fn drawMap(game: *const Game, result: []const u8) void {
+	const allocator = std.heap.c_allocator;
+	var reply_tokens: [64]json.Token = undefined;
+	var reply: json.Json = undefined;
+
+	if (reply.parse(result, &reply_tokens) < 0)
+		return failUnreadable();
+	const text = reply.get(reply.element(reply.get(0, "content"), 0), "text");
+	if (text < 0 or reply.typeOf(reply.get(0, "isError")) == .true)
+		return printContent(result, null);
+
+	const map_text = allocator.alloc(u8, reply.raw(text).len + 1) catch return failUnreadable();
+	defer allocator.free(map_text);
+	const length: usize = @intCast(@max(reply.string(text, map_text), 0));
+	// JSON has at most one token to each two characters, as in [1,1], and the outer pair.
+	const map_tokens = allocator.alloc(json.Token, length / 2 + 2) catch return failUnreadable();
+	defer allocator.free(map_tokens);
+	var map_result: json.Json = undefined;
+	if (map_result.parse(map_text[0..length], map_tokens) < 0)
+		return failUnreadable();
+
+	const output = windows.GetStdHandle(windows.STD_OUTPUT_HANDLE);
+	var mode: windows.DWORD = 0;
+	const is_console = output != null and windows.GetConsoleMode(output.?, &mode) != 0;
+	var drawing: json.Buffer = .{};
+	defer drawing.free();
+
+	if (!game.map.draw(&drawing, &map_result, if (is_console) consoleWidth(output.?) else null)) {
+		printError("avernum-mcp.exe: the result has no map\n", .{});
+		status = 1;
+		return;
+	}
+	// A console reads escape sequences only when told to, and keeps the setting for the programs after this one.
+	if (is_console and windows.SetConsoleMode(output.?, mode | windows.ENABLE_VIRTUAL_TERMINAL_PROCESSING) == 0) {
+		printError("avernum-mcp.exe: this console doesn't take colours; `run map` draws the map without them\n", .{});
+		status = 1;
+		return;
+	}
+	print(drawing.items());
+	if (is_console)
+		_ = windows.SetConsoleMode(output.?, mode);
+}
+
+/// The width of a console's window in characters, or null if it doesn't say.
+fn consoleWidth(console: windows.HANDLE) ?usize {
+	var info: windows.CONSOLE_SCREEN_BUFFER_INFO = undefined;
+
+	if (windows.GetConsoleScreenBufferInfo(console, &info) == 0)
+		return null;
+	return @intCast(@max(@as(i32, info.window.right) - info.window.left + 1, 1));
 }
 
 pub const watch_spec: args.Spec = .{

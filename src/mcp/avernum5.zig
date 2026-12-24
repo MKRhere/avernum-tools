@@ -21,6 +21,28 @@ pub const description = game.Game{
 	.default_executable = "C:\\GOG Games\\Avernum 5\\Avernum 5.exe",
 	.executable_variable = "AVERNUM5_EXE",
 	.tools = &tools,
+	// The symbols that the map tool's description explains.
+	.map = .{
+		.rows = "map",
+		.tiles = &.{
+			.{ .symbols = "01234567", .name = "party, 0 to 7", .meaning = .party },
+			.{ .symbols = "E", .name = "hostile creature", .meaning = .hostile },
+			.{ .symbols = "A", .name = "friendly creature", .meaning = .ally },
+			.{ .symbols = "N", .name = "neutral creature", .meaning = .creature },
+			.{ .symbols = "d", .name = "open door", .meaning = .open_door },
+			.{ .symbols = "D", .name = "closed door", .meaning = .closed_door },
+			.{ .symbols = "O", .name = "portal", .meaning = .entrance },
+			.{ .symbols = "^", .name = "stairs or trapdoor", .meaning = .slope },
+			.{ .symbols = "C", .name = "container", .meaning = .container },
+			.{ .symbols = "!", .name = "switch or lever", .meaning = .lever },
+			.{ .symbols = "S", .name = "sign", .meaning = .sign },
+			.{ .symbols = "x", .name = "trap", .meaning = .damaging },
+			.{ .symbols = "o", .name = "other object", .meaning = .object },
+			.{ .symbols = "#", .name = "impassable", .meaning = .impassable },
+			.{ .symbols = ".", .name = "open ground", .meaning = .ground },
+		},
+		.wall = "blocked step",
+	},
 };
 
 /// When move stops in the world for enemies.

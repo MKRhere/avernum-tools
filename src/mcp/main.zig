@@ -1,8 +1,8 @@
 //! avernum-mcp.exe: an MCP server over stdio for playing an Avernum game, and
-//! the run and watch commands beside it (cli.zig). `--game 3` or `--game 5`
-//! chooses the game; each game has its own tools, and a server serves one game.
-//! `--pid` and a process id keep the server to the game in that process
-//! (agent.zig). Both come before the command.
+//! the run, map and watch commands beside it (cli.zig). `--game 3` or
+//! `--game 5` chooses the game; each game has its own tools, and a server
+//! serves one game. `--pid` and a process id keep the server to the game in
+//! that process (agent.zig). Both come before the command.
 //!
 //! Messages are JSON-RPC 2.0, one per line on stdin and stdout. A thread reads
 //! stdin, so that the main thread can poll the game for a watch call that
@@ -36,6 +36,7 @@ const games = [_]struct { number: []const u8, title: []const u8, game: ?*const G
 const usage =
 	\\usage: avernum-mcp.exe --game <3|5> [--pid <id>]
 	\\       avernum-mcp.exe --game <3|5> [--pid <id>] run <command> [options]
+	\\       avernum-mcp.exe --game <3|5> [--pid <id>] map [options]
 	\\       avernum-mcp.exe --game <3|5> [--pid <id>] watch
 	\\       avernum-mcp.exe --game <3|5> --help
 	\\
@@ -226,7 +227,7 @@ fn readInput(parameter: ?*anyopaque) callconv(.winapi) windows.DWORD {
 
 const serve_spec: args.Spec = .{
 	.description = "Serves the game's tools over MCP: JSON-RPC 2.0 messages, one per line on stdin and stdout.\n\n" ++
-		"With --pid, the server, run and watch keep to the game in that process.",
+		"With --pid, the server, run, map and watch keep to the game in that process.",
 };
 
 fn serve(game: *const Game, parsed: args.Parsed(serve_spec)) !void {
@@ -332,6 +333,7 @@ pub fn main(init: std.process.Init.Minimal) u8 {
 			const commands = .{
 				args.Command(null, serve_spec, serve),
 				cli.Run(game),
+				cli.Map(game).command,
 				args.Command("watch", cli.watch_spec, cli.follow),
 			};
 			var problem: args.Problem = .{};

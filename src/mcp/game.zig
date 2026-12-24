@@ -1,6 +1,7 @@
 //! What the server needs to know about the game it serves.
 
 const std = @import("std");
+const map = @import("map.zig");
 
 /// A description from a template written one sentence per line, with the texts in args at its {[name]s}.
 pub fn text(comptime template: []const u8, args: anytype) []const u8 {
@@ -60,4 +61,6 @@ pub const Game = struct {
 	/// The environment variable that overrides default_executable.
 	executable_variable: [:0]const u8,
 	tools: []const Tool,
+	/// How the map command draws the map tool's result.
+	map: map.Style,
 };

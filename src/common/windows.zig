@@ -99,6 +99,7 @@ pub const OPEN_EXISTING = 3;
 pub const STD_INPUT_HANDLE: DWORD = @bitCast(@as(i32, -10));
 pub const STD_OUTPUT_HANDLE: DWORD = @bitCast(@as(i32, -11));
 pub const STD_ERROR_HANDLE: DWORD = @bitCast(@as(i32, -12));
+pub const ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x4;
 pub const PROCESS_CREATE_THREAD = 0x0002;
 pub const PROCESS_VM_OPERATION = 0x0008;
 pub const PROCESS_VM_READ = 0x0010;
@@ -137,6 +138,26 @@ pub const RECT = extern struct {
 	top: i32 = 0,
 	right: i32 = 0,
 	bottom: i32 = 0,
+};
+
+pub const COORD = extern struct {
+	x: i16,
+	y: i16,
+};
+
+pub const SMALL_RECT = extern struct {
+	left: i16,
+	top: i16,
+	right: i16,
+	bottom: i16,
+};
+
+pub const CONSOLE_SCREEN_BUFFER_INFO = extern struct {
+	size: COORD,
+	cursor: COORD,
+	attributes: u16,
+	window: SMALL_RECT,
+	largest_window: COORD,
 };
 
 pub const FILETIME = extern struct {
@@ -254,6 +275,8 @@ pub extern "kernel32" fn FindClose(search: HANDLE) callconv(.winapi) BOOL;
 pub extern "kernel32" fn FindFirstFileW(pattern: [*:0]const u16, found: *WIN32_FIND_DATAW) callconv(.winapi) HANDLE;
 pub extern "kernel32" fn FindNextFileW(search: HANDLE, found: *WIN32_FIND_DATAW) callconv(.winapi) BOOL;
 pub extern "kernel32" fn GetConsoleMode(console: HANDLE, mode: *DWORD) callconv(.winapi) BOOL;
+pub extern "kernel32" fn SetConsoleMode(console: HANDLE, mode: DWORD) callconv(.winapi) BOOL;
+pub extern "kernel32" fn GetConsoleScreenBufferInfo(console: HANDLE, info: *CONSOLE_SCREEN_BUFFER_INFO) callconv(.winapi) BOOL;
 pub extern "kernel32" fn GetLocalTime(time: *SYSTEMTIME) callconv(.winapi) void;
 pub extern "kernel32" fn WriteConsoleW(console: HANDLE, text: [*]const u16, length: DWORD, written: ?*DWORD, reserved: ?*anyopaque) callconv(.winapi) BOOL;
 pub extern "kernel32" fn GetEnvironmentVariableW(name: [*:0]const u16, buffer: [*]u16, size: DWORD) callconv(.winapi) DWORD;
