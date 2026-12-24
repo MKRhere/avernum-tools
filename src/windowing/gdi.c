@@ -1801,6 +1801,11 @@ static void hook(const char *library, const char *function, void *replacement)
  * left, the right and the top, and 11 at the bottom. The game draws its title
  * screen 10 pixels above and to the left of the offsets, so it then fills the
  * picture.
+ *
+ * The party's markers in combat. Avernum 1, 2 and 3 leave the markers off the
+ * AutoMap in combat, though the code that draws them also places them then:
+ * in town on each member's tile, and outdoors on the party's. The patches
+ * take out the jump past it. Blades of Avernum has no such jump.
  */
 static const struct patch avernum1_patches[] = {
 	/* mov dword ptr [ebp - 0x3C], 0xE2: the sound buffer flags; 0x80E2 adds DSBCAPS_GLOBALFOCUS. */
@@ -1815,6 +1820,8 @@ static const struct patch avernum1_patches[] = {
 	{0x425A7F, 9, "\x66\xC7\x05\xD0\xBF\x47\x00\x0B\x00", "\x66\xC7\x05\xD0\xBF\x47\x00\x0A\x00"},
 	/* add eax, 5; mov word ptr [0x47BFD0], ax: the y offset when it covers the desktop. */
 	{0x425AC3, 9, "\x83\xC0\x05\x66\xA3\xD0\xBF\x47\x00", "\x83\xC0\x0A\x66\xA3\xD0\xBF\x47\x00"},
+	/* test al, al; jne past the party's markers, after the call that tells whether the game is in combat. */
+	{0x463991, 8, "\x84\xC0\x0F\x85\xBA\x01\x00\x00", "\x84\xC0\x90\x90\x90\x90\x90\x90"},
 };
 
 static const struct patch avernum2_patches[] = {
@@ -1825,6 +1832,8 @@ static const struct patch avernum2_patches[] = {
 	/* The offsets, as in Avernum 1. */
 	{0x4010BF, 9, "\x66\xC7\x05\x88\xE4\x48\x00\x0B\x00", "\x66\xC7\x05\x88\xE4\x48\x00\x0A\x00"},
 	{0x401106, 9, "\x83\xC0\x05\x66\xA3\x88\xE4\x48\x00", "\x83\xC0\x0A\x66\xA3\x88\xE4\x48\x00"},
+	/* The party's markers in combat, as in Avernum 1. */
+	{0x46E697, 8, "\x84\xC0\x0F\x85\xC2\x01\x00\x00", "\x84\xC0\x90\x90\x90\x90\x90\x90"},
 };
 
 static const struct patch avernum3_patches[] = {
@@ -1838,6 +1847,8 @@ static const struct patch avernum3_patches[] = {
 	/* The offsets, as in Avernum 1. */
 	{0x42C3DF, 9, "\x66\xC7\x05\xBC\x42\x4B\x00\x0B\x00", "\x66\xC7\x05\xBC\x42\x4B\x00\x0A\x00"},
 	{0x42C426, 9, "\x83\xC0\x05\x66\xA3\xBC\x42\x4B\x00", "\x83\xC0\x0A\x66\xA3\xBC\x42\x4B\x00"},
+	/* The party's markers in combat, as in Avernum 1. */
+	{0x49DEE5, 8, "\x84\xC0\x0F\x85\xC4\x01\x00\x00", "\x84\xC0\x90\x90\x90\x90\x90\x90"},
 };
 
 static const struct patch blades_patches[] = {

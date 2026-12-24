@@ -134,7 +134,9 @@ The AutoMap button sets the panel's flag at `0x401EC5` and then calls `0x461F60(
 In combat outdoors, `0x461F60` sets the game mode to 10 while it draws, and back to 30 at `0x46389B`.
 The frame of the game's dialogs, which `ddraw.dll` draws round the big AutoMap, is in `Data\G842.bmp` and `Data\G840.bmp`.
 
-`0x461F60` draws the party's markers at its end (from `0x463971`), except in combat, and draws them on the window only, not into the panel.
+`0x461F60` draws the party's markers at its end (from `0x463971`), and draws them on the window only, not into the panel.
+In combat the jump at `0x463993` goes past them, though the loop after it handles combat: a fight in town marks each member's tile, and a fight outdoors (`0x41FE60`) the party's outdoor position, at `0xDC3508`.
+`ddraw.dll` takes out that jump.
 When the main window is repainted, its window procedure calls `0x40A270`, which calls `0x426FC0`, which calls `0x45D2E0(0)` at `0x427159`.
 `0x45D2E0` draws the panel's tabs, and while the panel shows the AutoMap it copies the panel to the window at `0x45D501`, over the markers.
 Nothing draws them again until the party moves.

@@ -141,6 +141,7 @@ The AutoMap works as "The AutoMap" in `docs/avernum3/agent.md` describes for Ave
 | `0x438C60` | Copies between surfaces; it starts with the same bytes as Avernum 3's `0x437130` |
 
 The AutoMap button sets the panel's flag at `0x401E95` and then calls `0x4768E0(10)`.
+Blades of Avernum draws the party's markers in combat too, unlike Avernum 1, 2 and 3 (from `0x477F43`).
 
 Blades of Avernum draws the AutoMap's tiles with `0x43AB10`, which writes 24-bit pixels into the panel itself rather than through its bitmap.
 A surface starts with a pointer to a table of pointers to its rows of pixels, and holds its width at +0x14 and its height at +0x18; `0x4190F0(surface, x, y)` returns the address of a pixel.

@@ -434,6 +434,7 @@ Taking an item closes up the list, and when entry 18 is no longer in use the win
 
 The inventory panel shows either the inventory or the AutoMap; the i16 at `0xC6C310` is 1 for the AutoMap.
 `0x49C370(mode)` draws the AutoMap, 4 pixels per tile, into the panel's surface `[0xC6C230]`, copies it to the window and adds the party's markers.
+In combat the jump at `0x49DEE7` leaves the markers out; `ddraw.dll` takes it out, so with that DLL the agent's `automap` shows them in combat too.
 It shows the whole town (offset 6, 38 or 70 pixels for towns of 64, 48 or 32 tiles), or 48 by 48 tiles outdoors.
 Mode 10 redraws it all and clears the 512-byte record of drawn tiles at `0xC388F0`; other modes add the tiles not drawn yet.
 While the panel shows the inventory, mode 10 only sets the byte at `0x4CA088`, which makes the next showing redraw it all.
