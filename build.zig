@@ -105,6 +105,8 @@ pub fn build(b: *std.Build) void {
 /// dev outside a git checkout, so that the version a client shows names the
 /// build it is connected to.
 fn gitVersion(b: *std.Build) []const u8 {
+	// Zig would otherwise reuse this function's result in later builds, after new commits and changes too.
+	b.graph.poisonCache();
 	var code: u8 = 0;
 	const output = b.runAllowFail(&.{ "git", "rev-parse", "--short", "HEAD" }, &code, .ignore) catch return "dev";
 	const hash = std.mem.trim(u8, output, " \r\n");
