@@ -16,6 +16,7 @@ The window behaviour comes from running a copy of the game on a 2880×1800 displ
 7. Drawing
 8. Background play
 9. AutoMap
+10. Look
 
 ## 1. Executable
 
@@ -145,3 +146,21 @@ After a step, `0x407920` draws the AutoMap with `0x461F60(5)` at `0x408113`, and
 Avernum 3's `0x4A4390` draws the AutoMap again after the same copy, at `0x4A45B9`.
 `ddraw.dll` points the call at `0x45D501` at a function of its own, which makes the copy and then calls `0x461F60(5)`.
 Mode 5 draws the tiles not drawn yet, copies the AutoMap to the window and draws the markers.
+
+## 10. Look
+
+Look takes clicks as section 16 of `docs/avernum3/window.md` describes for Avernum 3, and `ddraw.dll` changes it in the same way, with these addresses.
+
+| Address | Meaning |
+|---|---|
+| `0xDCD1F4` | The screen, an i16: 1 while Look waits for a target |
+| `0xDC79DC` | The targets, 50 x, y pairs |
+| `0xDCD276` | The tile in the middle of the view, x and y |
+| `0x47C014` | 0 for the smaller view, an i16; the view draws 6 tiles from its middle outdoors and 7 in town and combat, or with the larger view 10 and 9 |
+| `0xD8D780`, `0xD89090` | The terrain outdoors and in town, a byte for each tile |
+| `0x42A3C0` | `(rect, tile)` gives the rectangle that a tile is drawn in |
+| `0x439210` | `(x, y)` returns a tile's sight value |
+| `0x43D3D0` | `(tile)` returns the number of the creature on a tile |
+| `0x40243B` | The click handler's test of whether the click is in the view, with `0x45F040` |
+| `0x402732` | Its test of whether the click is on a target, with `0x45F040` |
+| `0x402779`, `0x40278D` | Its tests of whether the target is within reach, with `0x438E60` and `0x43F6C0` |

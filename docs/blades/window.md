@@ -17,6 +17,7 @@ The window behaviour comes from running a copy of the game on a 2880×1800 displ
 8. Preferences
 9. Background play
 10. AutoMap
+11. Look
 
 ## 1. Executable
 
@@ -148,3 +149,20 @@ A surface starts with a pointer to a table of pointers to its rows of pixels, an
 `ddraw.dll` gives its copy of the panel's surface a table of its own, for a bitmap of the panel's depth.
 
 The frame of the game's dialogs, which `ddraw.dll` draws round the big AutoMap, is in `Data\Game Graphics\G842.bmp` and `Data\Game Graphics\G840.bmp`.
+
+## 11. Look
+
+Look takes clicks as section 16 of `docs/avernum3/window.md` describes for Avernum 3, and `ddraw.dll` changes it in the same way, with these addresses.
+
+| Address | Meaning |
+|---|---|
+| `0xC97BB4` | The screen, an i16: 1 while Look waits for a target |
+| `0xC92420` | The targets, 50 x, y pairs |
+| `0xC97C2E` | The tile in the middle of the view, x and y; the view always draws 12 tiles from it |
+| `0xBE4688`, `0xBDEE18` | The terrain outdoors and in town, an i16 for each tile |
+| `0x4314C0` | `(rect, tile)` gives the rectangle that a tile is drawn in |
+| `0x449FB0` | `(x, y)` returns a tile's sight value |
+| `0x44F490` | `(tile)` returns the number of the creature on a tile |
+| `0x4024DB` | The click handler's test of whether the click is in the view, with `0x4735B0` |
+| `0x40281F` | Its test of whether the click is on a target, with `0x4735B0` |
+| `0x402866`, `0x40287A` | Its tests of whether the target is within reach, with `0x449C00` and `0x452DC0` |

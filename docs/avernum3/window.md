@@ -21,7 +21,8 @@ The window behaviour and the tool results come from running a copy of the game o
 13. Refused items
 14. Saving and loading
 15. Quests
-16. Existing tools
+16. Look
+17. Existing tools
 
 ## 1. Executable
 
@@ -211,7 +212,36 @@ In a completed quest's line, the sentence comes last.
 The word is quoted as the game writes it, since some words only rank one step against the next: after a fall from "Very Popular", "You are now more popular" would read wrongly.
 Other lines of a script, such as an item the party gets, go to the log as the game writes them, before the quest's line.
 
-## 16. Existing tools
+## 16. Look
+
+Look offers its targets with letters, as `docs/avernum3/agent.md` describes, and the game takes a click only on a target.
+`gdi.c` makes it take a click on any tile that the view shows.
+
+The click handler `0x491680` tests whether a click is in the view with `0x4A6570(x, y, rect)` at `0x49214B`, and then goes through the targets.
+It tests the click against each target's rectangle, 4 pixels smaller on each side, with the same routine at `0x49248F`.
+A target that the click hits is described with `0x4A4DF0`.
+If the target is next to the middle of the view (`0x44F650`, called at `0x4924D6`) or to a living party member (`0x45D950`, called at `0x4924EA`), the game also uses it, or says in combat that it can't.
+Then it closes Look, unless Control was held.
+
+`gdi.c` replaces those four calls.
+For a click in the view that hits no target, it puts the clicked tile in the first target's place, so that the handler describes the tile, and puts the target back after the last call.
+The other two calls then say that the tile is out of reach, because using a tile can run a special encounter, and the game never offers most of these tiles.
+
+`0x431640(rect, tile)` gives the rectangle of 46 × 55 pixels that a tile is drawn in.
+A step along x moves it 24 pixels right and 16 down, a step along y 24 left and 16 down, and each level of height 23 up.
+The floor is a diamond, 48 pixels wide and 32 high, whose middle is 23 pixels from the rectangle's left side and 39 from its top.
+`gdi.c` tests the tiles from the front to the back, since the game draws them from the back to the front, and takes the first of these at the click:
+
+- the tile's floor;
+- up to 15 pixels above the floor of a tile with a terrain, such as a table, or a party member on it;
+- the slope or cliff below the floor, down to the floor of the tile in front.
+
+It takes only tiles whose sight value (`0x44FA00`) is above 1, as far from the middle of the view as the game draws them: 8 tiles, or with the larger view (`0x4B4300`) 9 in town and combat and 10 outdoors.
+A target's rectangle reaches over the middle of the floor behind it, so that tile takes a click only on the back half of its floor.
+
+The agent's `look` doesn't click: it takes a position, which can lie behind higher ground or behind a target, and it works without `ddraw.dll`.
+
+## 17. Existing tools
 
 Tested on 2026-12-01.
 Each run used "Avernum takes up full screen" on.

@@ -180,6 +180,43 @@ struct quest_lines {
 	DWORD reputation_words, reputation_step;
 };
 
+/*
+ * Where a game takes a click in Look, so that it can look at any tile that the
+ * view shows. A tile is x and y as two signed bytes. The click handler tests
+ * whether the click is in the view with point_in_rect(x, y, rect), then does
+ * the same with the rectangle of each target. It writes what is at the target
+ * to the message log, and then uses the target if adjacent(centre, tile)
+ * returns 1 or distance(tile) at most 1.
+ */
+struct look_click {
+	/* i16: SCREEN_LOOK while Look waits for a target. */
+	DWORD screen;
+	/* The targets, LOOK_TARGETS tiles, with x 0xFF in unused ones. */
+	DWORD targets;
+	/* The tile in the middle of the view. */
+	DWORD centre;
+	/* i16: 0 for the smaller view, and how many tiles from the middle each size of the view draws. */
+	DWORD view_size;
+	struct {
+		BYTE smaller, larger;
+	} outdoor_reach, town_reach;
+	/* The terrain on each tile, by x and then y, with 96 tiles in each column outdoors and 64 in a town; 0 for a bare floor. */
+	DWORD outdoor_terrain, town_terrain;
+	/* The size of a terrain number. */
+	DWORD terrain_size;
+	/*
+	 * tile_rect(rect, tile) gives the rectangle that the tile is drawn in,
+	 * sight(x, y) returns above 1 for a tile that the view shows, and
+	 * creature_at(tile) returns the number of the creature there, below 0 for
+	 * none.
+	 */
+	struct routine tile_rect, sight, creature_at;
+	/* The calls in the click handler, and what they call. */
+	DWORD view_call, target_call, point_in_rect;
+	DWORD adjacent_call, adjacent;
+	DWORD distance_call, distance;
+};
+
 /* What differs between the games. */
 struct game {
 	const char *main_class;
@@ -189,6 +226,8 @@ struct game {
 	size_t patch_count;
 	/* NULL for a game without the big AutoMap. */
 	const struct automap_game *automap;
+	/* NULL for a game whose Look only takes its own targets. */
+	const struct look_click *look_click;
 	/* NULL for a game whose Item Lore lines the DLL leaves as they are. */
 	const struct item_lore *item_lore;
 	/* NULL for a game whose lines that refuse an item the DLL leaves as they are. */
@@ -1241,19 +1280,28 @@ static void __cdecl copy_panel(void *source, int left, int top, int right, int b
 		((draw_automap_function)(DWORD_PTR)map->draw.address)(AUTOMAP_UPDATE);
 }
 
-/* Points a call instruction (E8 and an offset) at replacement, if it calls target. */
-static void redirect_call(DWORD address, DWORD target, void *replacement)
+/* Whether the game has a call instruction (E8 and an offset) to target at address. */
+static BOOL calls(DWORD address, DWORD target)
 {
 	BYTE *base = (BYTE *)GetModuleHandleW(NULL);
 	IMAGE_NT_HEADERS *headers = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
 	BYTE *code = (BYTE *)(DWORD_PTR)address;
-	DWORD protection;
 	LONG offset;
 
 	if (code < base || code + 5 > base + headers->OptionalHeader.SizeOfImage || code[0] != 0xE8)
-		return;
+		return FALSE;
 	memcpy(&offset, code + 1, sizeof(offset));
-	if (address + 5 + offset != target)
+	return address + 5 + offset == target;
+}
+
+/* Points a call instruction at replacement, if it calls target. */
+static void redirect_call(DWORD address, DWORD target, void *replacement)
+{
+	BYTE *code = (BYTE *)(DWORD_PTR)address;
+	DWORD protection;
+	LONG offset;
+
+	if (!calls(address, target))
 		return;
 	offset = (LONG)((DWORD)(DWORD_PTR)replacement - (address + 5));
 	VirtualProtect(code + 1, sizeof(offset), PAGE_EXECUTE_READWRITE, &protection);
@@ -1936,16 +1984,70 @@ static const struct automap_game blades_automap = {
 	"Data\\Game Graphics\\G842.bmp", "Data\\Game Graphics\\G840.bmp",
 };
 
+/*
+ * Look's addresses, in the order of struct look_click. The click handlers are
+ * the same code in all four games: Avernum 3's is 0x491680.
+ */
+static const struct look_click avernum1_look_click = {
+	0xDCD1F4, 0xDC79DC, 0xDCD276,
+	0x47C014, {6, 10}, {7, 9},
+	0xD8D780, 0xD89090, 1,
+	{0x42A3C0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x20, 0x8A, 0x5D, 0x0D}},
+	{0x439210, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xEC, 0x08, 0x8A, 0x45, 0x08, 0x88, 0x45}},
+	{0x43D3D0, {0x55, 0x89, 0xE5, 0x53, 0xE8, 0x27, 0x2A, 0xFE, 0xFF, 0x84, 0xC0, 0x74}},
+	0x40243B, 0x402732, 0x45F040,
+	0x402779, 0x438E60,
+	0x40278D, 0x43F6C0,
+};
+
+static const struct look_click avernum2_look_click = {
+	0x749DAA, 0x744990, 0x749E26,
+	0x48E4CC, {8, 10}, {8, 9},
+	0x6FC960, 0x6F8270, 1,
+	{0x405C50, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x20, 0x8A, 0x5D, 0x0D}},
+	{0x445F10, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xEC, 0x08, 0x8A, 0x55, 0x08, 0x88, 0x55}},
+	{0x44A220, {0x55, 0x89, 0xE5, 0x53, 0xE8, 0x97, 0xA5, 0xFD, 0xFF, 0x84, 0xC0, 0x74}},
+	0x42BC6B, 0x42BF82, 0x4698B0,
+	0x42BFC9, 0x445B60,
+	0x42BFDD, 0x44C450,
+};
+
+static const struct look_click avernum3_look_click = {
+	0xC6C3EE, 0xC67DE4, 0xC6C476,
+	0x4B4300, {8, 10}, {8, 9},
+	0xC070D0, 0xC029E0, 1,
+	{0x431640, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x20, 0x8A, 0x5D, 0x0D}},
+	{0x44FA00, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xEC, 0x08, 0x8A, 0x55, 0x08, 0x88, 0x55}},
+	{0x453DE0, {0x55, 0x89, 0xE5, 0x53, 0xE8, 0x27, 0x04, 0xFD, 0xFF, 0x84, 0xC0, 0x74}},
+	0x49214B, 0x49248F, 0x4A6570,
+	0x4924D6, 0x44F650,
+	0x4924EA, 0x45D950,
+};
+
+static const struct look_click blades_look_click = {
+	0xC97BB4, 0xC92420, 0xC97C2E,
+	0xBACAC4, {12, 12}, {12, 12},
+	0xBE4688, 0xBDEE18, 2,
+	{0x4314C0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x20, 0x8A, 0x5D, 0x0D}},
+	{0x449FB0, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xEC, 0x08, 0x8A, 0x55, 0x08, 0x88, 0x55}},
+	{0x44F490, {0x55, 0x89, 0xE5, 0x53, 0xE8, 0x17, 0x34, 0xFD, 0xFF, 0x84, 0xC0, 0x74}},
+	0x4024DB, 0x40281F, 0x4735B0,
+	0x402866, 0x449C00,
+	0x40287A, 0x452DC0,
+};
+
 static const struct game avernum1 = {
 	"Avernum", "Avernum Dialogs",
 	avernum1_patches, sizeof(avernum1_patches) / sizeof(avernum1_patches[0]),
 	&avernum1_automap,
+	&avernum1_look_click,
 };
 
 static const struct game avernum2 = {
 	"Avernum 2", "Avernum 2 Dialogs",
 	avernum2_patches, sizeof(avernum2_patches) / sizeof(avernum2_patches[0]),
 	&avernum2_automap,
+	&avernum2_look_click,
 };
 
 static const struct item_lore avernum3_item_lore = {
@@ -1999,6 +2101,7 @@ static const struct game avernum3 = {
 	"Avernum 3", "Avernum 3 Dialogs",
 	avernum3_patches, sizeof(avernum3_patches) / sizeof(avernum3_patches[0]),
 	&avernum3_automap,
+	&avernum3_look_click,
 	&avernum3_item_lore,
 	&avernum3_carry_refusal,
 	&avernum3_save_lines,
@@ -2014,6 +2117,7 @@ static const struct game blades = {
 	"Blades of Avernum", "Blades of Avernum",
 	blades_patches, sizeof(blades_patches) / sizeof(blades_patches[0]),
 	&blades_automap,
+	&blades_look_click,
 };
 
 static void patch_code(void)
@@ -2035,6 +2139,184 @@ static void patch_code(void)
 		VirtualProtect(code, patch->length, protection, &protection);
 		FlushInstructionCache(GetCurrentProcess(), code, patch->length);
 	}
+}
+
+/*
+ * Look takes a click on any tile that the view shows, as well as on the
+ * lettered targets. A click that hits no target puts the tile under it in the
+ * first target's place while the game's click handler runs, so that the game
+ * describes the tile and closes Look as it does for a target. The game would
+ * also use a target next to the party, which can run a special encounter; a
+ * tile that it doesn't offer is only described.
+ */
+#define SCREEN_LOOK 1
+#define LOOK_TARGETS 50
+#define PARTY_SIZE 6
+/* A target takes clicks this far inside its tile's rectangle. */
+#define TARGET_MARGIN 4
+/* The middle of a tile's floor in the tile's rectangle, and half the size of the floor's diamond. */
+#define FLOOR_X 23
+#define FLOOR_Y 39
+#define FLOOR_HALF_WIDTH 24
+#define FLOOR_HALF_HEIGHT 16
+/* How far above its floor a tile with something on it takes clicks: to the game's own point for a click on a target. */
+#define OBJECT_HEIGHT 15
+
+static struct {
+	/* Whether a tile stands in the first target's place, and its rectangle as the handler tests it. */
+	BOOL picked;
+	RECT rect;
+	/* The first target. */
+	WORD target;
+} look;
+
+static RECT look_tile_rect(WORD tile)
+{
+	RECT rect;
+
+	((void (__cdecl *)(RECT *, DWORD))(DWORD_PTR)game->look_click->tile_rect.address)(&rect, tile);
+	return rect;
+}
+
+static RECT look_target_rect(WORD tile)
+{
+	RECT rect = look_tile_rect(tile);
+
+	InflateRect(&rect, -TARGET_MARGIN, -TARGET_MARGIN);
+	return rect;
+}
+
+/* Whether a terrain, such as a table, or a party member stands on a tile's floor. The other creatures are targets. */
+static BOOL look_object_on(int x, int y, BOOL outdoors)
+{
+	const struct look_click *click = game->look_click;
+	const BYTE *terrain = (const BYTE *)(DWORD_PTR)(outdoors ? click->outdoor_terrain : click->town_terrain) +
+		(x * (outdoors ? 96 : 64) + y) * click->terrain_size;
+	short creature;
+
+	if (terrain[0] || (click->terrain_size == 2 && terrain[1]))
+		return TRUE;
+	creature = ((short (__cdecl *)(DWORD))(DWORD_PTR)click->creature_at.address)(MAKEWORD(x, y));
+	return creature >= 0 && creature < PARTY_SIZE;
+}
+
+static BOOL look_shown(int x, int y)
+{
+	return x >= 0 && y >= 0 && ((short (__cdecl *)(int, int))(DWORD_PTR)game->look_click->sight.address)(x, y) > 1;
+}
+
+/* How far below its place on level ground a tile in front of another is drawn: the height of the slope or cliff between them. */
+static int look_drop(const RECT *rect, int x, int y)
+{
+	return look_shown(x, y) ? max(look_tile_rect(MAKEWORD(x, y)).top - rect->top - FLOOR_HALF_HEIGHT, 0) : 0;
+}
+
+/* Finds the tile that the view shows at a point. */
+static BOOL look_tile_at(POINT point, WORD *tile)
+{
+	const struct look_click *click = game->look_click;
+	const signed char *centre = (const signed char *)(DWORD_PTR)click->centre;
+	BOOL outdoors = *(volatile short *)(DWORD_PTR)game->automap->mode == MODE_OUTDOORS;
+	BOOL larger = *(volatile short *)(DWORD_PTR)click->view_size != 0;
+	int reach = outdoors ? (larger ? click->outdoor_reach.larger : click->outdoor_reach.smaller) :
+		(larger ? click->town_reach.larger : click->town_reach.smaller);
+	int row, column;
+
+	/* From the front, since the tiles in front are drawn over those behind them. */
+	for (row = 2 * reach; row >= -2 * reach; row--) {
+		for (column = max(-reach, row - reach); column <= min(reach, row + reach); column++) {
+			int x = centre[0] + column, y = centre[1] + row - column;
+			int across, down;
+			RECT rect;
+
+			if (!look_shown(x, y))
+				continue;
+			rect = look_tile_rect(MAKEWORD(x, y));
+			across = point.x - (rect.left + FLOOR_X);
+			down = point.y - (rect.top + FLOOR_Y);
+			if (down < 0 && look_object_on(x, y, outdoors))
+				down = min(down + OBJECT_HEIGHT, 0);
+			else if (down > 0)
+				down = max(down - (across > 0 ? look_drop(&rect, x + 1, y) : look_drop(&rect, x, y + 1)), 0);
+			if (abs(across) * FLOOR_HALF_HEIGHT + abs(down) * FLOOR_HALF_WIDTH <= FLOOR_HALF_WIDTH * FLOOR_HALF_HEIGHT) {
+				*tile = MAKEWORD(x, y);
+				return TRUE;
+			}
+		}
+	}
+	return FALSE;
+}
+
+static BOOL look_target_at(POINT point)
+{
+	const WORD *targets = (const WORD *)(DWORD_PTR)game->look_click->targets;
+	int i;
+
+	for (i = 0; i < LOOK_TARGETS; i++) {
+		RECT rect;
+
+		if (LOBYTE(targets[i]) == 0xFF)
+			continue;
+		rect = look_target_rect(targets[i]);
+		if (PtInRect(&rect, point))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* Replaces the handler's test of whether a click is in the view. */
+static int __cdecl look_in_view(int x, int y, const RECT *view)
+{
+	WORD *targets = (WORD *)(DWORD_PTR)game->look_click->targets;
+	POINT point = {x, y};
+	WORD tile;
+
+	if (!PtInRect(view, point))
+		return 0;
+	look.picked = *(volatile short *)(DWORD_PTR)game->look_click->screen == SCREEN_LOOK && !look_target_at(point) &&
+		look_tile_at(point, &tile);
+	if (look.picked) {
+		look.rect = look_target_rect(tile);
+		look.target = targets[0];
+		targets[0] = tile;
+	}
+	return 1;
+}
+
+/* Replaces the handler's test of whether a click is on a target. */
+static int __cdecl look_on_target(int x, int y, const RECT *rect)
+{
+	POINT point = {x, y};
+
+	return look.picked ? EqualRect(rect, &look.rect) : PtInRect(rect, point);
+}
+
+/* Replace the handler's tests, after it has described a target, of whether the party can use it. */
+static int __cdecl look_adjacent(DWORD centre, DWORD tile)
+{
+	return look.picked ? 0 : ((int (__cdecl *)(DWORD, DWORD))(DWORD_PTR)game->look_click->adjacent)(centre, tile);
+}
+
+static int __cdecl look_distance(DWORD tile)
+{
+	if (!look.picked)
+		return ((int (__cdecl *)(DWORD))(DWORD_PTR)game->look_click->distance)(tile);
+	/* The handler doesn't read the targets after this, and Look stays open after a click with Control. */
+	*(WORD *)(DWORD_PTR)game->look_click->targets = look.target;
+	look.picked = FALSE;
+	return 2;
+}
+
+static void start_look_click(const struct look_click *click)
+{
+	if (!check_routine(&click->tile_rect) || !check_routine(&click->sight) || !check_routine(&click->creature_at) ||
+		!calls(click->view_call, click->point_in_rect) || !calls(click->target_call, click->point_in_rect) ||
+		!calls(click->adjacent_call, click->adjacent) || !calls(click->distance_call, click->distance))
+		return;
+	redirect_call(click->view_call, click->point_in_rect, look_in_view);
+	redirect_call(click->target_call, click->point_in_rect, look_on_target);
+	redirect_call(click->adjacent_call, click->adjacent, look_adjacent);
+	redirect_call(click->distance_call, click->distance, look_distance);
 }
 
 /*
@@ -2700,6 +2982,8 @@ static void start(HINSTANCE instance, const struct game *started)
 	automap.available = game->automap && check_routine(&game->automap->draw) && check_routine(&game->automap->blit);
 	if (automap.available && game->automap->panel_copy)
 		redirect_call(game->automap->panel_copy, game->automap->blit.address, copy_panel);
+	if (game->look_click)
+		start_look_click(game->look_click);
 	if (game->item_lore)
 		start_item_lore(game->item_lore);
 	if (game->carry_refusal)

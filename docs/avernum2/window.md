@@ -16,6 +16,7 @@ The window behaviour comes from running a copy of the game on a 2880×1800 displ
 7. Drawing
 8. Background play
 9. AutoMap
+10. Look
 
 ## 1. Executable
 
@@ -130,3 +131,21 @@ As in Avernum 1, the game leaves the party's markers out in combat, with the jum
 As in Avernum 1, the game's small AutoMap loses the party's markers whenever the main window is repainted.
 `0x467C40` draws the panel's tabs, and while the panel shows the AutoMap it copies the panel to the window at `0x467E5F`, over the markers, which `0x46CB80` draws on the window only.
 `ddraw.dll` points that call at a function of its own, which makes the copy and then calls `0x46CB80(5)`, as Avernum 3's `0x4A4390` does.
+
+## 10. Look
+
+Look takes clicks as section 16 of `docs/avernum3/window.md` describes for Avernum 3, and `ddraw.dll` changes it in the same way, with these addresses.
+
+| Address | Meaning |
+|---|---|
+| `0x749DAA` | The screen, an i16: 1 while Look waits for a target |
+| `0x744990` | The targets, 50 x, y pairs |
+| `0x749E26` | The tile in the middle of the view, x and y |
+| `0x48E4CC` | 0 for the smaller view, an i16; the view draws as far as in Avernum 3 |
+| `0x6FC960`, `0x6F8270` | The terrain outdoors and in town, a byte for each tile |
+| `0x405C50` | `(rect, tile)` gives the rectangle that a tile is drawn in |
+| `0x445F10` | `(x, y)` returns a tile's sight value |
+| `0x44A220` | `(tile)` returns the number of the creature on a tile |
+| `0x42BC6B` | The click handler's test of whether the click is in the view, with `0x4698B0` |
+| `0x42BF82` | Its test of whether the click is on a target, with `0x4698B0` |
+| `0x42BFC9`, `0x42BFDD` | Its tests of whether the target is within reach, with `0x445B60` and `0x44C450` |
