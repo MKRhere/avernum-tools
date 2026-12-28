@@ -22,7 +22,8 @@ The window behaviour and the tool results come from running a copy of the game o
 14. Saving and loading
 15. Quests
 16. Look
-17. Existing tools
+17. Containers
+18. Existing tools
 
 ## 1. Executable
 
@@ -241,7 +242,30 @@ A target's rectangle reaches over the middle of the floor behind it, so that til
 
 The agent's `look` doesn't click: it takes a position, which can lie behind higher ground or behind a target, and it works without `ddraw.dll`.
 
-## 17. Existing tools
+## 17. Containers
+
+The game lets the party take items out of a container, and `gdi.c` lets it put them in.
+
+A town's items are one list of 300 records of 10 bytes at `0xC01E28`, and an item in a container is one of them, on the container's tile and with flag 4.
+The game keeps the whole list, flags included, when the party leaves the town, and takes the flag off an item that a party member picks up.
+Creatures don't take items with the flag.
+When the list is full, `0x4446D0(item, tile, make_room)`, which places an item, first deletes one (`0x444880`): the first of some kinds of junk, or else any of the 300 at random.
+
+A container is a terrain with special property 11, at +74 in the record that `0x44F040(record, terrain)` fills in, a crate (`0x424420(x, y)`) or a barrel (`0x4244B0(x, y)`).
+Look opens the item window for one with `0x444FE0(member, at, tile)`, where `at` is 1.
+For an empty container, the routine returned from `0x445514` without opening the window; `gdi.c` changes the target of that jump, so that the window opens.
+
+An item is dragged as a record at `0x4B4424`, with the number of the party member it is from at `0xC8956A`, or 10 for an item from the window.
+A click in the view with one on the pointer drops it at the active member's feet with `0x444490(member, item, tile)`, called at `0x492015`.
+While the item window is open, a click goes to `0x4927B0(x, y, control, acted, help)`, called at `0x491A5E`, which returns the item to where it is from with `0x447060(1)`.
+`gdi.c` replaces both calls.
+When a member's item is dropped on a container next to the party, or on the window while that shows a container's items, it calls the drop routine with flag 4 and the container's tile.
+The window shows the items whose numbers are in the list at `0xC00460`, ended by `0x136`, and `gdi.c` adds the new item's number there.
+A drop on a container takes the click in the same rectangle as Look does.
+With a full list, the item goes back to the pack and the message log says so.
+In combat, where the game doesn't open containers, items drop at the member's feet as before.
+
+## 18. Existing tools
 
 Tested on 2026-12-01.
 Each run used "Avernum takes up full screen" on.

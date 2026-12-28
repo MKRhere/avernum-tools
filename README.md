@@ -39,7 +39,7 @@ In Avernum 1, 2 and 3 and Blades of Avernum, the game's "takes up full screen" s
 The DLL also:
 
 - keeps the game running, with its sound, while its window isn't focused;
-- in Avernum 1, 2 and 3 and Blades of Avernum, scrolls the list under the pointer with the mouse wheel, shows the AutoMap enlarged with Tab, and lets Look take a click on any tile in view;
+- in Avernum 1, 2 and 3 and Blades of Avernum, scrolls the list under the pointer with the mouse wheel, shows the AutoMap enlarged with Tab, lets Look take a click on any tile in view, and lets the party drag items into containers;
 - in Avernum 1, 2 and 3, marks the party on the AutoMap in combat too, as Blades of Avernum does;
 - in Avernum 3, names in the message log what the game leaves out: the items that Item Lore identifies, the party member who can't carry an item, the file the game saved or loaded, and the quest added or completed, with a completed quest's reward in the same line;
 - in Avernum 4, stops the crash at startup on current Windows;

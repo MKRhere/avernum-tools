@@ -18,6 +18,7 @@ The window behaviour comes from running a copy of the game on a 2880×1800 displ
 9. Background play
 10. AutoMap
 11. Look
+12. Containers
 
 ## 1. Executable
 
@@ -166,3 +167,22 @@ Look takes clicks as section 16 of `docs/avernum3/window.md` describes for Avern
 | `0x4024DB` | The click handler's test of whether the click is in the view, with `0x4735B0` |
 | `0x40281F` | Its test of whether the click is on a target, with `0x4735B0` |
 | `0x402866`, `0x40287A` | Its tests of whether the target is within reach, with `0x449C00` and `0x452DC0` |
+
+## 12. Containers
+
+Containers work as section 17 of `docs/avernum3/window.md` describes for Avernum 3, and `ddraw.dll` lets the party put items into them in the same way, with these addresses.
+
+| Address | Meaning |
+|---|---|
+| `0xBDE4B8` | The town's items, 300 records of 8 bytes |
+| `0x445F50`, `0x446120` | Place an item, and delete one from a full list |
+| `0x449290` | `(record, terrain)` fills in a terrain's record, with the special property at +106, 39 for a container |
+| `0x422AD0`, `0x422B60` | `(x, y)` tell whether a crate or a barrel stands on a tile |
+| `0x446990` | `(member, at, tile)` opens the item window; the jump for an empty container is at `0x446F68` |
+| `0xBDA7C8` | The items that the window shows, an i16 for each, ended by `0x136` |
+| `0xC97C2A` | The tile that the window's items were looked for from |
+| `0xC63D90`, `0xC9BC38` | The item on the pointer, and whose it is |
+| `0x40239E` | The click handler's drop in the view, with `0x445AB0` |
+| `0x401D6E` | Its call for a click with the item window open, to `0x402A20` |
+| `0x448EF0` | `(1)` returns the item on the pointer to where it is from |
+| `0x4423D0` | `(item, name, identified)` writes an item's name |

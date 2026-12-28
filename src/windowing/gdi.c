@@ -217,6 +217,40 @@ struct look_click {
 	DWORD distance_call, distance;
 };
 
+/*
+ * Where a game keeps a town's items and takes a click that drops the item on
+ * the pointer, so that the item can go into a container. An item in a
+ * container is one of the town's items like any other, on the container's
+ * tile and with ITEM_CONTAINED set.
+ */
+struct containers {
+	/* terrain_record(record, terrain) fills in a terrain's record, with an i16 at terrain_kind that says what the terrain is for. */
+	struct routine terrain_record;
+	DWORD terrain_kind, container_kind;
+	/* crate_at(x, y) and barrel_at(x, y) return whether one stands on a tile. */
+	struct routine crate_at, barrel_at;
+	/* The town's items: an i16 type, above 0 for an item, then the tile, the charges and the flags. */
+	DWORD items, item_size, item_count;
+	/* The item on the pointer, and whose it is: an i16, the party member's number, or above PARTY_SIZE for the item window's. */
+	DWORD carried, carried_from;
+	/* What the item window shows: a list of the items' numbers, ended by window_end, and the tile that they were looked for from. */
+	DWORD window_items, window_item_size, window_end;
+	DWORD window_tile;
+	/* i16: 0 or more while the item window makes room for an item's description beside it. */
+	DWORD window_description;
+	/* item_name(item, name, identified) writes an item's name, and takes this many of the item's DWORDs. */
+	struct routine item_name;
+	DWORD item_name_size;
+	/* The log function (text, flag). */
+	DWORD log;
+	/* put_back(1) returns the item on the pointer to where it is from. */
+	struct routine put_back;
+	/* The calls in the click handler, and what they call: click_window(x, y, control, acted, help) and drop(member, item, tile). */
+	DWORD window_call, click_window;
+	DWORD view_call;
+	DWORD drop_call, drop;
+};
+
 /* What differs between the games. */
 struct game {
 	const char *main_class;
@@ -228,6 +262,8 @@ struct game {
 	const struct automap_game *automap;
 	/* NULL for a game whose Look only takes its own targets. */
 	const struct look_click *look_click;
+	/* NULL for a game that doesn't put items into containers, and otherwise used together with look_click. */
+	const struct containers *containers;
 	/* NULL for a game whose Item Lore lines the DLL leaves as they are. */
 	const struct item_lore *item_lore;
 	/* NULL for a game whose lines that refuse an item the DLL leaves as they are. */
@@ -1870,6 +1906,13 @@ static const struct patch avernum1_patches[] = {
 	{0x425AC3, 9, "\x83\xC0\x05\x66\xA3\xD0\xBF\x47\x00", "\x83\xC0\x0A\x66\xA3\xD0\xBF\x47\x00"},
 	/* test al, al; jne past the party's markers, after the call that tells whether the game is in combat. */
 	{0x463991, 8, "\x84\xC0\x0F\x85\xBA\x01\x00\x00", "\x84\xC0\x90\x90\x90\x90\x90\x90"},
+	/*
+	 * cmp byte ptr [ebp + 0xC], 0; jne to the end, past "Get: No items nearby.":
+	 * where the item window's routine finds no items, for a container instead
+	 * of the party's surroundings. The jump goes to 0x43690E, which opens the
+	 * window.
+	 */
+	{0x436960, 6, "\x80\x7D\x0C\x00\x75\x0B", "\x80\x7D\x0C\x00\x75\xA8"},
 };
 
 static const struct patch avernum2_patches[] = {
@@ -1882,6 +1925,8 @@ static const struct patch avernum2_patches[] = {
 	{0x401106, 9, "\x83\xC0\x05\x66\xA3\x88\xE4\x48\x00", "\x83\xC0\x0A\x66\xA3\x88\xE4\x48\x00"},
 	/* The party's markers in combat, as in Avernum 1. */
 	{0x46E697, 8, "\x84\xC0\x0F\x85\xC2\x01\x00\x00", "\x84\xC0\x90\x90\x90\x90\x90\x90"},
+	/* The item window for an empty container, as in Avernum 1, opened from 0x443551. */
+	{0x4435A1, 6, "\x80\x7D\x0C\x00\x75\x0B", "\x80\x7D\x0C\x00\x75\xAA"},
 };
 
 static const struct patch avernum3_patches[] = {
@@ -1897,6 +1942,8 @@ static const struct patch avernum3_patches[] = {
 	{0x42C426, 9, "\x83\xC0\x05\x66\xA3\xBC\x42\x4B\x00", "\x83\xC0\x0A\x66\xA3\xBC\x42\x4B\x00"},
 	/* The party's markers in combat, as in Avernum 1. */
 	{0x49DEE5, 8, "\x84\xC0\x0F\x85\xC4\x01\x00\x00", "\x84\xC0\x90\x90\x90\x90\x90\x90"},
+	/* The item window for an empty container, as in Avernum 1, opened from 0x4454BC. */
+	{0x445510, 6, "\x80\x7D\x0C\x00\x75\x0B", "\x80\x7D\x0C\x00\x75\xA6"},
 };
 
 static const struct patch blades_patches[] = {
@@ -1930,6 +1977,8 @@ static const struct patch blades_patches[] = {
 	{0x42CE26, 9, "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x08", "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x00"},
 	{0x42D05F, 9, "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x08", "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x00"},
 	{0x46D1C2, 9, "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x08", "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x00"},
+	/* The item window for an empty container, as in Avernum 1, opened from 0x446F14. */
+	{0x446F64, 6, "\x80\x7D\x0C\x00\x75\x0B", "\x80\x7D\x0C\x00\x75\xAA"},
 };
 
 /*
@@ -2036,11 +2085,89 @@ static const struct look_click blades_look_click = {
 	0x40287A, 0x452DC0,
 };
 
+/* The containers' addresses, in the order of struct containers. */
+static const struct containers avernum1_containers = {
+	{0x4388D0, {0x55, 0x89, 0xE5, 0x56, 0x57, 0x8B, 0x75, 0x08, 0x8B, 0x7D, 0x0C, 0x66}},
+	74, 11,
+	{0x41FF80, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
+	{0x420010, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
+	0xDCCC04, 6, 215,
+	0x47C118, 0xDE8F40,
+	0xDE8FC2, 1, 0xFA,
+	0xDCD274,
+	0x47C120,
+	{0x433D00, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x81, 0xEC, 0xB0, 0x00, 0x00, 0x00}},
+	1,
+	0x45E4C0,
+	{0x438580, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF, 0x66, 0x83, 0x3D, 0x18, 0xC1}},
+	0x401D6C, 0x402950,
+	0x4022AB,
+	0x402302, 0x435A00,
+};
+
+static const struct containers avernum2_containers = {
+	{0x4455D0, {0x55, 0x89, 0xE5, 0x56, 0x57, 0x8B, 0x75, 0x08, 0x8B, 0x7D, 0x0C, 0x66}},
+	74, 11,
+	{0x424940, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
+	{0x4249D0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
+	0x6F7BB8, 8, 215,
+	0x48E5D0, 0x765AF2,
+	0x765B6E, 1, 0xFA,
+	0x749E24,
+	0x48E5D8,
+	{0x4389A0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x81, 0xEC, 0xB0, 0x00, 0x00, 0x00}},
+	1,
+	0x468D00,
+	{0x4451F0, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF, 0x66, 0x83, 0x3D, 0xD0, 0xE5}},
+	0x42B5A3, 0x42C2F0,
+	0x42BAD9,
+	0x42BB31, 0x4422D0,
+};
+
+static const struct containers avernum3_containers = {
+	{0x44F040, {0x55, 0x89, 0xE5, 0x56, 0x57, 0x8B, 0x75, 0x08, 0x8B, 0x7D, 0x0C, 0x66}},
+	74, 11,
+	{0x424420, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
+	{0x4244B0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
+	0xC01E28, 10, 300,
+	0x4B4424, 0xC8956A,
+	0xC00460, 2, 0x136,
+	0xC6C474,
+	0x4B4430,
+	{0x441BF0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x81, 0xEC, 0xB8, 0x01, 0x00, 0x00}},
+	3,
+	0x4A58A0,
+	{0x447060, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF, 0x66, 0x83, 0x3D, 0x24, 0x44}},
+	0x491A5E, 0x4927B0,
+	0x491FB9,
+	0x492015, 0x444490,
+};
+
+static const struct containers blades_containers = {
+	{0x449290, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x0F, 0xBF, 0x5D, 0x0C, 0x6B, 0xDB}},
+	106, 39,
+	{0x422AD0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
+	{0x422B60, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
+	0xBDE4B8, 8, 300,
+	0xC63D90, 0xC9BC38,
+	0xBDA7C8, 2, 0x136,
+	0xC97C2A,
+	0xBACBD8,
+	{0x4423D0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x81, 0xEC, 0xD8, 0x01, 0x00, 0x00}},
+	2,
+	0x4728B0,
+	{0x448EF0, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF, 0x66, 0x83, 0x3D, 0x90, 0x3D}},
+	0x401D6E, 0x402A20,
+	0x402349,
+	0x40239E, 0x445AB0,
+};
+
 static const struct game avernum1 = {
 	"Avernum", "Avernum Dialogs",
 	avernum1_patches, sizeof(avernum1_patches) / sizeof(avernum1_patches[0]),
 	&avernum1_automap,
 	&avernum1_look_click,
+	&avernum1_containers,
 };
 
 static const struct game avernum2 = {
@@ -2048,6 +2175,7 @@ static const struct game avernum2 = {
 	avernum2_patches, sizeof(avernum2_patches) / sizeof(avernum2_patches[0]),
 	&avernum2_automap,
 	&avernum2_look_click,
+	&avernum2_containers,
 };
 
 static const struct item_lore avernum3_item_lore = {
@@ -2102,6 +2230,7 @@ static const struct game avernum3 = {
 	avernum3_patches, sizeof(avernum3_patches) / sizeof(avernum3_patches[0]),
 	&avernum3_automap,
 	&avernum3_look_click,
+	&avernum3_containers,
 	&avernum3_item_lore,
 	&avernum3_carry_refusal,
 	&avernum3_save_lines,
@@ -2118,6 +2247,7 @@ static const struct game blades = {
 	blades_patches, sizeof(blades_patches) / sizeof(blades_patches[0]),
 	&blades_automap,
 	&blades_look_click,
+	&blades_containers,
 };
 
 static void patch_code(void)
@@ -2186,17 +2316,34 @@ static RECT look_target_rect(WORD tile)
 	return rect;
 }
 
-/* Whether a terrain, such as a table, or a party member stands on a tile's floor. The other creatures are targets. */
-static BOOL look_object_on(int x, int y, BOOL outdoors)
+static int game_mode(void)
+{
+	return *(volatile short *)(DWORD_PTR)game->automap->mode;
+}
+
+static int game_screen(void)
+{
+	return *(volatile short *)(DWORD_PTR)game->look_click->screen;
+}
+
+static int terrain_at(int x, int y)
 {
 	const struct look_click *click = game->look_click;
-	const BYTE *terrain = (const BYTE *)(DWORD_PTR)(outdoors ? click->outdoor_terrain : click->town_terrain) +
-		(x * (outdoors ? 96 : 64) + y) * click->terrain_size;
+	BOOL outdoors = game_mode() == MODE_OUTDOORS;
+	DWORD terrain = (outdoors ? click->outdoor_terrain : click->town_terrain) +
+		(DWORD)(x * (outdoors ? 96 : 64) + y) * click->terrain_size;
+
+	return click->terrain_size == 2 ? *(const short *)(DWORD_PTR)terrain : *(const BYTE *)(DWORD_PTR)terrain;
+}
+
+/* Whether a terrain, such as a table, or a party member stands on a tile's floor. The other creatures are targets. */
+static BOOL look_object_on(int x, int y)
+{
 	short creature;
 
-	if (terrain[0] || (click->terrain_size == 2 && terrain[1]))
+	if (terrain_at(x, y))
 		return TRUE;
-	creature = ((short (__cdecl *)(DWORD))(DWORD_PTR)click->creature_at.address)(MAKEWORD(x, y));
+	creature = ((short (__cdecl *)(DWORD))(DWORD_PTR)game->look_click->creature_at.address)(MAKEWORD(x, y));
 	return creature >= 0 && creature < PARTY_SIZE;
 }
 
@@ -2211,12 +2358,25 @@ static int look_drop(const RECT *rect, int x, int y)
 	return look_shown(x, y) ? max(look_tile_rect(MAKEWORD(x, y)).top - rect->top - FLOOR_HALF_HEIGHT, 0) : 0;
 }
 
-/* Finds the tile that the view shows at a point. */
-static BOOL look_tile_at(POINT point, WORD *tile)
+/* Whether the view shows a tile at a point. */
+static BOOL look_covers(int x, int y, POINT point)
+{
+	RECT rect = look_tile_rect(MAKEWORD(x, y));
+	int across = point.x - (rect.left + FLOOR_X), down = point.y - (rect.top + FLOOR_Y);
+
+	if (down < 0 && look_object_on(x, y))
+		down = min(down + OBJECT_HEIGHT, 0);
+	else if (down > 0)
+		down = max(down - (across > 0 ? look_drop(&rect, x + 1, y) : look_drop(&rect, x, y + 1)), 0);
+	return abs(across) * FLOOR_HALF_HEIGHT + abs(down) * FLOOR_HALF_WIDTH <= FLOOR_HALF_WIDTH * FLOOR_HALF_HEIGHT;
+}
+
+/* Finds the tile furthest to the front, of those that the view shows, that covers a point. */
+static BOOL find_tile(BOOL (*covers)(int x, int y, POINT point), POINT point, WORD *tile)
 {
 	const struct look_click *click = game->look_click;
 	const signed char *centre = (const signed char *)(DWORD_PTR)click->centre;
-	BOOL outdoors = *(volatile short *)(DWORD_PTR)game->automap->mode == MODE_OUTDOORS;
+	BOOL outdoors = game_mode() == MODE_OUTDOORS;
 	BOOL larger = *(volatile short *)(DWORD_PTR)click->view_size != 0;
 	int reach = outdoors ? (larger ? click->outdoor_reach.larger : click->outdoor_reach.smaller) :
 		(larger ? click->town_reach.larger : click->town_reach.smaller);
@@ -2226,19 +2386,8 @@ static BOOL look_tile_at(POINT point, WORD *tile)
 	for (row = 2 * reach; row >= -2 * reach; row--) {
 		for (column = max(-reach, row - reach); column <= min(reach, row + reach); column++) {
 			int x = centre[0] + column, y = centre[1] + row - column;
-			int across, down;
-			RECT rect;
 
-			if (!look_shown(x, y))
-				continue;
-			rect = look_tile_rect(MAKEWORD(x, y));
-			across = point.x - (rect.left + FLOOR_X);
-			down = point.y - (rect.top + FLOOR_Y);
-			if (down < 0 && look_object_on(x, y, outdoors))
-				down = min(down + OBJECT_HEIGHT, 0);
-			else if (down > 0)
-				down = max(down - (across > 0 ? look_drop(&rect, x + 1, y) : look_drop(&rect, x, y + 1)), 0);
-			if (abs(across) * FLOOR_HALF_HEIGHT + abs(down) * FLOOR_HALF_WIDTH <= FLOOR_HALF_WIDTH * FLOOR_HALF_HEIGHT) {
+			if (look_shown(x, y) && covers(x, y, point)) {
 				*tile = MAKEWORD(x, y);
 				return TRUE;
 			}
@@ -2273,8 +2422,7 @@ static int __cdecl look_in_view(int x, int y, const RECT *view)
 
 	if (!PtInRect(view, point))
 		return 0;
-	look.picked = *(volatile short *)(DWORD_PTR)game->look_click->screen == SCREEN_LOOK && !look_target_at(point) &&
-		look_tile_at(point, &tile);
+	look.picked = game_screen() == SCREEN_LOOK && !look_target_at(point) && find_tile(look_covers, point, &tile);
 	if (look.picked) {
 		look.rect = look_target_rect(tile);
 		look.target = targets[0];
@@ -2307,16 +2455,18 @@ static int __cdecl look_distance(DWORD tile)
 	return 2;
 }
 
-static void start_look_click(const struct look_click *click)
+/* Returns whether the game has the code that the addresses are for. */
+static BOOL start_look_click(const struct look_click *click)
 {
 	if (!check_routine(&click->tile_rect) || !check_routine(&click->sight) || !check_routine(&click->creature_at) ||
 		!calls(click->view_call, click->point_in_rect) || !calls(click->target_call, click->point_in_rect) ||
 		!calls(click->adjacent_call, click->adjacent) || !calls(click->distance_call, click->distance))
-		return;
+		return FALSE;
 	redirect_call(click->view_call, click->point_in_rect, look_in_view);
 	redirect_call(click->target_call, click->point_in_rect, look_on_target);
 	redirect_call(click->adjacent_call, click->adjacent, look_adjacent);
 	redirect_call(click->distance_call, click->distance, look_distance);
+	return TRUE;
 }
 
 /*
@@ -2555,6 +2705,190 @@ static void start_carry_refusal(const struct carry_refusal *carry)
 	redirect_call(carry->give_heavy, carry->log, heavy_line);
 	redirect_call(carry->equip_heavy, carry->log, heavy_line);
 	redirect_call(carry->give_full, carry->log, full_line);
+}
+
+/*
+ * The item on the pointer goes into a container when the party drops it on a
+ * container next to it, or in the item window while that shows a container's
+ * items. The game's drop routine does the work, with the container's tile and
+ * ITEM_CONTAINED. When a town's list of items is full, the game makes room by
+ * deleting an item, at worst any of them, so then nothing goes into a
+ * container.
+ */
+#define SCREEN_ITEMS 8
+/* An item's flags are at this byte of it. */
+#define ITEM_FLAGS 5
+#define ITEM_IDENTIFIED 0x01
+#define ITEM_CONTAINED 0x04
+/* The item window in the coordinates that its click routine takes, and its left side while it makes room for a description. */
+#define ITEM_WINDOW_LEFT 165
+#define ITEM_WINDOW_LEFT_WITH_DESCRIPTION 45
+#define ITEM_WINDOW_TOP 34
+#define ITEM_WINDOW_WIDTH 172
+#define ITEM_WINDOW_HEIGHT 272
+
+/* Where the last click that dropped an item in the view was. */
+static POINT drop_point;
+
+static BOOL is_container(int x, int y)
+{
+	const struct containers *containers = game->containers;
+	/* Larger than any game's terrain record. */
+	BYTE record[256];
+
+	((void (__cdecl *)(void *, int))(DWORD_PTR)containers->terrain_record.address)(record, terrain_at(x, y));
+	return *(const short *)(record + containers->terrain_kind) == (short)containers->container_kind ||
+		((BYTE (__cdecl *)(int, int))(DWORD_PTR)containers->crate_at.address)(x, y) ||
+		((BYTE (__cdecl *)(int, int))(DWORD_PTR)containers->barrel_at.address)(x, y);
+}
+
+/* Whether a click at a point is on a container that the party could look into: the game takes the click for a target there. */
+static BOOL container_covers(int x, int y, POINT point)
+{
+	RECT rect = look_target_rect(MAKEWORD(x, y));
+
+	return PtInRect(&rect, point) && is_container(x, y) &&
+		((short (__cdecl *)(DWORD))(DWORD_PTR)game->look_click->distance)(MAKEWORD(x, y)) <= 1;
+}
+
+/* The number that the game gives the next item in the town, or -1 when the list is full. */
+static int free_item(void)
+{
+	const struct containers *containers = game->containers;
+	DWORD i;
+
+	for (i = 0; i < containers->item_count; i++)
+		if (*(const short *)(DWORD_PTR)(containers->items + i * containers->item_size) <= 0)
+			return (int)i;
+	return -1;
+}
+
+static void write_container_line(const char *text)
+{
+	void (__cdecl *log)(const char *, int) = (void (__cdecl *)(const char *, int))(DWORD_PTR)game->containers->log;
+	char line[LOG_LINE_LENGTH + 1];
+	const char *at = text;
+
+	while (next_log_line(text, &at, line))
+		log(line, 0);
+}
+
+static void write_item_name(char *name, const DWORD item[3])
+{
+	const struct routine *routine = &game->containers->item_name;
+	int identified = ((const BYTE *)item)[ITEM_FLAGS] & ITEM_IDENTIFIED;
+
+	switch (game->containers->item_name_size) {
+	case 1:
+		((void (__cdecl *)(DWORD, char *, int))(DWORD_PTR)routine->address)(item[0], name, identified);
+		break;
+	case 2:
+		((void (__cdecl *)(DWORD, DWORD, char *, int))(DWORD_PTR)routine->address)(item[0], item[1], name, identified);
+		break;
+	default:
+		((void (__cdecl *)(DWORD, DWORD, DWORD, char *, int))(DWORD_PTR)routine->address)(item[0], item[1], item[2],
+			name, identified);
+		break;
+	}
+}
+
+/* Adds an item to the end of what the item window shows. */
+static void show_in_window(int number)
+{
+	const struct containers *containers = game->containers;
+	DWORD i;
+
+	for (i = 0; i < containers->item_count; i++) {
+		void *entry = (void *)(DWORD_PTR)(containers->window_items + i * containers->window_item_size);
+
+		if (containers->window_item_size == 1 && *(BYTE *)entry == containers->window_end) {
+			*(BYTE *)entry = (BYTE)number;
+			return;
+		}
+		if (containers->window_item_size == 2 && *(WORD *)entry == containers->window_end) {
+			*(WORD *)entry = (WORD)number;
+			return;
+		}
+	}
+}
+
+/* Puts the item on the pointer into the container on a tile. Returns FALSE when the town has no room for it. */
+static BOOL put_in_container(WORD tile)
+{
+	const struct containers *containers = game->containers;
+	int member = *(const short *)(DWORD_PTR)containers->carried_from;
+	int number = free_item();
+	char name[256], sentence[300];
+	DWORD item[3] = {0};
+
+	if (number < 0) {
+		write_container_line("You can't put it in: this town has too many items.");
+		return FALSE;
+	}
+	memcpy(item, (const void *)(DWORD_PTR)containers->carried, containers->item_size);
+	((BYTE *)item)[ITEM_FLAGS] |= ITEM_CONTAINED;
+	write_item_name(name, item);
+	wsprintfA(sentence, "You put %s in the container.", name);
+	write_container_line(sentence);
+	if (game_screen() == SCREEN_ITEMS)
+		show_in_window(number);
+	/* The item is as many DWORDs as it takes. */
+	if (containers->item_size > 2 * sizeof(DWORD))
+		((void (__cdecl *)(int, DWORD, DWORD, DWORD, DWORD))(DWORD_PTR)containers->drop)(member, item[0], item[1], item[2], tile);
+	else
+		((void (__cdecl *)(int, DWORD, DWORD, DWORD))(DWORD_PTR)containers->drop)(member, item[0], item[1], tile);
+	return TRUE;
+}
+
+/* Replaces the handler's test of whether a click with an item on the pointer is in the view. */
+static int __cdecl dropped_in_view(int x, int y, const RECT *view)
+{
+	drop_point.x = x;
+	drop_point.y = y;
+	return PtInRect(view, drop_point);
+}
+
+/* Replaces the handler's drop of a party member's item. The item and the tile are the last three or four arguments. */
+static void __cdecl dropped(DWORD member, DWORD a, DWORD b, DWORD c, DWORD d)
+{
+	const struct containers *containers = game->containers;
+	WORD tile;
+
+	if (game_mode() != MODE_TOWN || !find_tile(container_covers, drop_point, &tile))
+		((void (__cdecl *)(DWORD, DWORD, DWORD, DWORD, DWORD))(DWORD_PTR)containers->drop)(member, a, b, c, d);
+	else if (!put_in_container(tile))
+		((void (__cdecl *)(int))(DWORD_PTR)containers->put_back.address)(1);
+}
+
+/* Replaces the handler's call for a click while the item window is open, which returns the item on the pointer to where it is from. */
+static void __cdecl window_clicked(int x, int y, DWORD control, DWORD acted, DWORD help)
+{
+	const struct containers *containers = game->containers;
+	WORD tile = *(const WORD *)(DWORD_PTR)containers->window_tile;
+	int from = *(const short *)(DWORD_PTR)containers->carried_from;
+	int left = *(const short *)(DWORD_PTR)containers->window_description < 0 ? ITEM_WINDOW_LEFT :
+		ITEM_WINDOW_LEFT_WITH_DESCRIPTION;
+
+	if (game_mode() == MODE_TOWN && game_screen() == SCREEN_ITEMS && !(WORD)help &&
+		*(const short *)(DWORD_PTR)containers->carried > 0 && from >= 0 && from < PARTY_SIZE &&
+		x >= left && x < left + ITEM_WINDOW_WIDTH && y >= ITEM_WINDOW_TOP && y < ITEM_WINDOW_TOP + ITEM_WINDOW_HEIGHT &&
+		is_container((signed char)LOBYTE(tile), (signed char)HIBYTE(tile)) && put_in_container(tile))
+		return;
+	((void (__cdecl *)(int, int, DWORD, DWORD, DWORD))(DWORD_PTR)containers->click_window)(x, y, control, acted, help);
+}
+
+static void start_containers(const struct containers *containers)
+{
+	DWORD point_in_rect = game->look_click->point_in_rect;
+
+	if (!check_routine(&containers->terrain_record) || !check_routine(&containers->crate_at) ||
+		!check_routine(&containers->barrel_at) || !check_routine(&containers->item_name) ||
+		!check_routine(&containers->put_back) || !calls(containers->window_call, containers->click_window) ||
+		!calls(containers->view_call, point_in_rect) || !calls(containers->drop_call, containers->drop))
+		return;
+	redirect_call(containers->window_call, containers->click_window, window_clicked);
+	redirect_call(containers->view_call, point_in_rect, dropped_in_view);
+	redirect_call(containers->drop_call, containers->drop, dropped);
 }
 
 /*
@@ -2982,8 +3316,8 @@ static void start(HINSTANCE instance, const struct game *started)
 	automap.available = game->automap && check_routine(&game->automap->draw) && check_routine(&game->automap->blit);
 	if (automap.available && game->automap->panel_copy)
 		redirect_call(game->automap->panel_copy, game->automap->blit.address, copy_panel);
-	if (game->look_click)
-		start_look_click(game->look_click);
+	if (game->look_click && start_look_click(game->look_click) && game->containers)
+		start_containers(game->containers);
 	if (game->item_lore)
 		start_item_lore(game->item_lore);
 	if (game->carry_refusal)
