@@ -238,13 +238,23 @@ struct containers {
 	DWORD window_tile;
 	/* i16: 0 or more while the item window makes room for an item's description beside it. */
 	DWORD window_description;
+	/* The rectangles of the window's ITEM_WINDOW_CELLS cells, and an i16: how many times the list is scrolled by ITEM_WINDOW_SCROLL items. */
+	DWORD window_cells, window_scroll;
 	/* item_name(item, name, identified) writes an item's name, and takes this many of the item's DWORDs. */
 	struct routine item_name;
 	DWORD item_name_size;
 	/* The log function (text, flag). */
 	DWORD log;
-	/* put_back(1) returns the item on the pointer to where it is from. */
+	/* put_back(1) returns the item on the pointer to where it is from: one of the item window's to the end of what it shows. */
 	struct routine put_back;
+	/*
+	 * pick_up(-1, number, ITEM_FROM_WINDOW, 0) copies one of the town's items
+	 * to the pointer. Only for Blades of Avernum, where a click on an item in
+	 * the window takes it at once; in the other games it does this itself.
+	 */
+	struct routine pick_up;
+	/* draw_view() draws the view, with the item window over it. */
+	DWORD draw_view;
 	/* The calls in the click handler, and what they call: click_window(x, y, control, acted, help) and drop(member, item, tile). */
 	DWORD window_call, click_window;
 	DWORD view_call;
@@ -2096,10 +2106,13 @@ static const struct containers avernum1_containers = {
 	0xDE8FC2, 1, 0xFA,
 	0xDCD274,
 	0x47C120,
+	0xDB2530, 0xDCD18A,
 	{0x433D00, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x81, 0xEC, 0xB0, 0x00, 0x00, 0x00}},
 	1,
 	0x45E4C0,
 	{0x438580, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF, 0x66, 0x83, 0x3D, 0x18, 0xC1}},
+	{0},
+	0x427E70,
 	0x401D6C, 0x402950,
 	0x4022AB,
 	0x402302, 0x435A00,
@@ -2115,10 +2128,13 @@ static const struct containers avernum2_containers = {
 	0x765B6E, 1, 0xFA,
 	0x749E24,
 	0x48E5D8,
+	0x7321C0, 0x749D72,
 	{0x4389A0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x81, 0xEC, 0xB0, 0x00, 0x00, 0x00}},
 	1,
 	0x468D00,
 	{0x4451F0, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF, 0x66, 0x83, 0x3D, 0xD0, 0xE5}},
+	{0},
+	0x4035D0,
 	0x42B5A3, 0x42C2F0,
 	0x42BAD9,
 	0x42BB31, 0x4422D0,
@@ -2134,10 +2150,13 @@ static const struct containers avernum3_containers = {
 	0xC00460, 2, 0x136,
 	0xC6C474,
 	0x4B4430,
+	0xC42FB0, 0xC6C38C,
 	{0x441BF0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x81, 0xEC, 0xB8, 0x01, 0x00, 0x00}},
 	3,
 	0x4A58A0,
 	{0x447060, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF, 0x66, 0x83, 0x3D, 0x24, 0x44}},
+	{0},
+	0x42E9B0,
 	0x491A5E, 0x4927B0,
 	0x491FB9,
 	0x492015, 0x444490,
@@ -2153,10 +2172,13 @@ static const struct containers blades_containers = {
 	0xBDA7C8, 2, 0x136,
 	0xC97C2A,
 	0xBACBD8,
+	0xC56A78, 0xC97B40,
 	{0x4423D0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x81, 0xEC, 0xD8, 0x01, 0x00, 0x00}},
 	2,
 	0x4728B0,
 	{0x448EF0, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF, 0x66, 0x83, 0x3D, 0x90, 0x3D}},
+	{0x449090, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x08, 0x8B, 0x7D, 0x08}},
+	0x42E730,
 	0x401D6E, 0x402A20,
 	0x402349,
 	0x40239E, 0x445AB0,
@@ -2714,11 +2736,21 @@ static void start_carry_refusal(const struct carry_refusal *carry)
  * ITEM_CONTAINED. When a town's list of items is full, the game makes room by
  * deleting an item, at worst any of them, so then nothing goes into a
  * container.
+ *
+ * In the window, the item goes to the cell it is dropped on, and so does an
+ * item dragged from another cell. The items keep that order, since the town's
+ * items change places with each other as well. In Blades of Avernum a click on
+ * an item takes it, so there an item is dragged with Control held.
  */
 #define SCREEN_ITEMS 8
+#define TOWN_ITEMS 300
+#define ITEM_SIZE 10
+/* What carried_from holds for an item from the item window. */
+#define ITEM_FROM_WINDOW 10
 /* An item's flags are at this byte of it. */
 #define ITEM_FLAGS 5
 #define ITEM_IDENTIFIED 0x01
+#define ITEM_NOT_YOURS 0x02
 #define ITEM_CONTAINED 0x04
 /* The item window in the coordinates that its click routine takes, and its left side while it makes room for a description. */
 #define ITEM_WINDOW_LEFT 165
@@ -2726,6 +2758,8 @@ static void start_carry_refusal(const struct carry_refusal *carry)
 #define ITEM_WINDOW_TOP 34
 #define ITEM_WINDOW_WIDTH 172
 #define ITEM_WINDOW_HEIGHT 272
+#define ITEM_WINDOW_CELLS 20
+#define ITEM_WINDOW_SCROLL 12
 
 /* Where the last click that dropped an item in the view was. */
 static POINT drop_point;
@@ -2792,28 +2826,123 @@ static void write_item_name(char *name, const DWORD item[3])
 	}
 }
 
-/* Adds an item to the end of what the item window shows. */
-static void show_in_window(int number)
+/* The place in the item window's list of an item dropped at a point in the window: that of the cell there, or past the end. */
+static int window_place(POINT point)
 {
 	const struct containers *containers = game->containers;
-	DWORD i;
+	const RECT *cells = (const RECT *)(DWORD_PTR)containers->window_cells;
+	int i;
 
-	for (i = 0; i < containers->item_count; i++) {
-		void *entry = (void *)(DWORD_PTR)(containers->window_items + i * containers->window_item_size);
-
-		if (containers->window_item_size == 1 && *(BYTE *)entry == containers->window_end) {
-			*(BYTE *)entry = (BYTE)number;
-			return;
-		}
-		if (containers->window_item_size == 2 && *(WORD *)entry == containers->window_end) {
-			*(WORD *)entry = (WORD)number;
-			return;
-		}
-	}
+	for (i = 0; i < ITEM_WINDOW_CELLS; i++)
+		if (PtInRect(&cells[i], point))
+			return *(const short *)(DWORD_PTR)containers->window_scroll * ITEM_WINDOW_SCROLL + i;
+	return TOWN_ITEMS;
 }
 
-/* Puts the item on the pointer into the container on a tile. Returns FALSE when the town has no room for it. */
-static BOOL put_in_container(WORD tile)
+/* The number of the item at a place in the item window's list, or -1 past the end. */
+static int window_item(int place)
+{
+	const struct containers *containers = game->containers;
+	DWORD entry = containers->window_items + (DWORD)place * containers->window_item_size;
+	int number;
+
+	if (place < 0 || place >= (int)containers->item_count)
+		return -1;
+	number = containers->window_item_size == 1 ? *(const BYTE *)(DWORD_PTR)entry : *(const WORD *)(DWORD_PTR)entry;
+	return number < (int)containers->item_count ? number : -1;
+}
+
+static void set_window_item(int place, int number)
+{
+	const struct containers *containers = game->containers;
+	DWORD entry = containers->window_items + (DWORD)place * containers->window_item_size;
+
+	if (containers->window_item_size == 1)
+		*(BYTE *)(DWORD_PTR)entry = (BYTE)number;
+	else
+		*(WORD *)(DWORD_PTR)entry = (WORD)number;
+}
+
+static void draw_view(void)
+{
+	((void (__cdecl *)(void))(DWORD_PTR)game->containers->draw_view)();
+}
+
+/* Shows an item of the town at a place in the item window, before what is there, and gives the town's items the window's order. */
+static void show_in_window(int number, int place)
+{
+	const struct containers *containers = game->containers;
+	BYTE *items = (BYTE *)(DWORD_PTR)containers->items;
+	/* The items in the window's order. */
+	static BYTE ordered[TOWN_ITEMS * ITEM_SIZE];
+	int shown[TOWN_ITEMS];
+	BOOL is_shown[TOWN_ITEMS] = {FALSE};
+	int count = 0, size = (int)containers->item_size;
+	int i, item, next = 0;
+
+	/* put_back has added the item already. */
+	for (i = 0; (item = window_item(i)) >= 0; i++)
+		if (item != number)
+			shown[count++] = item;
+	place = max(min(place, count), 0);
+	memmove(&shown[place + 1], &shown[place], (size_t)(count - place) * sizeof(shown[0]));
+	shown[place] = number;
+	count++;
+	for (i = 0; i < count; i++) {
+		memcpy(ordered + i * size, items + shown[i] * size, (size_t)size);
+		is_shown[shown[i]] = TRUE;
+	}
+	for (i = 0; i < (int)containers->item_count; i++) {
+		if (!is_shown[i])
+			continue;
+		memcpy(items + i * size, ordered + next * size, (size_t)size);
+		set_window_item(next, i);
+		next++;
+	}
+	draw_view();
+}
+
+/* Moves the item at a place in the item window to the pointer. Returns FALSE when there is none, or the game asks before the party takes it. */
+static BOOL pick_up_from_window(int place)
+{
+	const struct containers *containers = game->containers;
+	int number = window_item(place);
+	BYTE *item = (BYTE *)(DWORD_PTR)containers->items + number * (int)containers->item_size;
+
+	if (number < 0 || (item[ITEM_FLAGS] & ITEM_NOT_YOURS))
+		return FALSE;
+	((void (__cdecl *)(int, int, int, int))(DWORD_PTR)containers->pick_up.address)(-1, number, ITEM_FROM_WINDOW, 0);
+	*(short *)item = -1;
+	for (; window_item(place) >= 0; place++) {
+		int next = window_item(place + 1);
+
+		set_window_item(place, next >= 0 ? next : (int)containers->window_end);
+	}
+	/* The game leaves out the arrows when all the items fit. */
+	if (window_item(ITEM_WINDOW_CELLS) < 0)
+		*(short *)(DWORD_PTR)containers->window_scroll = 0;
+	draw_view();
+	return TRUE;
+}
+
+/* Scrolls the item window for a click on one of its arrows with an item on the pointer, which the game would put back. */
+static BOOL scroll_window(POINT point)
+{
+	static const RECT up = {30, 241, 47, 258}, down = {47, 241, 64, 258};
+	short *scroll = (short *)(DWORD_PTR)game->containers->window_scroll;
+
+	if (PtInRect(&up, point) && *scroll > 0)
+		(*scroll)--;
+	else if (PtInRect(&down, point) && window_item(*scroll * ITEM_WINDOW_SCROLL + ITEM_WINDOW_CELLS) >= 0)
+		(*scroll)++;
+	else
+		return FALSE;
+	draw_view();
+	return TRUE;
+}
+
+/* Puts a party member's item on the pointer into the container on a tile. Returns its number, or -1 when the town has no room for it. */
+static int put_in_container(WORD tile)
 {
 	const struct containers *containers = game->containers;
 	int member = *(const short *)(DWORD_PTR)containers->carried_from;
@@ -2823,21 +2952,24 @@ static BOOL put_in_container(WORD tile)
 
 	if (number < 0) {
 		write_container_line("You can't put it in: this town has too many items.");
-		return FALSE;
+		return -1;
 	}
 	memcpy(item, (const void *)(DWORD_PTR)containers->carried, containers->item_size);
 	((BYTE *)item)[ITEM_FLAGS] |= ITEM_CONTAINED;
 	write_item_name(name, item);
 	wsprintfA(sentence, "You put %s in the container.", name);
 	write_container_line(sentence);
-	if (game_screen() == SCREEN_ITEMS)
-		show_in_window(number);
 	/* The item is as many DWORDs as it takes. */
 	if (containers->item_size > 2 * sizeof(DWORD))
 		((void (__cdecl *)(int, DWORD, DWORD, DWORD, DWORD))(DWORD_PTR)containers->drop)(member, item[0], item[1], item[2], tile);
 	else
 		((void (__cdecl *)(int, DWORD, DWORD, DWORD))(DWORD_PTR)containers->drop)(member, item[0], item[1], tile);
-	return TRUE;
+	return number;
+}
+
+static void put_back(void)
+{
+	((void (__cdecl *)(int))(DWORD_PTR)game->containers->put_back.address)(1);
 }
 
 /* Replaces the handler's test of whether a click with an item on the pointer is in the view. */
@@ -2856,8 +2988,16 @@ static void __cdecl dropped(DWORD member, DWORD a, DWORD b, DWORD c, DWORD d)
 
 	if (game_mode() != MODE_TOWN || !find_tile(container_covers, drop_point, &tile))
 		((void (__cdecl *)(DWORD, DWORD, DWORD, DWORD, DWORD))(DWORD_PTR)containers->drop)(member, a, b, c, d);
-	else if (!put_in_container(tile))
-		((void (__cdecl *)(int))(DWORD_PTR)containers->put_back.address)(1);
+	else if (put_in_container(tile) < 0)
+		put_back();
+}
+
+/* Whether a click is on the item window while that shows a container's items. point is in the window's coordinates. */
+static BOOL in_container_window(POINT point, WORD tile)
+{
+	return game_mode() == MODE_TOWN && game_screen() == SCREEN_ITEMS &&
+		point.x >= 0 && point.x < ITEM_WINDOW_WIDTH && point.y >= 0 && point.y < ITEM_WINDOW_HEIGHT &&
+		is_container((signed char)LOBYTE(tile), (signed char)HIBYTE(tile));
 }
 
 /* Replaces the handler's call for a click while the item window is open, which returns the item on the pointer to where it is from. */
@@ -2868,12 +3008,27 @@ static void __cdecl window_clicked(int x, int y, DWORD control, DWORD acted, DWO
 	int from = *(const short *)(DWORD_PTR)containers->carried_from;
 	int left = *(const short *)(DWORD_PTR)containers->window_description < 0 ? ITEM_WINDOW_LEFT :
 		ITEM_WINDOW_LEFT_WITH_DESCRIPTION;
+	POINT point = {x - left, y - ITEM_WINDOW_TOP};
 
-	if (game_mode() == MODE_TOWN && game_screen() == SCREEN_ITEMS && !(WORD)help &&
-		*(const short *)(DWORD_PTR)containers->carried > 0 && from >= 0 && from < PARTY_SIZE &&
-		x >= left && x < left + ITEM_WINDOW_WIDTH && y >= ITEM_WINDOW_TOP && y < ITEM_WINDOW_TOP + ITEM_WINDOW_HEIGHT &&
-		is_container((signed char)LOBYTE(tile), (signed char)HIBYTE(tile)) && put_in_container(tile))
-		return;
+	if (!(WORD)help && in_container_window(point, tile)) {
+		int place = window_place(point), number = -1;
+
+		if (*(const short *)(DWORD_PTR)containers->carried <= 0) {
+			if (containers->pick_up.address && (BYTE)control && pick_up_from_window(place))
+				return;
+		} else if (scroll_window(point)) {
+			return;
+		} else if (from == ITEM_FROM_WINDOW) {
+			number = free_item();
+			put_back();
+		} else if (from >= 0 && from < PARTY_SIZE) {
+			number = put_in_container(tile);
+		}
+		if (number >= 0) {
+			show_in_window(number, place);
+			return;
+		}
+	}
 	((void (__cdecl *)(int, int, DWORD, DWORD, DWORD))(DWORD_PTR)containers->click_window)(x, y, control, acted, help);
 }
 
@@ -2883,7 +3038,8 @@ static void start_containers(const struct containers *containers)
 
 	if (!check_routine(&containers->terrain_record) || !check_routine(&containers->crate_at) ||
 		!check_routine(&containers->barrel_at) || !check_routine(&containers->item_name) ||
-		!check_routine(&containers->put_back) || !calls(containers->window_call, containers->click_window) ||
+		!check_routine(&containers->put_back) || (containers->pick_up.address && !check_routine(&containers->pick_up)) ||
+		!calls(containers->window_call, containers->click_window) ||
 		!calls(containers->view_call, point_in_rect) || !calls(containers->drop_call, containers->drop))
 		return;
 	redirect_call(containers->window_call, containers->click_window, window_clicked);

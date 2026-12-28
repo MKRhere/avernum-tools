@@ -180,9 +180,16 @@ Containers work as section 17 of `docs/avernum3/window.md` describes for Avernum
 | `0x422AD0`, `0x422B60` | `(x, y)` tell whether a crate or a barrel stands on a tile |
 | `0x446990` | `(member, at, tile)` opens the item window; the jump for an empty container is at `0x446F68` |
 | `0xBDA7C8` | The items that the window shows, an i16 for each, ended by `0x136` |
+| `0xC56A78`, `0xC97B40` | The rectangles of the window's cells, and how far it is scrolled |
+| `0x42E730` | Draws the view and the window |
 | `0xC97C2A` | The tile that the window's items were looked for from |
 | `0xC63D90`, `0xC9BC38` | The item on the pointer, and whose it is |
 | `0x40239E` | The click handler's drop in the view, with `0x445AB0` |
 | `0x401D6E` | Its call for a click with the item window open, to `0x402A20` |
 | `0x448EF0` | `(1)` returns the item on the pointer to where it is from |
+| `0x449090` | `(-1, number, 10, 0)` puts one of the town's items on the pointer |
 | `0x4423D0` | `(item, name, identified)` writes an item's name |
+
+Here a click on an item in the window gives it to the active member at once, and nothing calls `0x449090` for an item from the window, though `0x448EF0` still puts one back.
+`ddraw.dll` calls it for a click with Control on an item in a container, so that the item can be dragged to another cell.
+It leaves an item that isn't the party's to the game, which asks before the party takes it.

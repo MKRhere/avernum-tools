@@ -260,10 +260,17 @@ A click in the view with one on the pointer drops it at the active member's feet
 While the item window is open, a click goes to `0x4927B0(x, y, control, acted, help)`, called at `0x491A5E`, which returns the item to where it is from with `0x447060(1)`.
 `gdi.c` replaces both calls.
 When a member's item is dropped on a container next to the party, or on the window while that shows a container's items, it calls the drop routine with flag 4 and the container's tile.
-The window shows the items whose numbers are in the list at `0xC00460`, ended by `0x136`, and `gdi.c` adds the new item's number there.
 A drop on a container takes the click in the same rectangle as Look does.
 With a full list, the item goes back to the pack and the message log says so.
 In combat, where the game doesn't open containers, items drop at the member's feet as before.
+
+The window shows the items whose numbers are in the list at `0xC00460`, ended by `0x136`, which `0x444FE0` fills in the order of the town's items each time it opens the window.
+It has 20 cells, whose rectangles are at `0xC42FB0`, relative to the window, and scrolls by 12 items at a time (`0xC6C38C`) with two arrows.
+A click on an item puts it on the pointer (`0x447210(-1, number, 10, 0)`) and closes the gap, or with Control gives it to the active member.
+The game puts an item from the window back at the end.
+`gdi.c` puts an item dropped on a cell there instead, before the item in that cell, and does the same with an item from the pack.
+So that the order lasts, it moves the container's items among the places that they have in the town's list, and then draws the view and the window again with `0x42E9B0`.
+A click on an arrow with an item on the pointer, which the game would also take for a drop, scrolls the window.
 
 ## 18. Existing tools
 

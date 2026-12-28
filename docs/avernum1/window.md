@@ -178,6 +178,8 @@ Containers work as section 17 of `docs/avernum3/window.md` describes for Avernum
 | `0x41FF80`, `0x420010` | `(x, y)` tell whether a crate or a barrel stands on a tile |
 | `0x436600` | `(member, at, tile)` opens the item window; the jump for an empty container is at `0x436964` |
 | `0xDE8FC2` | The items that the window shows, a byte for each, ended by `0xFA` |
+| `0xDB2530`, `0xDCD18A` | The rectangles of the window's cells, and how far it is scrolled |
+| `0x427E70` | Draws the view and the window |
 | `0xDCD274` | The tile that the window's items were looked for from |
 | `0x47C118`, `0xDE8F40` | The item on the pointer, and whose it is |
 | `0x402302` | The click handler's drop in the view, with `0x435A00` |
