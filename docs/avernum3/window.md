@@ -286,6 +286,10 @@ The game puts an item from the window back at the end.
 So that the order lasts, it moves the container's items among the places that they have in the town's list, and then draws the view and the window again with `0x42E9B0`.
 A click on an arrow with an item on the pointer, which the game would also take for a drop, scrolls the window.
 
+A right click on an item in the inventory opens a dialog with its description, `0x43EF20(member, slot, item, 0)`.
+For member 6, the dialog describes the item passed instead of the one in the member's slot, and leaves out the buttons for the member's previous and next items.
+In the item window, the game takes a right click as a left one; `gdi.c` opens the dialog for the item there with member 6, unless an item is on the pointer.
+
 The window shows the items on the ground around the party instead when the tile at `0xC6C474`, where it looked for them, has no container.
 A member's item dropped there falls at the member's feet, and `gdi.c` adds its number to the end of the list.
 

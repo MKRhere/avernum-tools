@@ -175,6 +175,7 @@ Containers work as section 17 of `docs/avernum3/window.md` describes for Avernum
 | `0x42BB31` | The click handler's drop in the view, with `0x4422D0` |
 | `0x42B5A3` | Its call for a click with the item window open, to `0x42C2F0` |
 | `0x4451F0` | `(1)` returns the item on the pointer to where it is from |
+| `0x4374E0` | `(member, slot, item, 0)` opens the dialog with an item's description |
 | `0x44551D` | The question of how many of a stack to pick up, with `0x4445E0`; the game asks it with or without Control |
 | `0x42B44D` | The click handler's call for a click in the inventory, to `0x42D8E0` |
 | `0x4634F0` | `(member, points)` takes action points in combat |

@@ -195,6 +195,7 @@ A tile with a script, a search event, a crate or a barrel is offered whatever it
 | `0x40239E` | The click handler's drop in the view, with `0x445AB0` |
 | `0x401D6E` | Its call for a click with the item window open, to `0x402A20` |
 | `0x448EF0` | `(1)` returns the item on the pointer to where it is from |
+| `0x441090` | `(member, slot, item, 0)` opens the dialog with an item's description |
 | `0x449204` | The question of how many of a stack to pick up, for a click with Control, with `0x447EC0` |
 | `0x401C12` | The click handler's call for a click in the inventory, to `0x403F60` |
 | `0x466E50` | `(member, points)` takes action points in combat |

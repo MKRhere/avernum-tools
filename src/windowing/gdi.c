@@ -272,6 +272,12 @@ struct containers {
 	/* put_back(1) returns the item on the pointer to where it is from: one of the item window's to the end of what it shows. */
 	struct routine put_back;
 	/*
+	 * describe(member, slot, item, flag) opens the dialog with an item's
+	 * description. For the member PARTY_SIZE it describes the item passed, and
+	 * leaves out the buttons for a member's other items.
+	 */
+	struct routine describe;
+	/*
 	 * Only for Blades of Avernum, whose click_window gives an item that is
 	 * clicked to the active member, with give(member, item, print, 0) at
 	 * give_call. In the other games it does that for a click with Control, and
@@ -1266,8 +1272,7 @@ static void place_map_window(void)
 }
 
 static void show_automap(BOOL show);
-static BOOL puts_down(WPARAM keys);
-static LRESULT put_down_click(HWND window, WPARAM keys, LPARAM position);
+static LRESULT handle_click(HWND window, UINT message, WPARAM keys, LPARAM position);
 
 static LRESULT CALLBACK map_window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
@@ -1469,8 +1474,8 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
 
 		to_game(surface, &point);
 		lparam = MAKELPARAM(point.x, point.y);
-		if (surface == &main_surface && message == WM_LBUTTONDOWN && puts_down(wparam))
-			return put_down_click(window, wparam, lparam);
+		if (surface == &main_surface && (message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN))
+			return handle_click(window, message, wparam, lparam);
 	} else if (message == WM_PAINT) {
 		/* The game repaints the bitmap. present then repaints the whole real window. */
 		LRESULT result = CallWindowProcA(game_proc, window, message, wparam, lparam);
@@ -2164,6 +2169,7 @@ static const struct containers avernum1_containers = {
 	1,
 	0x45E4C0,
 	{0x438580, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF, 0x66, 0x83, 0x3D, 0x18, 0xC1}},
+	{0x432DB0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x83, 0xEC, 0x08, 0x8B, 0x75, 0x08, 0x8B}},
 	{0}, 0, 0,
 	0x427E70,
 	0x401D6C, 0x402950,
@@ -2194,6 +2200,7 @@ static const struct containers avernum2_containers = {
 	1,
 	0x468D00,
 	{0x4451F0, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF, 0x66, 0x83, 0x3D, 0xD0, 0xE5}},
+	{0x4374E0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x10, 0x8B, 0x5D, 0x08}},
 	{0}, 0, 0,
 	0x4035D0,
 	0x42B5A3, 0x42C2F0,
@@ -2224,6 +2231,7 @@ static const struct containers avernum3_containers = {
 	3,
 	0x4A58A0,
 	{0x447060, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF, 0x66, 0x83, 0x3D, 0x24, 0x44}},
+	{0x43EF20, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x10, 0x8B, 0x75, 0x08}},
 	{0}, 0, 0,
 	0x42E9B0,
 	0x491A5E, 0x4927B0,
@@ -2254,6 +2262,7 @@ static const struct containers blades_containers = {
 	2,
 	0x4728B0,
 	{0x448EF0, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF, 0x66, 0x83, 0x3D, 0x90, 0x3D}},
+	{0x441090, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x10, 0x8B, 0x5D, 0x08}},
 	{0x449090, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x08, 0x8B, 0x7D, 0x08}}, 0x40370E, 0x443950,
 	0x42E730,
 	0x401D6E, 0x402A20,
@@ -2839,6 +2848,9 @@ static void start_carry_refusal(const struct carry_refusal *carry)
  * action points that a drop in the view does. Outdoors, where the game destroys
  * what is dropped, a click with Control and Shift acts as one with Control.
  *
+ * A click with the right button on an item in the window opens its description,
+ * as in the inventory. The game takes it there as one with the left button.
+ *
  * In Blades of Avernum, a click on an item in the window gave it to the active
  * member at once. It picks the item up, as in the other games, and a click
  * with Control gives it. The letter keys click with Control, so they still
@@ -2875,6 +2887,8 @@ static int clicked_item = -1;
 static BOOL containers_started;
 /* TRUE while the game handles a click that puts an item down at once. */
 static BOOL putting_down;
+/* TRUE while the game handles a click with the right button, until that opens a description. */
+static BOOL describing;
 
 /* An i16 of the record of the terrain on a tile. */
 static int terrain_field(int x, int y, DWORD field)
@@ -3258,18 +3272,35 @@ static BOOL puts_down(WPARAM keys)
 		*(const short *)(DWORD_PTR)game->containers->carried <= 0;
 }
 
-/* Has the game handle such a click. */
-static LRESULT put_down_click(HWND window, WPARAM keys, LPARAM position)
+/* Has the game handle a click in the main window, and notes what else to do with it. */
+static LRESULT handle_click(HWND window, UINT message, WPARAM keys, LPARAM position)
 {
 	LRESULT result;
 
-	putting_down = TRUE;
-	result = CallWindowProcA(game_proc, window, WM_LBUTTONDOWN, keys, position);
+	putting_down = message == WM_LBUTTONDOWN && puts_down(keys);
+	describing = message == WM_RBUTTONDOWN;
+	result = CallWindowProcA(game_proc, window, message, keys, position);
 	putting_down = FALSE;
+	describing = FALSE;
 	return result;
 }
 
-/* Replaces the handler's call for a click in the inventory, which picks an item up, and puts that item down for such a click. */
+/* Opens the dialog with the description of one of the town's items. */
+static void describe_item(int number)
+{
+	const struct containers *containers = game->containers;
+	DWORD describe = containers->describe.address, item[3] = {0};
+
+	memcpy(item, (const BYTE *)(DWORD_PTR)containers->items + (DWORD)number * containers->item_size, containers->item_size);
+	/* The item is as many DWORDs as it takes. */
+	if (containers->item_size > 2 * sizeof(DWORD))
+		((void (__cdecl *)(int, int, DWORD, DWORD, DWORD, int))(DWORD_PTR)describe)(PARTY_SIZE, 0, item[0], item[1],
+			item[2], 0);
+	else
+		((void (__cdecl *)(int, int, DWORD, DWORD, int))(DWORD_PTR)describe)(PARTY_SIZE, 0, item[0], item[1], 0);
+}
+
+/* Replaces the handler's call for a click in the inventory, which picks an item up, and puts that item down when putting_down is set. */
 static void __cdecl inventory_clicked(int x, int y, DWORD control, BYTE *acted, DWORD help, DWORD flag)
 {
 	const struct containers *containers = game->containers;
@@ -3299,6 +3330,17 @@ static void __cdecl window_clicked(int x, int y, DWORD control, DWORD acted, DWO
 		ITEM_WINDOW_LEFT_WITH_DESCRIPTION;
 	POINT point = {x - left, y - ITEM_WINDOW_TOP};
 
+	if (describing && !(WORD)help && *(const short *)(DWORD_PTR)containers->carried <= 0 &&
+		game_screen() == SCREEN_ITEMS) {
+		int number = window_item(window_place(point));
+
+		if (number >= 0) {
+			/* The dialog handles other messages while it is open. */
+			describing = FALSE;
+			describe_item(number);
+			return;
+		}
+	}
 	if (!(WORD)help && *(const short *)(DWORD_PTR)containers->carried > 0 && has_ground() &&
 		game_screen() == SCREEN_ITEMS && point.x >= 0 && point.x < ITEM_WINDOW_WIDTH && point.y >= 0 &&
 		point.y < ITEM_WINDOW_HEIGHT) {
@@ -3329,7 +3371,8 @@ static void start_containers(const struct containers *containers)
 	if (!check_routine(&containers->terrain_record) || !check_routine(&containers->crate_at) ||
 		!check_routine(&containers->barrel_at) || !check_routine(&containers->present) ||
 		!check_routine(&containers->clear_path) || !check_routine(&containers->item_name) ||
-		!check_routine(&containers->put_back) || !calls(containers->window_call, containers->click_window) ||
+		!check_routine(&containers->put_back) || !check_routine(&containers->describe) ||
+		!calls(containers->window_call, containers->click_window) ||
 		!calls(containers->view_call, point_in_rect) || !calls(containers->drop_call, containers->drop) ||
 		!calls(containers->how_many_call, containers->how_many) ||
 		!calls(containers->inventory_call, containers->click_inventory))
