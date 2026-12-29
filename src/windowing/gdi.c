@@ -253,6 +253,8 @@ struct containers {
 	 * There, town_names are those of the town's own terrains, from TOWN_TERRAINS on.
 	 */
 	DWORD names_base, names, name_size, town_names;
+	/* The number of the floor on each of the town's tiles, by x and then y, a byte each, and the floors' names, from names_base too, floor_name_size bytes each. */
+	DWORD floors, floor_names, floor_name_size;
 	/* crate_at(x, y) and barrel_at(x, y) return whether one stands on a tile. */
 	struct routine crate_at, barrel_at;
 	/*
@@ -2243,6 +2245,7 @@ static const struct containers avernum1_containers = {
 	{0x4388D0, {0x55, 0x89, 0xE5, 0x56, 0x57, 0x8B, 0x75, 0x08, 0x8B, 0x7D, 0x0C, 0x66}},
 	74, 11, 32, 56,
 	0xDCAF14, 0x9A60, 20, 0xDCC788,
+	0xD8A090, 0xAE60, 20,
 	{0x41FF80, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x420010, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x43DCE0, {0x8B, 0x4C, 0x24, 0x04, 0x66, 0x85, 0xC9, 0x7C, 0x06, 0x66, 0x83, 0xF9}},
@@ -2276,6 +2279,7 @@ static const struct containers avernum2_containers = {
 	{0x4455D0, {0x55, 0x89, 0xE5, 0x56, 0x57, 0x8B, 0x75, 0x08, 0x8B, 0x7D, 0x0C, 0x66}},
 	74, 11, 32, 56,
 	0x748010, 0x9A60, 20, 0x74987C,
+	0x6F9270, 0xAE60, 20,
 	{0x424940, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x4249D0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x44AA30, {0x8B, 0x4C, 0x24, 0x04, 0x66, 0x85, 0xC9, 0x7C, 0x06, 0x66, 0x83, 0xF9}},
@@ -2308,6 +2312,7 @@ static const struct containers avernum3_containers = {
 	{0x44F040, {0x55, 0x89, 0xE5, 0x56, 0x57, 0x8B, 0x75, 0x08, 0x8B, 0x7D, 0x0C, 0x66}},
 	74, 11, 32, 56,
 	0xC69C88, 0xBFE0, 20, 0xC8ACFA,
+	0xC039E0, 0xD3E0, 20,
 	{0x424420, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x4244B0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x454C80, {0x8B, 0x4C, 0x24, 0x04, 0x66, 0x85, 0xC9, 0x7C, 0x06, 0x66, 0x83, 0xF9}},
@@ -2340,6 +2345,7 @@ static const struct containers blades_containers = {
 	{0x449290, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x0F, 0xBF, 0x5D, 0x0C, 0x6B, 0xDB}},
 	106, 40, 41, 68,
 	0, 0xBFBE18, 0x6E, 0,
+	0xBE0E18, 0xBF7C18, 0x42,
 	{0x422AD0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x422B60, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x450740, {0x8B, 0x4C, 0x24, 0x04, 0x66, 0x85, 0xC9, 0x7C, 0x06, 0x66, 0x83, 0xF9}},
@@ -3183,31 +3189,68 @@ static void write_item_name(char *name, const DWORD item[3])
 	}
 }
 
-/* Writes the name of the container on a tile as Look gives it, in lower case to go in a sentence. */
-static void write_container_name(char name[TERRAIN_NAME_LENGTH + 1], WORD tile)
+/* Writes a name from a game's list as Look gives it, in lower case to go in a sentence. */
+static void write_listed_name(char name[TERRAIN_NAME_LENGTH + 1], DWORD names, DWORD number, DWORD size)
+{
+	DWORD base = game->containers->names_base;
+
+	lstrcpynA(name, (const char *)(DWORD_PTR)((base ? *(const DWORD *)(DWORD_PTR)base : 0) + names + number * size),
+		TERRAIN_NAME_LENGTH + 1);
+	CharLowerA(name);
+}
+
+static void write_terrain_name(char name[TERRAIN_NAME_LENGTH + 1], int terrain)
 {
 	const struct containers *containers = game->containers;
-	int x = (signed char)LOBYTE(tile), y = (signed char)HIBYTE(tile), terrain = terrain_at(x, y);
-	DWORD text;
 
-	if (is_crate(x, y)) {
+	if (containers->town_names && terrain >= TOWN_TERRAINS) {
+		lstrcpynA(name, (const char *)(DWORD_PTR)(containers->town_names +
+			(DWORD)(terrain - TOWN_TERRAINS) * containers->name_size), TERRAIN_NAME_LENGTH + 1);
+		CharLowerA(name);
+		return;
+	}
+	write_listed_name(name, containers->names, (DWORD)terrain, containers->name_size);
+}
+
+/* Writes the name of the container on a tile. */
+static void write_container_name(char name[TERRAIN_NAME_LENGTH + 1], WORD tile)
+{
+	int x = (signed char)LOBYTE(tile), y = (signed char)HIBYTE(tile);
+
+	if (is_crate(x, y))
 		lstrcpyA(name, "crate");
-		return;
-	}
-	if (is_barrel(x, y)) {
+	else if (is_barrel(x, y))
 		lstrcpyA(name, "barrel");
-		return;
-	}
-	if (containers->town_names && terrain >= TOWN_TERRAINS)
-		text = containers->town_names + (DWORD)(terrain - TOWN_TERRAINS) * containers->name_size;
 	else
-		text = (containers->names_base ? *(const DWORD *)(DWORD_PTR)containers->names_base : 0) + containers->names +
-			(DWORD)terrain * containers->name_size;
-	lstrcpynA(name, (const char *)(DWORD_PTR)text, TERRAIN_NAME_LENGTH + 1);
-	CharLowerA(name);
+		write_terrain_name(name, terrain_at(x, y));
 	/* A scenario can leave a terrain without a name. */
 	if (!name[0])
 		lstrcpyA(name, "container");
+}
+
+/* Writes the name of what an item on a tile lies on: the table there, or else the floor. */
+static void write_surface_name(char name[TERRAIN_NAME_LENGTH + 1], WORD tile)
+{
+	/* What a name goes on to say, as in "Pedestal w. Book", "Floor with Rug" and "Carpet on Floor". */
+	static const char *const additions[] = {" w. ", " with ", " on "};
+	const struct containers *containers = game->containers;
+	int x = (signed char)LOBYTE(tile), y = (signed char)HIBYTE(tile);
+	BOOL table = is_table(x, y);
+	size_t i;
+
+	if (table)
+		write_terrain_name(name, terrain_at(x, y));
+	else
+		write_listed_name(name, containers->floor_names, *(const BYTE *)(DWORD_PTR)(containers->floors + (DWORD)(x * 64 + y)),
+			containers->floor_name_size);
+	for (i = 0; i < sizeof(additions) / sizeof(additions[0]); i++) {
+		char *addition = strstr(name, additions[i]);
+
+		if (addition)
+			*addition = '\0';
+	}
+	if (!name[0])
+		lstrcpyA(name, table ? "table" : "floor");
 }
 
 /* The place in the item window's list of an item dropped at a point in the window: that of the cell there, or past the end. */
@@ -3351,6 +3394,29 @@ static BOOL scroll_window(POINT point)
 	return PtInRect(&down, point) && scroll_items(1);
 }
 
+/* Has the game put a party member's item on a tile, or into the container there, and says where in the message log. */
+static void drop_item(int member, const DWORD item[3], WORD tile, BOOL contained)
+{
+	const struct containers *containers = game->containers;
+	char name[256], place[TERRAIN_NAME_LENGTH + 1], sentence[300];
+
+	write_item_name(name, item);
+	if (contained)
+		write_container_name(place, tile);
+	else
+		write_surface_name(place, tile);
+	/* The item is as many DWORDs as it takes. */
+	if (containers->item_size > 2 * sizeof(DWORD))
+		((void (__cdecl *)(int, DWORD, DWORD, DWORD, DWORD))(DWORD_PTR)containers->drop)(member, item[0], item[1], item[2], tile);
+	else
+		((void (__cdecl *)(int, DWORD, DWORD, DWORD))(DWORD_PTR)containers->drop)(member, item[0], item[1], tile);
+	/* The game leaves an item that it has no room for on the pointer, and says so. */
+	if (*(const short *)(DWORD_PTR)containers->carried > 0)
+		return;
+	wsprintfA(sentence, "You put %s %s the %s.", name, contained ? "in" : "on", place);
+	write_container_line(sentence);
+}
+
 /*
  * Puts a party member's item on the pointer on a tile, or into the container
  * there. Returns its number, or -1 when the town has no room for it.
@@ -3358,9 +3424,7 @@ static BOOL scroll_window(POINT point)
 static int put_down(WORD tile, BOOL contained)
 {
 	const struct containers *containers = game->containers;
-	int member = *(const short *)(DWORD_PTR)containers->carried_from;
 	int number = free_item();
-	char name[256], container[TERRAIN_NAME_LENGTH + 1], sentence[300];
 	DWORD item[3] = {0};
 
 	if (number < 0) {
@@ -3369,18 +3433,9 @@ static int put_down(WORD tile, BOOL contained)
 		return -1;
 	}
 	memcpy(item, (const void *)(DWORD_PTR)containers->carried, containers->item_size);
-	if (contained) {
+	if (contained)
 		((BYTE *)item)[ITEM_FLAGS] |= ITEM_CONTAINED;
-		write_item_name(name, item);
-		write_container_name(container, tile);
-		wsprintfA(sentence, "You put %s in the %s.", name, container);
-		write_container_line(sentence);
-	}
-	/* The item is as many DWORDs as it takes. */
-	if (containers->item_size > 2 * sizeof(DWORD))
-		((void (__cdecl *)(int, DWORD, DWORD, DWORD, DWORD))(DWORD_PTR)containers->drop)(member, item[0], item[1], item[2], tile);
-	else
-		((void (__cdecl *)(int, DWORD, DWORD, DWORD))(DWORD_PTR)containers->drop)(member, item[0], item[1], tile);
+	drop_item(*(const short *)(DWORD_PTR)containers->carried_from, item, tile, contained);
 	return number;
 }
 
@@ -3960,8 +4015,15 @@ static int __cdecl dropped_in_view(int x, int y, const RECT *view)
 static void __cdecl dropped(DWORD member, DWORD a, DWORD b, DWORD c, DWORD d)
 {
 	const struct containers *containers = game->containers;
-	WORD tile;
+	BOOL three = containers->item_size > 2 * sizeof(DWORD);
+	DWORD item[3] = {a, b, three ? c : 0};
+	WORD target = (WORD)(three ? d : c), tile;
 
+	/* The game asks before it destroys the item. */
+	if (game_mode() == MODE_OUTDOORS) {
+		((void (__cdecl *)(DWORD, DWORD, DWORD, DWORD, DWORD))(DWORD_PTR)containers->drop)(member, a, b, c, d);
+		return;
+	}
 	if (game_mode() == MODE_TOWN) {
 		if (find_tile(container_covers, drop_point, &tile)) {
 			if (put_down(tile, TRUE) < 0)
@@ -3972,10 +4034,10 @@ static void __cdecl dropped(DWORD member, DWORD a, DWORD b, DWORD c, DWORD d)
 			int x = (signed char)LOBYTE(tile), y = (signed char)HIBYTE(tile);
 
 			if (is_table(x, y) && can_reach(x, y))
-				*(containers->item_size > 2 * sizeof(DWORD) ? &d : &c) = tile;
+				target = tile;
 		}
 	}
-	((void (__cdecl *)(DWORD, DWORD, DWORD, DWORD, DWORD))(DWORD_PTR)containers->drop)(member, a, b, c, d);
+	drop_item((int)(short)member, item, target, FALSE);
 }
 
 /* Whether the item window shows a container's items. Otherwise it shows those on the ground around the party. */

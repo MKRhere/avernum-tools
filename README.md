@@ -14,6 +14,7 @@ In Avernum 1, 2 and 3 and Blades of Avernum:
 - You can drag items into containers, including empty ones, and rearrange them there.
 - You can put items on a table or a counter next to the party.
 - Ctrl+Shift-click puts an item from the inventory into the open container, or on the ground when none is open.
+- The message log says where an item was put down, such as on the floor, on the bed or in the crate.
 - A right click on an item in a container or on the ground opens its description.
 - The mouse wheel scrolls the list under the pointer, such as the inventory, the message log or a full container.
 - Look takes a click on any tile in view, not only on the lettered ones.

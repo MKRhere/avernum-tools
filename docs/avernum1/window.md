@@ -178,6 +178,7 @@ Avernum 1's inventory takes a right click as a left one, and only its ? buttons 
 | `0x435C20`, `0x435D80` | Place an item, and delete one from a full list |
 | `0x4388D0` | `(record, terrain)` fills in a terrain's record, with the special property at +74, 11 for a container and 32 for a table, and the height of items on it at +56 |
 | `[0xDCAF14] + 0x9A60`, `0xDCC788` | The terrains' names, 20 bytes each, and those of the town's own terrains, from 240 |
+| `0xD8A090`, `[0xDCAF14] + 0xAE60` | The town's floors, a byte for each tile, and the floors' names, 20 bytes each |
 | `0x41FF80`, `0x420010` | `(x, y)` tell whether a crate or a barrel stands on a tile |
 | `0x43DCE0` | `(member)` tells whether a party member is there and alive |
 | `0xD95710` | The first member's tile, with the others `0x27C` apart |
