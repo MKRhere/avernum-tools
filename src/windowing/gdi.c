@@ -224,9 +224,14 @@ struct look_click {
  * tile and with ITEM_CONTAINED set.
  */
 struct containers {
-	/* terrain_record(record, terrain) fills in a terrain's record, with an i16 at terrain_kind that says what the terrain is for. */
+	/*
+	 * terrain_record(record, terrain) fills in a terrain's record, with an i16
+	 * at terrain_kind that says what the terrain is for, and one at item_height
+	 * that says how many pixels above the floor items on it lie. A table_kind
+	 * is a table, a counter, a bed or an altar.
+	 */
 	struct routine terrain_record;
-	DWORD terrain_kind, container_kind;
+	DWORD terrain_kind, container_kind, table_kind, item_height;
 	/* crate_at(x, y) and barrel_at(x, y) return whether one stands on a tile. */
 	struct routine crate_at, barrel_at;
 	/* The town's items: an i16 type, above 0 for an item, then the tile, the charges and the flags. */
@@ -2101,7 +2106,7 @@ static const struct look_click blades_look_click = {
 /* The containers' addresses, in the order of struct containers. */
 static const struct containers avernum1_containers = {
 	{0x4388D0, {0x55, 0x89, 0xE5, 0x56, 0x57, 0x8B, 0x75, 0x08, 0x8B, 0x7D, 0x0C, 0x66}},
-	74, 11,
+	74, 11, 32, 56,
 	{0x41FF80, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x420010, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	0xDCCC04, 6, 215,
@@ -2123,7 +2128,7 @@ static const struct containers avernum1_containers = {
 
 static const struct containers avernum2_containers = {
 	{0x4455D0, {0x55, 0x89, 0xE5, 0x56, 0x57, 0x8B, 0x75, 0x08, 0x8B, 0x7D, 0x0C, 0x66}},
-	74, 11,
+	74, 11, 32, 56,
 	{0x424940, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x4249D0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	0x6F7BB8, 8, 215,
@@ -2145,7 +2150,7 @@ static const struct containers avernum2_containers = {
 
 static const struct containers avernum3_containers = {
 	{0x44F040, {0x55, 0x89, 0xE5, 0x56, 0x57, 0x8B, 0x75, 0x08, 0x8B, 0x7D, 0x0C, 0x66}},
-	74, 11,
+	74, 11, 32, 56,
 	{0x424420, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x4244B0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	0xC01E28, 10, 300,
@@ -2167,7 +2172,7 @@ static const struct containers avernum3_containers = {
 
 static const struct containers blades_containers = {
 	{0x449290, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x0F, 0xBF, 0x5D, 0x0C, 0x6B, 0xDB}},
-	106, 39,
+	106, 39, 41, 68,
 	{0x422AD0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x422B60, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	0xBDE4B8, 8, 300,
@@ -2383,17 +2388,22 @@ static int look_drop(const RECT *rect, int x, int y)
 	return look_shown(x, y) ? max(look_tile_rect(MAKEWORD(x, y)).top - rect->top - FLOOR_HALF_HEIGHT, 0) : 0;
 }
 
-/* Whether the view shows a tile at a point. */
-static BOOL look_covers(int x, int y, POINT point)
+/* Whether the view shows a tile at a point: its floor, what stands on it up to a height, or the slope or cliff in front of it. */
+static BOOL tile_covers(int x, int y, POINT point, int height)
 {
 	RECT rect = look_tile_rect(MAKEWORD(x, y));
 	int across = point.x - (rect.left + FLOOR_X), down = point.y - (rect.top + FLOOR_Y);
 
-	if (down < 0 && look_object_on(x, y))
-		down = min(down + OBJECT_HEIGHT, 0);
+	if (down < 0)
+		down = min(down + height, 0);
 	else if (down > 0)
 		down = max(down - (across > 0 ? look_drop(&rect, x + 1, y) : look_drop(&rect, x, y + 1)), 0);
 	return abs(across) * FLOOR_HALF_HEIGHT + abs(down) * FLOOR_HALF_WIDTH <= FLOOR_HALF_WIDTH * FLOOR_HALF_HEIGHT;
+}
+
+static BOOL look_covers(int x, int y, POINT point)
+{
+	return tile_covers(x, y, point, look_object_on(x, y) ? OBJECT_HEIGHT : 0);
 }
 
 /* Finds the tile furthest to the front, of those that the view shows, that covers a point. */
@@ -2740,6 +2750,10 @@ static void start_carry_refusal(const struct carry_refusal *carry)
  * deleting an item, at worst any of them, so then nothing goes into a
  * container.
  *
+ * Dropped on a table or a counter next to the party, the item stays there. The
+ * game drops it on the table's tile instead of the party member's, and draws
+ * it on top. Dropped anywhere else, it falls at the member's feet.
+ *
  * In the window, the item goes to the cell it is dropped on, and so does an
  * item dragged from another cell. The items keep that order, since the town's
  * items change places with each other as well.
@@ -2772,16 +2786,34 @@ static POINT drop_point;
 /* While click_window runs: the number of the item clicked without Control, or -1. */
 static int clicked_item = -1;
 
-static BOOL is_container(int x, int y)
+/* An i16 of the record of the terrain on a tile. */
+static int terrain_field(int x, int y, DWORD field)
 {
-	const struct containers *containers = game->containers;
 	/* Larger than any game's terrain record. */
 	BYTE record[256];
 
-	((void (__cdecl *)(void *, int))(DWORD_PTR)containers->terrain_record.address)(record, terrain_at(x, y));
-	return *(const short *)(record + containers->terrain_kind) == (short)containers->container_kind ||
+	((void (__cdecl *)(void *, int))(DWORD_PTR)game->containers->terrain_record.address)(record, terrain_at(x, y));
+	return *(const short *)(record + field);
+}
+
+static BOOL is_table(int x, int y)
+{
+	return terrain_field(x, y, game->containers->terrain_kind) == (int)game->containers->table_kind;
+}
+
+static BOOL is_container(int x, int y)
+{
+	const struct containers *containers = game->containers;
+
+	return terrain_field(x, y, containers->terrain_kind) == (int)containers->container_kind ||
 		((BYTE (__cdecl *)(int, int))(DWORD_PTR)containers->crate_at.address)(x, y) ||
 		((BYTE (__cdecl *)(int, int))(DWORD_PTR)containers->barrel_at.address)(x, y);
+}
+
+/* Whether a tile is next to a party member. */
+static BOOL is_beside_party(int x, int y)
+{
+	return ((short (__cdecl *)(DWORD))(DWORD_PTR)game->look_click->distance)(MAKEWORD(x, y)) <= 1;
 }
 
 /* Whether a click at a point is on a container that the party could look into: the game takes the click for a target there. */
@@ -2789,8 +2821,13 @@ static BOOL container_covers(int x, int y, POINT point)
 {
 	RECT rect = look_target_rect(MAKEWORD(x, y));
 
-	return PtInRect(&rect, point) && is_container(x, y) &&
-		((short (__cdecl *)(DWORD))(DWORD_PTR)game->look_click->distance)(MAKEWORD(x, y)) <= 1;
+	return PtInRect(&rect, point) && is_container(x, y) && is_beside_party(x, y);
+}
+
+/* Whether an item dropped at a point falls on a tile: on its floor, or on or against the table there. */
+static BOOL drop_covers(int x, int y, POINT point)
+{
+	return tile_covers(x, y, point, is_table(x, y) ? terrain_field(x, y, game->containers->item_height) : 0);
 }
 
 /* The number that the game gives the next item in the town, or -1 when the list is full. */
@@ -2987,10 +3024,20 @@ static void __cdecl dropped(DWORD member, DWORD a, DWORD b, DWORD c, DWORD d)
 	const struct containers *containers = game->containers;
 	WORD tile;
 
-	if (game_mode() != MODE_TOWN || !find_tile(container_covers, drop_point, &tile))
-		((void (__cdecl *)(DWORD, DWORD, DWORD, DWORD, DWORD))(DWORD_PTR)containers->drop)(member, a, b, c, d);
-	else if (put_in_container(tile) < 0)
-		put_back();
+	if (game_mode() == MODE_TOWN) {
+		if (find_tile(container_covers, drop_point, &tile)) {
+			if (put_in_container(tile) < 0)
+				put_back();
+			return;
+		}
+		if (find_tile(drop_covers, drop_point, &tile)) {
+			int x = (signed char)LOBYTE(tile), y = (signed char)HIBYTE(tile);
+
+			if (is_table(x, y) && is_beside_party(x, y))
+				*(containers->item_size > 2 * sizeof(DWORD) ? &d : &c) = tile;
+		}
+	}
+	((void (__cdecl *)(DWORD, DWORD, DWORD, DWORD, DWORD))(DWORD_PTR)containers->drop)(member, a, b, c, d);
 }
 
 /* Whether a click is on the item window while that shows a container's items. point is in the window's coordinates. */

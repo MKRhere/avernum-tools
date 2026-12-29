@@ -264,6 +264,12 @@ A drop on a container takes the click in the same rectangle as Look does.
 With a full list, the item goes back to the pack and the message log says so.
 In combat, where the game doesn't open containers, items drop at the member's feet as before.
 
+An item can also lie on a table, a counter, a bed or an altar, a terrain with special property 32, as an ordinary item on that tile.
+The game draws it higher by the i16 at +56 of the terrain's record, 10 to 19 pixels (`0x4317A0`), and lets the party pick it up from beside the table.
+When a member's item is dropped on one next to the party, `gdi.c` passes that tile to the drop routine in place of the member's.
+It takes the tile whose floor or table top is drawn at the click, from the front to the back as for Look, with the table top at that height.
+When no party member is next to the table, or in combat, the item falls at the member's feet.
+
 The window shows the items whose numbers are in the list at `0xC00460`, ended by `0x136`, which `0x444FE0` fills in the order of the town's items each time it opens the window.
 It has 20 cells, whose rectangles are at `0xC42FB0`, relative to the window, and scrolls by 12 items at a time (`0xC6C38C`) with two arrows.
 A click on an item puts it on the pointer (`0x447210(-1, number, 10, 0)`) and closes the gap, or with Control gives it to the active member.

@@ -174,7 +174,7 @@ Containers work as section 17 of `docs/avernum3/window.md` describes for Avernum
 |---|---|
 | `0xDCCC04` | The town's items, 215 records of 6 bytes |
 | `0x435C20`, `0x435D80` | Place an item, and delete one from a full list |
-| `0x4388D0` | `(record, terrain)` fills in a terrain's record, with the special property at +74, 11 for a container |
+| `0x4388D0` | `(record, terrain)` fills in a terrain's record, with the special property at +74, 11 for a container and 32 for a table, and the height of items on it at +56 |
 | `0x41FF80`, `0x420010` | `(x, y)` tell whether a crate or a barrel stands on a tile |
 | `0x436600` | `(member, at, tile)` opens the item window; the jump for an empty container is at `0x436964` |
 | `0xDE8FC2` | The items that the window shows, a byte for each, ended by `0xFA` |
