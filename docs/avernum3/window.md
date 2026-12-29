@@ -285,6 +285,7 @@ The game puts an item from the window back at the end.
 `gdi.c` puts an item dropped on a cell there instead, before the item in that cell, and does the same with an item from the pack.
 So that the order lasts, it moves the container's items among the places that they have in the town's list, and then draws the view and the window again with `0x42E9B0`.
 A click on an arrow with an item on the pointer, which the game would also take for a drop, scrolls the window.
+So does the mouse wheel over the window, by 12 items for each notch.
 
 A right click on an item in the inventory opens a dialog with its description, `0x43EF20(member, slot, item, 0)`.
 For member 6, the dialog describes the item passed instead of the one in the member's slot, and leaves out the buttons for the member's previous and next items.

@@ -303,6 +303,8 @@ struct containers {
 	DWORD inventory_call, click_inventory;
 	/* spend(member, points) takes a member's action points in combat, and does nothing in town. */
 	DWORD spend;
+	/* The view's corner in the main window, which click_window's x and y are from. */
+	POINT view;
 	/*
 	 * Only for Avernum 1, whose click_inventory takes a click with the right
 	 * button as one with the left: the rectangles of the slots for worn items,
@@ -876,8 +878,14 @@ static void keep_aspect(WPARAM edge, RECT *rect)
  * The mouse wheel. The game's window procedure has no case for WM_MOUSEWHEEL.
  * Its lists (the message log, the inventory, the shop and the character info
  * lists) scroll with child scrollbars that send it WM_VSCROLL, so the wheel
- * sends the same for the list under the pointer.
+ * sends the same for the list under the pointer. The item window has arrows
+ * that the game draws, and a notch of the wheel scrolls it as far as a click on
+ * one of them.
  */
+static BOOL over_item_window(POINT point);
+static BOOL scroll_items(int steps);
+
+/* The scrollbar last scrolled, or NULL for the item window. */
 static HWND wheel_scrollbar;
 /* Wheel movement in 1/WHEEL_DELTA lines that hasn't made a whole line yet. */
 static int wheel_rest;
@@ -913,18 +921,23 @@ static BOOL scroll_wheel(struct surface *surface, WPARAM wparam, LPARAM lparam)
 	int delta = GET_WHEEL_DELTA_WPARAM(wparam), count;
 	UINT lines = 3, up = SB_LINEUP, down = SB_LINEDOWN;
 	HWND scrollbar;
+	BOOL items;
 
 	ScreenToClient(surface->window, &point);
 	to_game(surface, &point);
-	scrollbar = scrollbar_at(surface, point);
-	if (!scrollbar)
+	/* The item window can be level with the inventory's scrollbar, so it goes first. */
+	items = surface == &main_surface && over_item_window(point);
+	scrollbar = items ? NULL : scrollbar_at(surface, point);
+	if (!items && !scrollbar)
 		return FALSE;
 	if (scrollbar != wheel_scrollbar) {
 		wheel_scrollbar = scrollbar;
 		wheel_rest = 0;
 	}
 	SystemParametersInfoA(SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
-	if (lines == WHEEL_PAGESCROLL) {
+	if (items) {
+		lines = 1;
+	} else if (lines == WHEEL_PAGESCROLL) {
 		lines = 1;
 		up = SB_PAGEUP;
 		down = SB_PAGEDOWN;
@@ -933,6 +946,10 @@ static BOOL scroll_wheel(struct surface *surface, WPARAM wparam, LPARAM lparam)
 	count = wheel_rest / WHEEL_DELTA;
 	wheel_rest -= count * WHEEL_DELTA;
 	/* A positive delta is the wheel turned away from the user, which scrolls up. */
+	if (items) {
+		scroll_items(-count);
+		return TRUE;
+	}
 	for (; count > 0; count--)
 		SendMessageA(surface->window, WM_VSCROLL, up, (LPARAM)scrollbar);
 	for (; count < 0; count++)
@@ -2187,6 +2204,7 @@ static const struct containers avernum1_containers = {
 	0x438826, 0x4379F0,
 	0x401C1A, 0x403F00,
 	0x452E60,
+	{10, 58},
 	0xDB8A00, 0xD92CE8, 0xDC167C, 0xDCD284, 0xD955EC,
 };
 
@@ -2219,6 +2237,7 @@ static const struct containers avernum2_containers = {
 	0x44551D, 0x4445E0,
 	0x42B44D, 0x42D8E0,
 	0x4634F0,
+	{10, 58},
 };
 
 static const struct containers avernum3_containers = {
@@ -2250,6 +2269,7 @@ static const struct containers avernum3_containers = {
 	0x4473C4, 0x4464A0,
 	0x491910, 0x493DB0,
 	0x47D570,
+	{10, 10},
 };
 
 static const struct containers blades_containers = {
@@ -2281,6 +2301,7 @@ static const struct containers blades_containers = {
 	0x449204, 0x447EC0,
 	0x401C12, 0x403F60,
 	0x466E50,
+	{278, 10},
 };
 
 static const struct game avernum1 = {
@@ -3144,20 +3165,53 @@ static int __cdecl window_item_given(DWORD member, DWORD item, DWORD item_end, D
 	return 1;
 }
 
+/* A point in the coordinates of the item window, from click_window's. */
+static POINT item_window_point(int x, int y)
+{
+	int left = *(const short *)(DWORD_PTR)game->containers->window_description < 0 ? ITEM_WINDOW_LEFT :
+		ITEM_WINDOW_LEFT_WITH_DESCRIPTION;
+	POINT point = {x - left, y - ITEM_WINDOW_TOP};
+
+	return point;
+}
+
+static BOOL in_item_window(POINT point)
+{
+	return point.x >= 0 && point.x < ITEM_WINDOW_WIDTH && point.y >= 0 && point.y < ITEM_WINDOW_HEIGHT;
+}
+
+/* Whether the item window is open under a point of the main window. */
+static BOOL over_item_window(POINT point)
+{
+	if (!containers_started || game_screen() != SCREEN_ITEMS)
+		return FALSE;
+	return in_item_window(item_window_point(point.x - game->containers->view.x, point.y - game->containers->view.y));
+}
+
+/* Scrolls the item window as that many clicks on its down arrow would, or on its up arrow for a number below 0. Returns FALSE when it can't. */
+static BOOL scroll_items(int steps)
+{
+	short *scroll = (short *)(DWORD_PTR)game->containers->window_scroll;
+	short before = *scroll;
+
+	for (; steps < 0 && *scroll > 0; steps++)
+		(*scroll)--;
+	for (; steps > 0 && window_item(*scroll * ITEM_WINDOW_SCROLL + ITEM_WINDOW_CELLS) >= 0; steps--)
+		(*scroll)++;
+	if (*scroll == before)
+		return FALSE;
+	draw_view();
+	return TRUE;
+}
+
 /* Scrolls the item window for a click on one of its arrows with an item on the pointer, which the game would put back. */
 static BOOL scroll_window(POINT point)
 {
 	static const RECT up = {30, 241, 47, 258}, down = {47, 241, 64, 258};
-	short *scroll = (short *)(DWORD_PTR)game->containers->window_scroll;
 
-	if (PtInRect(&up, point) && *scroll > 0)
-		(*scroll)--;
-	else if (PtInRect(&down, point) && window_item(*scroll * ITEM_WINDOW_SCROLL + ITEM_WINDOW_CELLS) >= 0)
-		(*scroll)++;
-	else
-		return FALSE;
-	draw_view();
-	return TRUE;
+	if (PtInRect(&up, point))
+		return scroll_items(-1);
+	return PtInRect(&down, point) && scroll_items(1);
 }
 
 /*
@@ -3381,9 +3435,7 @@ static int __cdecl how_many(int most)
 static void __cdecl window_clicked(int x, int y, DWORD control, DWORD acted, DWORD help)
 {
 	const struct containers *containers = game->containers;
-	int left = *(const short *)(DWORD_PTR)containers->window_description < 0 ? ITEM_WINDOW_LEFT :
-		ITEM_WINDOW_LEFT_WITH_DESCRIPTION;
-	POINT point = {x - left, y - ITEM_WINDOW_TOP};
+	POINT point = item_window_point(x, y);
 
 	if (describing && !(WORD)help && *(const short *)(DWORD_PTR)containers->carried <= 0 &&
 		game_screen() == SCREEN_ITEMS) {
@@ -3395,8 +3447,7 @@ static void __cdecl window_clicked(int x, int y, DWORD control, DWORD acted, DWO
 		}
 	}
 	if (!(WORD)help && *(const short *)(DWORD_PTR)containers->carried > 0 && has_ground() &&
-		game_screen() == SCREEN_ITEMS && point.x >= 0 && point.x < ITEM_WINDOW_WIDTH && point.y >= 0 &&
-		point.y < ITEM_WINDOW_HEIGHT) {
+		game_screen() == SCREEN_ITEMS && in_item_window(point)) {
 		int place = window_place(point);
 
 		if (scroll_window(point))
