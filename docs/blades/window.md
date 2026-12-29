@@ -191,6 +191,7 @@ Containers work as section 17 of `docs/avernum3/window.md` describes for Avernum
 | `0x40239E` | The click handler's drop in the view, with `0x445AB0` |
 | `0x401D6E` | Its call for a click with the item window open, to `0x402A20` |
 | `0x448EF0` | `(1)` returns the item on the pointer to where it is from |
+| `0x449204` | The question of how many of a stack to pick up, for a click with Control, with `0x447EC0` |
 | `0x449090` | `(-1, number, 10, 0)` puts one of the town's items on the pointer |
 | `0x4423D0` | `(item, name, identified)` writes an item's name |
 

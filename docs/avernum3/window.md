@@ -284,6 +284,14 @@ The game puts an item from the window back at the end.
 So that the order lasts, it moves the container's items among the places that they have in the town's list, and then draws the view and the window again with `0x42E9B0`.
 A click on an arrow with an item on the pointer, which the game would also take for a drop, scrolls the window.
 
+The window shows the items on the ground around the party instead when the tile at `0xC6C474`, where it looked for them, has no container.
+A member's item dropped there falls at the member's feet, and `gdi.c` adds its number to the end of the list.
+
+A click with Control on an item in the inventory asks how many of a stack to pick up, with `0x4464A0(most)`, called at `0x4473C4`.
+With Shift held as well, `gdi.c` answers with the whole stack, and once the game has handled the click it puts the item on the pointer down: into the container that the window shows, or else at the member's feet.
+It does this only in town, with no screen but the item window open.
+With a full list, an item put down in either of these ways goes back to the pack, though an item dropped on the ground in the view still makes the game delete another.
+
 ## 18. Existing tools
 
 Tested on 2026-12-01.
