@@ -169,6 +169,7 @@ Look takes clicks as section 16 of `docs/avernum3/window.md` describes for Avern
 ## 11. Containers
 
 Containers work as section 17 of `docs/avernum3/window.md` describes for Avernum 3, and `ddraw.dll` lets the party put items into them in the same way, with these addresses.
+Avernum 1's inventory takes a right click as a left one, and only its ? buttons open an item's description, so `gdi.c` finds the item under a right click there and opens the description itself.
 
 | Address | Meaning |
 |---|---|
@@ -190,7 +191,12 @@ Containers work as section 17 of `docs/avernum3/window.md` describes for Avernum
 | `0x402302` | The click handler's drop in the view, with `0x435A00` |
 | `0x401D6C` | Its call for a click with the item window open, to `0x402950` |
 | `0x438580` | `(1)` returns the item on the pointer to where it is from |
-| `0x432DB0` | `(member, slot, item, 0)` opens the dialog with an item's description; in the inventory, only the ? buttons do |
+| `0x432DB0` | `(member, slot, item, 0)` opens the dialog with an item's description |
+| `0xDB8A00` | The rectangles of the inventory's 13 slots for worn items |
+| `0xD92CE8` | The rectangles of the pack's 6 rows, 6 for each: the whole row, the item, the ? button and the button to use it, and two more |
+| `0xDC167C` | The pack's scroll bar, whose position is the first item shown |
+| `0xDCD284` | The active member, an i16 |
+| `0xD955EC` | The first member's items, 6 bytes each, the 13 worn ones first, with the other members' `0x27C` apart |
 | `0x438826` | The question of how many of a stack to pick up, with `0x4379F0`; the game asks it with or without Control |
 | `0x401C1A` | The click handler's call for a click in the inventory, to `0x403F00` |
 | `0x452E60` | `(member, points)` takes action points in combat |

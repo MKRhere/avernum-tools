@@ -303,6 +303,15 @@ struct containers {
 	DWORD inventory_call, click_inventory;
 	/* spend(member, points) takes a member's action points in combat, and does nothing in town. */
 	DWORD spend;
+	/*
+	 * Only for Avernum 1, whose click_inventory takes a click with the right
+	 * button as one with the left: the rectangles of the slots for worn items,
+	 * and those of the pack's rows, PACK_RECTS for each row, and the pack's
+	 * scroll bar, an HWND. active_member is an i16, and member_items are the
+	 * first member's, the worn ones first, with the other members' member_size
+	 * apart.
+	 */
+	DWORD worn_slots, pack_rows, pack_scroll, active_member, member_items;
 };
 
 /* What differs between the games. */
@@ -2178,6 +2187,7 @@ static const struct containers avernum1_containers = {
 	0x438826, 0x4379F0,
 	0x401C1A, 0x403F00,
 	0x452E60,
+	0xDB8A00, 0xD92CE8, 0xDC167C, 0xDCD284, 0xD955EC,
 };
 
 static const struct containers avernum2_containers = {
@@ -2850,6 +2860,8 @@ static void start_carry_refusal(const struct carry_refusal *carry)
  *
  * A click with the right button on an item in the window opens its description,
  * as in the inventory. The game takes it there as one with the left button.
+ * Avernum 1 does that in its inventory too, so there as well the DLL finds the
+ * item and opens its description.
  *
  * In Blades of Avernum, a click on an item in the window gave it to the active
  * member at once. It picks the item up, as in the other games, and a click
@@ -2875,6 +2887,10 @@ static void start_carry_refusal(const struct carry_refusal *carry)
 #define ITEM_WINDOW_CELLS 20
 #define ITEM_WINDOW_SCROLL 12
 
+/* Avernum 1's inventory. The first of the PACK_RECTS rectangles for a row of the pack is the whole row, and the others are its item and buttons. */
+#define WORN_SLOTS 13
+#define PACK_ROWS 6
+#define PACK_RECTS 6
 /* The first of a town's own terrains, and the most characters in a terrain's name. */
 #define TOWN_TERRAINS 240
 #define TERRAIN_NAME_LENGTH 20
@@ -3285,19 +3301,52 @@ static LRESULT handle_click(HWND window, UINT message, WPARAM keys, LPARAM posit
 	return result;
 }
 
-/* Opens the dialog with the description of one of the town's items. */
-static void describe_item(int number)
+/* Opens the dialog with an item's description. */
+static void describe_item(int member, int slot, const BYTE *record)
 {
 	const struct containers *containers = game->containers;
 	DWORD describe = containers->describe.address, item[3] = {0};
 
-	memcpy(item, (const BYTE *)(DWORD_PTR)containers->items + (DWORD)number * containers->item_size, containers->item_size);
+	/* The dialog handles other messages while it is open. */
+	describing = FALSE;
+	memcpy(item, record, containers->item_size);
 	/* The item is as many DWORDs as it takes. */
 	if (containers->item_size > 2 * sizeof(DWORD))
-		((void (__cdecl *)(int, int, DWORD, DWORD, DWORD, int))(DWORD_PTR)describe)(PARTY_SIZE, 0, item[0], item[1],
+		((void (__cdecl *)(int, int, DWORD, DWORD, DWORD, int))(DWORD_PTR)describe)(member, slot, item[0], item[1],
 			item[2], 0);
 	else
-		((void (__cdecl *)(int, int, DWORD, DWORD, int))(DWORD_PTR)describe)(PARTY_SIZE, 0, item[0], item[1], 0);
+		((void (__cdecl *)(int, int, DWORD, DWORD, int))(DWORD_PTR)describe)(member, slot, item[0], item[1], 0);
+}
+
+/* The slot at a point in Avernum 1's inventory, or -1. The slots for worn items come first, and the pack's follow. */
+static int inventory_slot(POINT point)
+{
+	const struct containers *containers = game->containers;
+	const RECT *worn = (const RECT *)(DWORD_PTR)containers->worn_slots;
+	const RECT *rows = (const RECT *)(DWORD_PTR)containers->pack_rows;
+	int i;
+
+	for (i = 0; i < WORN_SLOTS; i++)
+		if (PtInRect(&worn[i], point))
+			return i;
+	for (i = 0; i < PACK_ROWS; i++)
+		if (PtInRect(&rows[i * PACK_RECTS], point))
+			return WORN_SLOTS + GetScrollPos(*(const HWND *)(DWORD_PTR)containers->pack_scroll, SB_CTL) + i;
+	return -1;
+}
+
+/* Opens the description of the item at a point in Avernum 1's inventory. Returns FALSE when there is none. */
+static BOOL describe_in_inventory(POINT point)
+{
+	const struct containers *containers = game->containers;
+	int member = *(const short *)(DWORD_PTR)containers->active_member, slot = inventory_slot(point);
+	const BYTE *item = (const BYTE *)(DWORD_PTR)(containers->member_items + (DWORD)member * containers->member_size +
+		(DWORD)slot * containers->item_size);
+
+	if (slot < 0 || *(const short *)item <= 0)
+		return FALSE;
+	describe_item(member, slot, item);
+	return TRUE;
 }
 
 /* Replaces the handler's call for a click in the inventory, which picks an item up, and puts that item down when putting_down is set. */
@@ -3305,6 +3354,12 @@ static void __cdecl inventory_clicked(int x, int y, DWORD control, BYTE *acted, 
 {
 	const struct containers *containers = game->containers;
 
+	if (describing && containers->worn_slots && !(WORD)help && *(const short *)(DWORD_PTR)containers->carried <= 0) {
+		POINT point = {x, y};
+
+		if (describe_in_inventory(point))
+			return;
+	}
 	((void (__cdecl *)(int, int, DWORD, BYTE *, DWORD, DWORD))(DWORD_PTR)containers->click_inventory)(x, y, control,
 		acted, help, flag);
 	if (!putting_down || !carries_member_item())
@@ -3335,9 +3390,7 @@ static void __cdecl window_clicked(int x, int y, DWORD control, DWORD acted, DWO
 		int number = window_item(window_place(point));
 
 		if (number >= 0) {
-			/* The dialog handles other messages while it is open. */
-			describing = FALSE;
-			describe_item(number);
+			describe_item(PARTY_SIZE, 0, (const BYTE *)(DWORD_PTR)containers->items + (DWORD)number * containers->item_size);
 			return;
 		}
 	}
