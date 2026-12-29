@@ -171,8 +171,10 @@ Look takes clicks as section 16 of `docs/avernum3/window.md` describes for Avern
 ## 12. Containers
 
 Containers work as section 17 of `docs/avernum3/window.md` describes for Avernum 3, and `ddraw.dll` lets the party put items into them in the same way, with these addresses.
-The routine that picks Look's targets (`0x46B7C0`) cuts a terrain's number to a byte at `0x46B9C9`, so the game doesn't offer the containers numbered from 256, such as pots (261), sarcophagi (262 and 263) and a pile of sacks (264).
-They can't be opened, so `gdi.c` doesn't put items into them.
+The routine that picks Look's targets (`0x46B7C0`) cut a terrain's number to a byte at `0x46B9C9`, so the game didn't offer the containers numbered from 256, such as pots (261), sarcophagi (262 and 263) and a pile of sacks (264), and they couldn't be opened.
+`gdi.c` makes it use the whole number.
+Some other terrains from 256, such as a brazier (266), were offered in error because the byte was a door's number, and no longer are.
+A tile with a script, a search event, a crate or a barrel is offered whatever its terrain.
 
 | Address | Meaning |
 |---|---|

@@ -2031,6 +2031,12 @@ static const struct patch blades_patches[] = {
 	{0x46D1C2, 9, "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x08", "\x80\x3D\x64\xCA\xBA\x00\x00\x75\x00"},
 	/* The item window for an empty container, as in Avernum 1, opened from 0x446F14. */
 	{0x446F64, 6, "\x80\x7D\x0C\x00\x75\x0B", "\x80\x7D\x0C\x00\x75\xAA"},
+	/*
+	 * movzx edx, cl becomes movzx edx, cx. Where the game picks Look's targets,
+	 * it cut the terrain's number to a byte, so it didn't offer the containers
+	 * numbered from 256, such as pots and sarcophagi, and they couldn't be opened.
+	 */
+	{0x46B9C9, 3, "\x0F\xB6\xD1", "\x0F\xB7\xD1"},
 };
 
 /*
@@ -2899,15 +2905,8 @@ static BOOL is_container(int x, int y)
 {
 	const struct containers *containers = game->containers;
 
-	if (is_crate(x, y) || is_barrel(x, y))
-		return TRUE;
-	/*
-	 * Blades of Avernum cuts a terrain's number to a byte where it picks Look's
-	 * targets, so it never opens a container with a larger number, and an item
-	 * put into one couldn't be taken out.
-	 */
-	return terrain_at(x, y) < 256 &&
-		terrain_field(x, y, containers->terrain_kind) == (int)containers->container_kind;
+	return terrain_field(x, y, containers->terrain_kind) == (int)containers->container_kind || is_crate(x, y) ||
+		is_barrel(x, y);
 }
 
 static WORD member_tile(int member)
