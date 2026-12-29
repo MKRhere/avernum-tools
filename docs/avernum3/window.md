@@ -24,7 +24,8 @@ The window behaviour and the tool results come from running a copy of the game o
 16. Look
 17. Containers
 18. Gold
-19. Existing tools
+19. Horses
+20. Existing tools
 
 ## 1. Executable
 
@@ -323,7 +324,44 @@ So `gdi.c` also replaces the calls that limit a sum with one that reads it as un
 | `0x49F0ED` | `0x49F050`, which gives an item and gold, adds the gold |
 | `0x41EF2B` | The limit in a dialog that sets the gold (`0x41EDF0`) |
 
-## 19. Existing tools
+## 19. Horses
+
+The party's horses are sets for the whole party, in the records that "Boats and horses" in `agent.md` describes.
+The game defines 15 sets, and a set keeps its number wherever it goes.
+`gdi.c` gives each set saddlebags for 40 items of its own.
+
+A right click on the party's horses opens the item window (section 17) with their items, in a town or outdoors.
+The party has to be next to them with a clear way, as for mounting them, and can't be riding.
+Other right clicks go to the game: on someone else's horses, on horses farther away, and in combat.
+The window works as it does for a container.
+Outdoors, where the game never opens it, `gdi.c` loads its picture (`0x436FA0(0x329)`, kept at `0xC5C784`) as `0x444FE0` does.
+
+### Storage
+
+The game stores the items of towns in four blocks of 150,000 bytes, whose addresses are at `0xC3B088`.
+Each block has the lists of 50 towns, 3,000 bytes each, so there is room for 200 towns, but the game has only 180, and `0x499D84` refuses to enter a higher number.
+The items of set `n` are in the place of town 180 + `n`.
+The game saves and loads the four blocks whole, so the horses' items are in the save, and stay there when the game runs without the DLL.
+
+The game clears neither the blocks when it allocates them nor the stored items for a new game.
+It has a mark at `0xC60568` for each of the 180 towns that the party has visited, and uses the original items of the others.
+The horses' places have no such mark, so `gdi.c` empties them when a new game starts (`0x478980`), and takes a place as empty unless it holds only items marked as in a container, followed by zeros.
+A new game that is started without the DLL, after loading a save in which the horses carry items, still has those items.
+All 15 sets are someone else's in a new game, and the game doesn't take a set back once it is the party's, so `gdi.c` also empties the places of the sets that aren't the party's after it loads a save.
+Items from the earlier party are then only left on a set that the new party buys before it first loads its save with the DLL.
+
+### The open window
+
+The item window shows items of the town's list, so the horses' items are added to that list while the window is open.
+The window's own list of numbers, at `0xC00460`, then has the horses' items and none of the town's.
+`gdi.c` copies those items to the horses' place before each window message, and takes them out of the town's list once the window has closed.
+An item from the window that is still on the pointer goes back to the horses.
+The window also closes before the game saves (`0x4257C0`), loads (`0x424EC0`) or starts a new game, so a save never has the items in both places.
+
+The town's list has room for 300 items.
+When the horses' items don't fit in it, the saddlebags don't open, and the message log says so.
+
+## 20. Existing tools
 
 Tested on 2026-12-01.
 Each run used "Avernum takes up full screen" on.

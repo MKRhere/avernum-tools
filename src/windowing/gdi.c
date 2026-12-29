@@ -331,6 +331,32 @@ struct containers {
 	DWORD worn_slots, pack_rows, pack_scroll, active_member, member_items;
 };
 
+/*
+ * Where a game keeps the horses that the party can ride, for the items that
+ * they carry. The horses are sets for the whole party, each with a number.
+ */
+struct horses {
+	/* at(tile) returns the number of the horses on a tile, or -1. It leaves out those that the party is riding. */
+	struct routine at;
+	/* The records of the horses, record_size bytes each, with a byte at exists that is 1 for horses that the game has, and one at not_yours that is 1 for someone else's. */
+	DWORD records, record_size, exists, not_yours;
+	/* An i16, the number of the horses that the party is riding, or -1. */
+	DWORD riding;
+	/* The party's tile outdoors, x and y, and the rectangle that takes the clicks in the view. */
+	DWORD party_tile, view_rect;
+	/* Pointers to the stored items of STORED_TOWNS towns, STORED_TOWNS_BLOCK to each. */
+	DWORD stored_towns;
+	/* The item window's picture, 0 until load_picture(picture_id) has loaded it. */
+	DWORD picture, picture_id;
+	struct routine load_picture;
+	/* A byte that is 1 once the party has taken an item from the window. */
+	DWORD taken;
+	/* mark_items() marks the town's tiles that have items on them. */
+	struct routine mark_items;
+	/* The routines that save, load and start a new game. */
+	struct hooked_routine save, load, new_game;
+};
+
 /* What differs between the games. */
 struct game {
 	const char *main_class;
@@ -345,6 +371,8 @@ struct game {
 	/* NULL for a game that doesn't put items into containers, and otherwise used together with look_click. */
 	const struct containers *containers;
 	const struct gold *gold;
+	/* NULL for a game without horses, or whose horses don't carry items. */
+	const struct horses *horses;
 	/* NULL for a game whose Item Lore lines the DLL leaves as they are. */
 	const struct item_lore *item_lore;
 	/* NULL for a game whose lines that refuse an item the DLL leaves as they are. */
@@ -1315,6 +1343,7 @@ static void place_map_window(void)
 
 static void show_automap(BOOL show);
 static LRESULT handle_click(HWND window, UINT message, WPARAM keys, LPARAM position);
+static void update_saddlebags(void);
 
 static LRESULT CALLBACK map_window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
@@ -1467,6 +1496,8 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
 
 	if (!surface)
 		return CallWindowProcA(game_proc, window, message, wparam, lparam);
+	if (surface == &main_surface)
+		update_saddlebags();
 
 	/*
 	 * F11 switches between the two window modes until the game next applies its
@@ -2358,6 +2389,22 @@ static const struct gold avernum3_gold = {
 	0x49F0ED,
 };
 
+/* The horses' addresses, in the order of struct horses. */
+static const struct horses avernum3_horses = {
+	{0x4A6B80, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x83, 0xEC, 0x08, 0xE8, 0x83, 0xD6, 0xF7}},
+	0xC64BA8, 10, 8, 9,
+	0xC64CD4,
+	0xC60564, 0x4B4304,
+	0xC3B088,
+	0xC5C784, 0x329,
+	{0x436FA0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x81, 0xEC, 0x18, 0x04, 0x00, 0x00}},
+	0xC8B740,
+	{0x452EC0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x31, 0xDB, 0xEB, 0x2D, 0x8D, 0x80}},
+	{0x4257C0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6},
+	{0x424EC0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6},
+	{0x478980, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6},
+};
+
 static const struct gold blades_gold = {
 	0xC85F9C,
 	30000, {0},
@@ -2437,6 +2484,7 @@ static const struct game avernum3 = {
 	&avernum3_look_click,
 	&avernum3_containers,
 	&avernum3_gold,
+	&avernum3_horses,
 	&avernum3_item_lore,
 	&avernum3_carry_refusal,
 	&avernum3_save_lines,
@@ -3330,6 +3378,360 @@ static void put_back(void)
 	((void (__cdecl *)(int))(DWORD_PTR)game->containers->put_back.address)(1);
 }
 
+/*
+ * The party's horses carry items. A click with the right button on horses of
+ * the party's, next to it, shows their items in the item window, which works as
+ * it does for a container. The game opens that window only in towns and fights,
+ * but it works outdoors as well.
+ *
+ * The game stores the items of 200 towns, and has 180 towns. The horses' items
+ * are in the places of the towns after those, one for each set of horses. The
+ * game saves and loads them with the rest, and never enters those towns, so the
+ * items stay as they are in a game without this DLL. It doesn't clear stored
+ * items for a new game either, as it goes by a mark for each town that the
+ * party has visited, so the DLL clears the horses'. All horses are someone
+ * else's in a new game, and stay the party's once it has bought them, so the
+ * DLL also clears those of horses that aren't the party's in a loaded game: they
+ * are left from an earlier party, when the new game started without the DLL.
+ *
+ * The window shows items of the town's list by their numbers in it, so the
+ * horses' items are added to the town's while the window is open. The window's
+ * list then has the numbers of the horses' items and no others, and that tells
+ * them from the town's own. Before each message, the stored items are brought
+ * up to date with it, and once the window has closed, the horses' items are
+ * taken out of the town's list. The window also closes before the game saves,
+ * so that a save never has them in both places.
+ */
+#define TOWNS 180
+#define STORED_TOWNS 200
+#define STORED_TOWNS_BLOCK 50
+#define SADDLEBAG_ITEMS 40
+
+static struct {
+	BOOL started, open;
+	/* The horses whose items the window shows, and the numbers of those items in the town's list. */
+	int horses;
+	int numbers[TOWN_ITEMS], count;
+} saddlebags;
+
+static struct hook horses_save_hook, horses_load_hook, horses_new_game_hook;
+
+static BYTE *town_item(int number)
+{
+	return (BYTE *)(DWORD_PTR)(game->containers->items + (DWORD)number * game->containers->item_size);
+}
+
+static short item_type(const BYTE *item)
+{
+	return *(const short *)item;
+}
+
+/* The items that a set of horses carries, as many as a town can have, with zeros after the last. */
+static BYTE *horses_items(int horses)
+{
+	const DWORD *blocks = (const DWORD *)(DWORD_PTR)game->horses->stored_towns;
+	int place = TOWNS + horses;
+
+	return (BYTE *)(DWORD_PTR)(blocks[place / STORED_TOWNS_BLOCK] +
+		(DWORD)(place % STORED_TOWNS_BLOCK) * game->containers->item_count * game->containers->item_size);
+}
+
+/*
+ * How many items a set of horses carries. The game doesn't clear the memory that
+ * it stores towns in, so a save from before the horses carried items can have
+ * anything there. That counts as no items: all of the horses' are marked as in a
+ * container, and only zeros follow them.
+ */
+static int count_horses_items(int horses)
+{
+	const BYTE *stored = horses_items(horses);
+	size_t size = game->containers->item_size, end = game->containers->item_count * size, i;
+	int count = 0;
+
+	while (count < (int)game->containers->item_count && item_type(stored + (size_t)count * size) > 0) {
+		if (!(stored[(size_t)count * size + ITEM_FLAGS] & ITEM_CONTAINED))
+			return 0;
+		count++;
+	}
+	for (i = (size_t)count * size; i < end; i++)
+		if (stored[i])
+			return 0;
+	return count;
+}
+
+/* Stores a copy of an item as a set of horses' item number place. */
+static void store_horses_item(int horses, int place, const BYTE *item)
+{
+	BYTE *stored = horses_items(horses) + (size_t)place * game->containers->item_size;
+
+	memcpy(stored, item, game->containers->item_size);
+	stored[ITEM_FLAGS] |= ITEM_CONTAINED;
+}
+
+/* Brings the horses' stored items up to date with the window's. */
+static void store_saddlebags(void)
+{
+	size_t size = game->containers->item_size;
+	BYTE *stored = horses_items(saddlebags.horses);
+	int count, i;
+
+	for (count = 0; window_item(count) >= 0; count++)
+		if (item_type(town_item(window_item(count))) <= 0)
+			return;
+	for (i = 0; i < count; i++) {
+		saddlebags.numbers[i] = window_item(i);
+		store_horses_item(saddlebags.horses, i, town_item(saddlebags.numbers[i]));
+	}
+	memset(stored + (size_t)count * size, 0, (game->containers->item_count - (size_t)count) * size);
+	saddlebags.count = count;
+}
+
+/* Takes the horses' items out of the town's list. One from the window that is still on the pointer goes back to the horses. */
+static void end_saddlebags(void)
+{
+	const struct containers *containers = game->containers;
+	const BYTE *carried = (const BYTE *)(DWORD_PTR)containers->carried;
+	int i;
+
+	if (item_type(carried) > 0 && *(const short *)(DWORD_PTR)containers->carried_from == ITEM_FROM_WINDOW &&
+		saddlebags.count < (int)containers->item_count) {
+		store_horses_item(saddlebags.horses, saddlebags.count, carried);
+		/* put_back(0) only takes the item off the pointer. */
+		((void (__cdecl *)(int))(DWORD_PTR)containers->put_back.address)(0);
+	}
+	for (i = 0; i < saddlebags.count; i++)
+		*(short *)town_item(saddlebags.numbers[i]) = -1;
+	for (i = 0; i < (int)containers->item_count; i++)
+		set_window_item(i, (int)containers->window_end);
+	saddlebags.open = FALSE;
+	if (game_mode() == MODE_TOWN)
+		((void (__cdecl *)(void))(DWORD_PTR)game->horses->mark_items.address)();
+}
+
+static void update_saddlebags(void)
+{
+	if (!saddlebags.open)
+		return;
+	/* The window is still there behind another screen, such as a member's skills, and shows again after it. */
+	if (game_screen() == SCREEN_ITEMS)
+		store_saddlebags();
+	else if (game_screen() == SCREEN_NORMAL)
+		end_saddlebags();
+}
+
+static void close_saddlebags(void)
+{
+	update_saddlebags();
+	if (!saddlebags.open)
+		return;
+	end_saddlebags();
+	if (game_screen() == SCREEN_ITEMS) {
+		*(short *)(DWORD_PTR)game->look_click->screen = SCREEN_NORMAL;
+		draw_view();
+	}
+}
+
+/* Whether the party is next to horses on a tile, with nothing in the way. */
+static BOOL beside_horses(WORD tile)
+{
+	const struct containers *containers = game->containers;
+	BYTE (__cdecl *adjacent)(DWORD, DWORD) = (BYTE (__cdecl *)(DWORD, DWORD))(DWORD_PTR)game->look_click->adjacent;
+	int i;
+
+	if (game_mode() == MODE_OUTDOORS)
+		return adjacent(*(const WORD *)(DWORD_PTR)game->horses->party_tile, tile);
+	for (i = 0; i < PARTY_SIZE; i++)
+		/* The way as the game checks it for mounting the horses. */
+		if (((BYTE (__cdecl *)(int))(DWORD_PTR)containers->present.address)(i) && adjacent(member_tile(i), tile) &&
+			((BYTE (__cdecl *)(DWORD, DWORD, int, int))(DWORD_PTR)containers->clear_path.address)(member_tile(i), tile, 0, 0))
+			return TRUE;
+	return FALSE;
+}
+
+static BOOL own_horses(int number)
+{
+	const struct horses *horses = game->horses;
+	const BYTE *record = (const BYTE *)(DWORD_PTR)(horses->records + (DWORD)number * horses->record_size);
+
+	return record[horses->exists] && !record[horses->not_yours];
+}
+
+/* The number of the party's horses on a tile, or -1. */
+static int own_horses_at(WORD tile)
+{
+	int number = ((short (__cdecl *)(DWORD))(DWORD_PTR)game->horses->at.address)(tile);
+
+	return number >= 0 && number < STORED_TOWNS - TOWNS && own_horses(number) ? number : -1;
+}
+
+static BOOL horses_cover(int x, int y, POINT point)
+{
+	WORD tile = MAKEWORD(x, y);
+	RECT rect = look_target_rect(tile);
+
+	return PtInRect(&rect, point) && own_horses_at(tile) >= 0 && beside_horses(tile);
+}
+
+/* Adds an item to the town's list, in the container on the window's tile. Returns its number, or -1 when the list is full. */
+static int add_town_item(const BYTE *record)
+{
+	const struct containers *containers = game->containers;
+	int number = free_item();
+	BYTE *item;
+
+	if (number < 0)
+		return -1;
+	item = town_item(number);
+	memcpy(item, record, containers->item_size);
+	memcpy(item + sizeof(short), (const void *)(DWORD_PTR)containers->window_tile, sizeof(WORD));
+	item[ITEM_FLAGS] |= ITEM_CONTAINED;
+	return number;
+}
+
+/* Opens the item window for the party's horses at a point of the main window. Returns FALSE when there are none that it can open. */
+static BOOL open_saddlebags(POINT position)
+{
+	const struct containers *containers = game->containers;
+	const struct horses *horses = game->horses;
+	POINT point = {position.x - containers->view.x, position.y - containers->view.y};
+	int count, free = 0, i;
+	const BYTE *stored;
+	char line[64];
+	WORD tile;
+
+	if (!saddlebags.started || saddlebags.open || game_screen() != SCREEN_NORMAL ||
+		(game_mode() != MODE_TOWN && game_mode() != MODE_OUTDOORS) ||
+		*(const short *)(DWORD_PTR)containers->carried > 0 || *(const short *)(DWORD_PTR)horses->riding >= 0 ||
+		!PtInRect((const RECT *)(DWORD_PTR)horses->view_rect, point) || !find_tile(horses_cover, point, &tile))
+		return FALSE;
+	saddlebags.horses = own_horses_at(tile);
+	stored = horses_items(saddlebags.horses);
+	count = count_horses_items(saddlebags.horses);
+	if (game_mode() == MODE_OUTDOORS) {
+		/* The list isn't in use outdoors, and its tiles are those of a town, so any of those does. */
+		for (i = 0; i < (int)containers->item_count; i++)
+			*(short *)town_item(i) = -1;
+		tile = 0;
+	}
+	for (i = 0; i < (int)containers->item_count; i++)
+		free += item_type(town_item(i)) <= 0;
+	if (free < count) {
+		write_container_line("You can't open the saddlebags: this town has too many items.");
+		return TRUE;
+	}
+	*(WORD *)(DWORD_PTR)containers->window_tile = tile;
+	for (i = 0; i < (int)containers->item_count; i++)
+		set_window_item(i, i < count ? add_town_item(stored + (size_t)i * containers->item_size) : (int)containers->window_end);
+	*(short *)(DWORD_PTR)containers->window_scroll = 0;
+	*(BYTE *)(DWORD_PTR)horses->taken = 0;
+	if (!*(const DWORD *)(DWORD_PTR)horses->picture)
+		*(DWORD *)(DWORD_PTR)horses->picture =
+			((DWORD (__cdecl *)(DWORD))(DWORD_PTR)horses->load_picture.address)(horses->picture_id);
+	*(short *)(DWORD_PTR)game->look_click->screen = SCREEN_ITEMS;
+	saddlebags.open = TRUE;
+	store_saddlebags();
+	wsprintfA(line, "You open the saddlebags (%d of %d items).", count, SADDLEBAG_ITEMS);
+	write_container_line(line);
+	draw_view();
+	return TRUE;
+}
+
+/* Puts a party member's item on the pointer into the open saddlebags. Returns its number, or -1 when there is no room for it. */
+static int put_in_saddlebags(void)
+{
+	const struct containers *containers = game->containers;
+	BYTE carried[ITEM_SIZE + sizeof(DWORD)] = {0};
+	char name[256], line[300];
+	int number;
+
+	if (window_item(SADDLEBAG_ITEMS - 1) >= 0) {
+		write_container_line("You can't put it in: the saddlebags are full.");
+		return -1;
+	}
+	memcpy(carried, (const void *)(DWORD_PTR)containers->carried, containers->item_size);
+	number = add_town_item(carried);
+	if (number < 0) {
+		write_container_line("You can't put it in: this town has too many items.");
+		return -1;
+	}
+	write_item_name(name, (const DWORD *)(const void *)carried);
+	wsprintfA(line, "You put %s in the saddlebags.", name);
+	write_container_line(line);
+	/* put_back(0) only takes the item off the pointer. */
+	((void (__cdecl *)(int))(DWORD_PTR)containers->put_back.address)(0);
+	return number;
+}
+
+static int __cdecl horses_close(struct hook *hook, uint32_t *stack)
+{
+	(void)hook;
+	(void)stack;
+	close_saddlebags();
+	return 0;
+}
+
+static void clear_horses_items(int horses)
+{
+	memset(horses_items(horses), 0, game->containers->item_count * game->containers->item_size);
+}
+
+static int __cdecl horses_load_entered(struct hook *hook, uint32_t *stack)
+{
+	horses_close(hook, stack);
+	return 1;
+}
+
+static void __cdecl horses_loaded(struct hook *hook, int returned, uint32_t result)
+{
+	int i;
+
+	(void)hook;
+	(void)returned;
+	(void)result;
+	for (i = 0; i < STORED_TOWNS - TOWNS; i++)
+		if (!own_horses(i))
+			clear_horses_items(i);
+}
+
+static int __cdecl horses_new_game(struct hook *hook, uint32_t *stack)
+{
+	int i;
+
+	horses_close(hook, stack);
+	for (i = 0; i < STORED_TOWNS - TOWNS; i++)
+		clear_horses_items(i);
+	return 0;
+}
+
+static BOOL hook_horses(struct hook *hook, const struct hooked_routine *routine, int (__cdecl *enter)(struct hook *, uint32_t *))
+{
+	hook->function = routine->address;
+	memcpy(hook->start, routine->start, sizeof(routine->start));
+	hook->length = routine->length;
+	hook->enter = enter;
+	return hook_install(hook);
+}
+
+static void start_horses(const struct horses *horses)
+{
+	if (!check_routine(&horses->at) || !check_routine(&horses->load_picture) || !check_routine(&horses->mark_items))
+		return;
+	/* The horses' items are only safe with all three. */
+	if (!hook_horses(&horses_save_hook, &horses->save, horses_close))
+		return;
+	horses_load_hook.exit = horses_loaded;
+	if (!hook_horses(&horses_load_hook, &horses->load, horses_load_entered)) {
+		hook_remove(&horses_save_hook);
+		return;
+	}
+	if (!hook_horses(&horses_new_game_hook, &horses->new_game, horses_new_game)) {
+		hook_remove(&horses_load_hook);
+		hook_remove(&horses_save_hook);
+		return;
+	}
+	saddlebags.started = TRUE;
+}
+
 /* Replaces the handler's test of whether a click with an item on the pointer is in the view. */
 static int __cdecl dropped_in_view(int x, int y, const RECT *view)
 {
@@ -3365,7 +3767,7 @@ static BOOL shows_container(void)
 {
 	WORD tile = *(const WORD *)(DWORD_PTR)game->containers->window_tile;
 
-	return is_container((signed char)LOBYTE(tile), (signed char)HIBYTE(tile));
+	return saddlebags.open || is_container((signed char)LOBYTE(tile), (signed char)HIBYTE(tile));
 }
 
 /*
@@ -3378,7 +3780,8 @@ static BOOL put_down_carried(int place)
 	const struct containers *containers = game->containers;
 	BOOL window = game_screen() == SCREEN_ITEMS, contained = window && shows_container();
 	int member = *(const short *)(DWORD_PTR)containers->carried_from;
-	int number = put_down(contained ? *(const WORD *)(DWORD_PTR)containers->window_tile : member_tile(member), contained);
+	int number = contained && saddlebags.open ? put_in_saddlebags() :
+		put_down(contained ? *(const WORD *)(DWORD_PTR)containers->window_tile : member_tile(member), contained);
 	int end = 0;
 
 	if (number < 0)
@@ -3406,16 +3809,16 @@ static BOOL carries_member_item(void)
 	return *(const short *)(DWORD_PTR)containers->carried > 0 && from >= 0 && from < PARTY_SIZE;
 }
 
-/* Whether the party is where items can lie on the ground. */
-static BOOL has_ground(void)
+/* Whether the party can put items down: on the ground, or outdoors only into saddlebags. */
+static BOOL can_put_down(void)
 {
-	return game_mode() == MODE_TOWN || game_mode() == MODE_COMBAT;
+	return game_mode() == MODE_TOWN || game_mode() == MODE_COMBAT || saddlebags.open;
 }
 
 /* Whether a click with these keys held puts an item in the inventory down at once. */
 static BOOL puts_down(WPARAM keys)
 {
-	return containers_started && (keys & MK_CONTROL) && (keys & MK_SHIFT) && has_ground() &&
+	return containers_started && (keys & MK_CONTROL) && (keys & MK_SHIFT) && can_put_down() &&
 		(game_screen() == SCREEN_NORMAL || game_screen() == SCREEN_ITEMS) &&
 		*(const short *)(DWORD_PTR)game->containers->carried <= 0;
 }
@@ -3423,8 +3826,11 @@ static BOOL puts_down(WPARAM keys)
 /* Has the game handle a click in the main window, and notes what else to do with it. */
 static LRESULT handle_click(HWND window, UINT message, WPARAM keys, LPARAM position)
 {
+	POINT point = {(short)LOWORD(position), (short)HIWORD(position)};
 	LRESULT result;
 
+	if (message == WM_RBUTTONDOWN && open_saddlebags(point))
+		return 0;
 	putting_down = message == WM_LBUTTONDOWN && puts_down(keys);
 	describing = message == WM_RBUTTONDOWN;
 	result = CallWindowProcA(game_proc, window, message, keys, position);
@@ -3524,7 +3930,7 @@ static void __cdecl window_clicked(int x, int y, DWORD control, DWORD acted, DWO
 			return;
 		}
 	}
-	if (!(WORD)help && *(const short *)(DWORD_PTR)containers->carried > 0 && has_ground() &&
+	if (!(WORD)help && *(const short *)(DWORD_PTR)containers->carried > 0 && can_put_down() &&
 		game_screen() == SCREEN_ITEMS && in_item_window(point)) {
 		int place = window_place(point);
 
@@ -3565,6 +3971,8 @@ static void start_containers(const struct containers *containers)
 	redirect_call(containers->how_many_call, containers->how_many, how_many);
 	redirect_call(containers->inventory_call, containers->click_inventory, inventory_clicked);
 	containers_started = TRUE;
+	if (game->horses)
+		start_horses(game->horses);
 	if (containers->pick_up.address && check_routine(&containers->pick_up))
 		redirect_call(containers->give_call, containers->give, window_item_given);
 }
