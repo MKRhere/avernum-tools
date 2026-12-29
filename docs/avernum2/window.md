@@ -160,6 +160,7 @@ Containers work as section 17 of `docs/avernum3/window.md` describes for Avernum
 | `0x6F7BB8` | The town's items, 215 records of 8 bytes |
 | `0x442590`, `0x442720` | Place an item, and delete one from a full list |
 | `0x4455D0` | `(record, terrain)` fills in a terrain's record, with the special property at +74, 11 for a container and 32 for a table, and the height of items on it at +56 |
+| `[0x748010] + 0x9A60`, `0x74987C` | The terrains' names, 20 bytes each, and those of the town's own terrains, from 240 |
 | `0x424940`, `0x4249D0` | `(x, y)` tell whether a crate or a barrel stands on a tile |
 | `0x44AA30` | `(member)` tells whether a party member is there and alive |
 | `0x70C6D8` | The first member's tile, with the others `0x2BC` apart |

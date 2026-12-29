@@ -261,6 +261,8 @@ While the item window is open, a click goes to `0x4927B0(x, y, control, acted, h
 `gdi.c` replaces both calls.
 When a member's item is dropped on a container next to the party, or on the window while that shows a container's items, it calls the drop routine with flag 4 and the container's tile.
 A drop on a container takes the click in the same rectangle as Look does.
+The message log names the container as Look does, in lower case: "You put Wand of Ice in the crate.".
+Look has the words for a crate and a barrel in its code, and takes any other container's name from the terrains' names, 20 bytes each from `[0xC69C88] + 0xBFE0`, or from `0xC8ACFA` for the town's own terrains, numbered from 240.
 With a full list, the item goes back to the pack and the message log says so.
 In combat, where the game doesn't open containers, items drop at the member's feet as before.
 

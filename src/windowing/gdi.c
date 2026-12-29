@@ -232,6 +232,12 @@ struct containers {
 	 */
 	struct routine terrain_record;
 	DWORD terrain_kind, container_kind, table_kind, item_height;
+	/*
+	 * The terrains' names, name_size apart. names is an address in Blades of
+	 * Avernum, and in the other games an offset from the pointer at names_base.
+	 * There, town_names are those of the town's own terrains, from TOWN_TERRAINS on.
+	 */
+	DWORD names_base, names, name_size, town_names;
 	/* crate_at(x, y) and barrel_at(x, y) return whether one stands on a tile. */
 	struct routine crate_at, barrel_at;
 	/*
@@ -2135,6 +2141,7 @@ static const struct look_click blades_look_click = {
 static const struct containers avernum1_containers = {
 	{0x4388D0, {0x55, 0x89, 0xE5, 0x56, 0x57, 0x8B, 0x75, 0x08, 0x8B, 0x7D, 0x0C, 0x66}},
 	74, 11, 32, 56,
+	0xDCAF14, 0x9A60, 20, 0xDCC788,
 	{0x41FF80, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x420010, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x43DCE0, {0x8B, 0x4C, 0x24, 0x04, 0x66, 0x85, 0xC9, 0x7C, 0x06, 0x66, 0x83, 0xF9}},
@@ -2164,6 +2171,7 @@ static const struct containers avernum1_containers = {
 static const struct containers avernum2_containers = {
 	{0x4455D0, {0x55, 0x89, 0xE5, 0x56, 0x57, 0x8B, 0x75, 0x08, 0x8B, 0x7D, 0x0C, 0x66}},
 	74, 11, 32, 56,
+	0x748010, 0x9A60, 20, 0x74987C,
 	{0x424940, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x4249D0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x44AA30, {0x8B, 0x4C, 0x24, 0x04, 0x66, 0x85, 0xC9, 0x7C, 0x06, 0x66, 0x83, 0xF9}},
@@ -2193,6 +2201,7 @@ static const struct containers avernum2_containers = {
 static const struct containers avernum3_containers = {
 	{0x44F040, {0x55, 0x89, 0xE5, 0x56, 0x57, 0x8B, 0x75, 0x08, 0x8B, 0x7D, 0x0C, 0x66}},
 	74, 11, 32, 56,
+	0xC69C88, 0xBFE0, 20, 0xC8ACFA,
 	{0x424420, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x4244B0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x454C80, {0x8B, 0x4C, 0x24, 0x04, 0x66, 0x85, 0xC9, 0x7C, 0x06, 0x66, 0x83, 0xF9}},
@@ -2221,7 +2230,8 @@ static const struct containers avernum3_containers = {
 
 static const struct containers blades_containers = {
 	{0x449290, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x0F, 0xBF, 0x5D, 0x0C, 0x6B, 0xDB}},
-	106, 39, 41, 68,
+	106, 40, 41, 68,
+	0, 0xBFBE18, 0x6E, 0,
 	{0x422AD0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x422B60, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x450740, {0x8B, 0x4C, 0x24, 0x04, 0x66, 0x85, 0xC9, 0x7C, 0x06, 0x66, 0x83, 0xF9}},
@@ -2847,6 +2857,10 @@ static void start_carry_refusal(const struct carry_refusal *carry)
 #define ITEM_WINDOW_CELLS 20
 #define ITEM_WINDOW_SCROLL 12
 
+/* The first of a town's own terrains, and the most characters in a terrain's name. */
+#define TOWN_TERRAINS 240
+#define TERRAIN_NAME_LENGTH 20
+
 /* Where the last click that dropped an item in the view was. */
 static POINT drop_point;
 /* While click_window runs: the number of the item clicked without Control, or -1. */
@@ -2871,13 +2885,29 @@ static BOOL is_table(int x, int y)
 	return terrain_field(x, y, game->containers->terrain_kind) == (int)game->containers->table_kind;
 }
 
+static BOOL is_crate(int x, int y)
+{
+	return ((BYTE (__cdecl *)(int, int))(DWORD_PTR)game->containers->crate_at.address)(x, y);
+}
+
+static BOOL is_barrel(int x, int y)
+{
+	return ((BYTE (__cdecl *)(int, int))(DWORD_PTR)game->containers->barrel_at.address)(x, y);
+}
+
 static BOOL is_container(int x, int y)
 {
 	const struct containers *containers = game->containers;
 
-	return terrain_field(x, y, containers->terrain_kind) == (int)containers->container_kind ||
-		((BYTE (__cdecl *)(int, int))(DWORD_PTR)containers->crate_at.address)(x, y) ||
-		((BYTE (__cdecl *)(int, int))(DWORD_PTR)containers->barrel_at.address)(x, y);
+	if (is_crate(x, y) || is_barrel(x, y))
+		return TRUE;
+	/*
+	 * Blades of Avernum cuts a terrain's number to a byte where it picks Look's
+	 * targets, so it never opens a container with a larger number, and an item
+	 * put into one couldn't be taken out.
+	 */
+	return terrain_at(x, y) < 256 &&
+		terrain_field(x, y, containers->terrain_kind) == (int)containers->container_kind;
 }
 
 static WORD member_tile(int member)
@@ -2964,6 +2994,33 @@ static void write_item_name(char *name, const DWORD item[3])
 			name, identified);
 		break;
 	}
+}
+
+/* Writes the name of the container on a tile as Look gives it, in lower case to go in a sentence. */
+static void write_container_name(char name[TERRAIN_NAME_LENGTH + 1], WORD tile)
+{
+	const struct containers *containers = game->containers;
+	int x = (signed char)LOBYTE(tile), y = (signed char)HIBYTE(tile), terrain = terrain_at(x, y);
+	DWORD text;
+
+	if (is_crate(x, y)) {
+		lstrcpyA(name, "crate");
+		return;
+	}
+	if (is_barrel(x, y)) {
+		lstrcpyA(name, "barrel");
+		return;
+	}
+	if (containers->town_names && terrain >= TOWN_TERRAINS)
+		text = containers->town_names + (DWORD)(terrain - TOWN_TERRAINS) * containers->name_size;
+	else
+		text = (containers->names_base ? *(const DWORD *)(DWORD_PTR)containers->names_base : 0) + containers->names +
+			(DWORD)terrain * containers->name_size;
+	lstrcpynA(name, (const char *)(DWORD_PTR)text, TERRAIN_NAME_LENGTH + 1);
+	CharLowerA(name);
+	/* A scenario can leave a terrain without a name. */
+	if (!name[0])
+		lstrcpyA(name, "container");
 }
 
 /* The place in the item window's list of an item dropped at a point in the window: that of the cell there, or past the end. */
@@ -3083,7 +3140,7 @@ static int put_down(WORD tile, BOOL contained)
 	const struct containers *containers = game->containers;
 	int member = *(const short *)(DWORD_PTR)containers->carried_from;
 	int number = free_item();
-	char name[256], sentence[300];
+	char name[256], container[TERRAIN_NAME_LENGTH + 1], sentence[300];
 	DWORD item[3] = {0};
 
 	if (number < 0) {
@@ -3095,7 +3152,8 @@ static int put_down(WORD tile, BOOL contained)
 	if (contained) {
 		((BYTE *)item)[ITEM_FLAGS] |= ITEM_CONTAINED;
 		write_item_name(name, item);
-		wsprintfA(sentence, "You put %s in the container.", name);
+		write_container_name(container, tile);
+		wsprintfA(sentence, "You put %s in the %s.", name, container);
 		write_container_line(sentence);
 	}
 	/* The item is as many DWORDs as it takes. */

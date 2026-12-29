@@ -171,12 +171,14 @@ Look takes clicks as section 16 of `docs/avernum3/window.md` describes for Avern
 ## 12. Containers
 
 Containers work as section 17 of `docs/avernum3/window.md` describes for Avernum 3, and `ddraw.dll` lets the party put items into them in the same way, with these addresses.
+The routine that picks Look's targets (`0x46B7C0`) cuts a terrain's number to a byte at `0x46B9C9`, so the game doesn't offer the containers numbered from 256, such as pots (261), sarcophagi (262 and 263) and a pile of sacks (264).
+They can't be opened, so `gdi.c` doesn't put items into them.
 
 | Address | Meaning |
 |---|---|
 | `0xBDE4B8` | The town's items, 300 records of 8 bytes |
 | `0x445F50`, `0x446120` | Place an item, and delete one from a full list |
-| `0x449290` | `(record, terrain)` fills in a terrain's record, with the special property at +106, 39 for a container and 41 for a table, and the height of items on it at +68 |
+| `0x449290` | `(record, terrain)` fills in a terrain's record, with its name at the start, the special property at +106, 40 for a container, 39 for a sign and 41 for a table, and the height of items on it at +68 |
 | `0x422AD0`, `0x422B60` | `(x, y)` tell whether a crate or a barrel stands on a tile |
 | `0x450740` | `(member)` tells whether a party member is there and alive |
 | `0xC30914` | The first member's tile, with the others `0x3E8` apart |
