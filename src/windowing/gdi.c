@@ -282,6 +282,15 @@ struct containers {
 	DWORD drop_call, drop;
 	/* The call to how_many(most) with which the game asks how many of a stack to pick up, for a click with Control. */
 	DWORD how_many_call, how_many;
+	/*
+	 * The call to click_inventory(x, y, control, acted, help, flag), which
+	 * picks up the item that is clicked. The game sets the byte at acted when a
+	 * click was an action, and in combat then moves on from a member with no
+	 * action points left. Avernum 1 doesn't pass flag.
+	 */
+	DWORD inventory_call, click_inventory;
+	/* spend(member, points) takes a member's action points in combat, and does nothing in town. */
+	DWORD spend;
 };
 
 /* What differs between the games. */
@@ -2148,6 +2157,8 @@ static const struct containers avernum1_containers = {
 	0x4022AB,
 	0x402302, 0x435A00,
 	0x438826, 0x4379F0,
+	0x401C1A, 0x403F00,
+	0x452E60,
 };
 
 static const struct containers avernum2_containers = {
@@ -2175,6 +2186,8 @@ static const struct containers avernum2_containers = {
 	0x42BAD9,
 	0x42BB31, 0x4422D0,
 	0x44551D, 0x4445E0,
+	0x42B44D, 0x42D8E0,
+	0x4634F0,
 };
 
 static const struct containers avernum3_containers = {
@@ -2202,6 +2215,8 @@ static const struct containers avernum3_containers = {
 	0x491FB9,
 	0x492015, 0x444490,
 	0x4473C4, 0x4464A0,
+	0x491910, 0x493DB0,
+	0x47D570,
 };
 
 static const struct containers blades_containers = {
@@ -2229,6 +2244,8 @@ static const struct containers blades_containers = {
 	0x402349,
 	0x40239E, 0x445AB0,
 	0x449204, 0x447EC0,
+	0x401C12, 0x403F60,
+	0x466E50,
 };
 
 static const struct game avernum1 = {
@@ -2802,7 +2819,9 @@ static void start_carry_refusal(const struct carry_refusal *carry)
  * Control and Shift on an item in the inventory puts it down at once: into the
  * container in the window, or else at the member's feet. As with Control alone,
  * the game would ask how many of a stack to pick up, and here takes them all.
- * Neither puts an item in a town whose list is full.
+ * Neither puts an item in a town whose list is full. In combat, both take the
+ * action points that a drop in the view does. Outdoors, where the game destroys
+ * what is dropped, a click with Control and Shift acts as one with Control.
  *
  * In Blades of Avernum, a click on an item in the window gave it to the active
  * member at once. It picks the item up, as in the other games, and a click
@@ -3139,12 +3158,14 @@ static BOOL put_down_carried(int place)
 {
 	const struct containers *containers = game->containers;
 	BOOL window = game_screen() == SCREEN_ITEMS, contained = window && shows_container();
-	int number = put_down(contained ? *(const WORD *)(DWORD_PTR)containers->window_tile :
-		member_tile(*(const short *)(DWORD_PTR)containers->carried_from), contained);
+	int member = *(const short *)(DWORD_PTR)containers->carried_from;
+	int number = put_down(contained ? *(const WORD *)(DWORD_PTR)containers->window_tile : member_tile(member), contained);
 	int end = 0;
 
 	if (number < 0)
 		return FALSE;
+	/* The drop routine takes one point, and the click handler takes another after a drop in the view. */
+	((void (__cdecl *)(int, int))(DWORD_PTR)containers->spend)(member, 1);
 	if (contained) {
 		show_in_window(number, place);
 	} else if (window) {
@@ -3166,15 +3187,21 @@ static BOOL carries_member_item(void)
 	return *(const short *)(DWORD_PTR)containers->carried > 0 && from >= 0 && from < PARTY_SIZE;
 }
 
+/* Whether the party is where items can lie on the ground. */
+static BOOL has_ground(void)
+{
+	return game_mode() == MODE_TOWN || game_mode() == MODE_COMBAT;
+}
+
 /* Whether a click with these keys held puts an item in the inventory down at once. */
 static BOOL puts_down(WPARAM keys)
 {
-	return containers_started && (keys & MK_CONTROL) && (keys & MK_SHIFT) && game_mode() == MODE_TOWN &&
+	return containers_started && (keys & MK_CONTROL) && (keys & MK_SHIFT) && has_ground() &&
 		(game_screen() == SCREEN_NORMAL || game_screen() == SCREEN_ITEMS) &&
 		*(const short *)(DWORD_PTR)game->containers->carried <= 0;
 }
 
-/* Has the game handle such a click, which picks an item up if it is on one, and then puts the item down. */
+/* Has the game handle such a click. */
 static LRESULT put_down_click(HWND window, WPARAM keys, LPARAM position)
 {
 	LRESULT result;
@@ -3182,9 +3209,23 @@ static LRESULT put_down_click(HWND window, WPARAM keys, LPARAM position)
 	putting_down = TRUE;
 	result = CallWindowProcA(game_proc, window, WM_LBUTTONDOWN, keys, position);
 	putting_down = FALSE;
-	if (carries_member_item() && !put_down_carried(TOWN_ITEMS))
-		put_back();
 	return result;
+}
+
+/* Replaces the handler's call for a click in the inventory, which picks an item up, and puts that item down for such a click. */
+static void __cdecl inventory_clicked(int x, int y, DWORD control, BYTE *acted, DWORD help, DWORD flag)
+{
+	const struct containers *containers = game->containers;
+
+	((void (__cdecl *)(int, int, DWORD, BYTE *, DWORD, DWORD))(DWORD_PTR)containers->click_inventory)(x, y, control,
+		acted, help, flag);
+	if (!putting_down || !carries_member_item())
+		return;
+	if (!put_down_carried(TOWN_ITEMS))
+		put_back();
+	else if (game_mode() == MODE_COMBAT && game_screen() != SCREEN_ITEMS)
+		/* With the item window open, the turn goes on until it closes. */
+		*acted = 1;
 }
 
 /* Replaces the game's question of how many of a stack to pick up. */
@@ -3201,7 +3242,7 @@ static void __cdecl window_clicked(int x, int y, DWORD control, DWORD acted, DWO
 		ITEM_WINDOW_LEFT_WITH_DESCRIPTION;
 	POINT point = {x - left, y - ITEM_WINDOW_TOP};
 
-	if (!(WORD)help && *(const short *)(DWORD_PTR)containers->carried > 0 && game_mode() == MODE_TOWN &&
+	if (!(WORD)help && *(const short *)(DWORD_PTR)containers->carried > 0 && has_ground() &&
 		game_screen() == SCREEN_ITEMS && point.x >= 0 && point.x < ITEM_WINDOW_WIDTH && point.y >= 0 &&
 		point.y < ITEM_WINDOW_HEIGHT) {
 		int place = window_place(point);
@@ -3233,12 +3274,14 @@ static void start_containers(const struct containers *containers)
 		!check_routine(&containers->clear_path) || !check_routine(&containers->item_name) ||
 		!check_routine(&containers->put_back) || !calls(containers->window_call, containers->click_window) ||
 		!calls(containers->view_call, point_in_rect) || !calls(containers->drop_call, containers->drop) ||
-		!calls(containers->how_many_call, containers->how_many))
+		!calls(containers->how_many_call, containers->how_many) ||
+		!calls(containers->inventory_call, containers->click_inventory))
 		return;
 	redirect_call(containers->window_call, containers->click_window, window_clicked);
 	redirect_call(containers->view_call, point_in_rect, dropped_in_view);
 	redirect_call(containers->drop_call, containers->drop, dropped);
 	redirect_call(containers->how_many_call, containers->how_many, how_many);
+	redirect_call(containers->inventory_call, containers->click_inventory, inventory_clicked);
 	containers_started = TRUE;
 	if (containers->pick_up.address && check_routine(&containers->pick_up))
 		redirect_call(containers->give_call, containers->give, window_item_given);

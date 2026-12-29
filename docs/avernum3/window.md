@@ -288,9 +288,16 @@ The window shows the items on the ground around the party instead when the tile 
 A member's item dropped there falls at the member's feet, and `gdi.c` adds its number to the end of the list.
 
 A click with Control on an item in the inventory asks how many of a stack to pick up, with `0x4464A0(most)`, called at `0x4473C4`.
-With Shift held as well, `gdi.c` answers with the whole stack, and once the game has handled the click it puts the item on the pointer down: into the container that the window shows, or else at the member's feet.
-It does this only in town, with no screen but the item window open.
+With Shift held as well, `gdi.c` answers with the whole stack.
+It replaces the click handler's call for a click in the inventory, to `0x493DB0(x, y, control, acted, help, flag)` at `0x491910`, and once that has put the item on the pointer, puts it down: into the container that the window shows, or else at the member's feet.
+It does this in town and in combat, with no screen but the item window open.
+Outdoors, where the drop routine asks before it destroys the item, the click acts as one with Control.
 With a full list, an item put down in either of these ways goes back to the pack, though an item dropped on the ground in the view still makes the game delete another.
+
+In combat, a drop in the view takes 2 action points: the drop routine takes one and the click handler another, both with `0x47D570(member, points)`, which does nothing for a party member in town.
+The handler then sets the byte at `acted`, and when it is set, moves on from a member with no points left (`0x491C3D`).
+`gdi.c` takes the same 2 points for an item put down in either of these ways, and sets the byte unless the item window is open.
+The game sets it when the window closes, so until then a member with no points left can go on putting items down.
 
 ## 18. Existing tools
 
