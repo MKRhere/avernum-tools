@@ -18,6 +18,7 @@ The window behaviour comes from running a copy of the game on a 2880×1800 displ
 9. AutoMap
 10. Look
 11. Containers
+12. Gold
 
 ## 1. Executable
 
@@ -201,3 +202,18 @@ Avernum 1's inventory takes a right click as a left one, and only its ? buttons 
 | `0x401C1A` | The click handler's call for a click in the inventory, to `0x403F00` |
 | `0x452E60` | `(member, points)` takes action points in combat |
 | `0x433D00` | `(type, name, identified)` writes an item's name |
+
+## 12. Gold
+
+The gold works as section 18 of `docs/avernum3/window.md` describes for Avernum 3, except that the game's limit is 9,000, and `ddraw.dll` raises it to 30,000 in the same way, with these addresses.
+
+| Address | Meaning |
+|---|---|
+| `0xDC1F88` | The party's gold, an i16 |
+| `0x425710` | `(low, high, value)` returns the value within the limits |
+| `0x435040` | `(amount, print)` adds a gain, with the limit at `0x435067` and the call at `0x43506E` |
+| `0x404672` | The limit for a sale, with the call at `0x404679` |
+| `0x463BFD` | Adds the gold that comes with an item, without a limit |
+| `0x41B33B` | The limit in a dialog that sets the gold |
+
+Two events add 200 (`0x44C25E`) and 500 (`0x455042`) without a limit, which is too little to reach 32,767.

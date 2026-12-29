@@ -77,8 +77,10 @@
 #define COMBAT_ACTIVE 0xC89568u
 /* i16: the current town. */
 #define TOWN_NUMBER 0xC64A78u
-/* i16: 0..15000. */
+/* i16: 0..GOLD_LIMIT. */
 #define GOLD 0xC5CA98u
+/* i32: the most gold a party can have, as the game's code for a sale has it (push 15000 at 0x4946A4), which the windowing DLL changes to 30000. */
+#define GOLD_LIMIT 0x4946A5u
 /* i16: 0..100. */
 #define REPUTATION 0xC5CA9Cu
 /* u8[100]: 1 for a current quest; its text is string resource QUEST_NAMES + its number. */

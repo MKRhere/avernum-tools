@@ -23,7 +23,8 @@ The window behaviour and the tool results come from running a copy of the game o
 15. Quests
 16. Look
 17. Containers
-18. Existing tools
+18. Gold
+19. Existing tools
 
 ## 1. Executable
 
@@ -306,7 +307,23 @@ The handler then sets the byte at `acted`, and when it is set, moves on from a m
 `gdi.c` takes the same 2 points for an item put down in either of these ways, and sets the byte unless the item window is open.
 The game sets it when the window closes, so until then a member with no points left can go on putting items down.
 
-## 18. Existing tools
+## 18. Gold
+
+The party's gold is an i16 at `0xC5CA98`.
+The game limits it to 15,000 with `0x42BFD0(low, high, value)`; `gdi.c` raises that to 30,000, which is the limit in Blades of Avernum, Avernum 5 and Avernum 6.
+
+The game adds to the gold in 16 bits before it limits it, so a sum above 32,767 reads as below 0, and the limit makes it 0.
+With 15,000 that took a gain of more than 17,767, but with 30,000 one of 2,768 is enough.
+So `gdi.c` also replaces the calls that limit a sum with one that reads it as unsigned, and gives a limit to the gold that comes with an item, which had none and is up to 9,000.
+
+| Address | Meaning |
+|---|---|
+| `0x443A30` | `(amount, print)` adds a gain, with the limit at `0x443A59` and the call at `0x443A60` |
+| `0x494696` | The inventory's click handler adds the price of a sale, with the limit at `0x4946A4` and the call at `0x4946AB` |
+| `0x49F0ED` | `0x49F050`, which gives an item and gold, adds the gold |
+| `0x41EF2B` | The limit in a dialog that sets the gold (`0x41EDF0`) |
+
+## 19. Existing tools
 
 Tested on 2026-12-01.
 Each run used "Avernum takes up full screen" on.

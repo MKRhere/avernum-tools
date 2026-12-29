@@ -618,7 +618,7 @@ const tools = [_]Tool{
 			\\
 			\\inventory gives each pack item's sell_price while such a shop is open; the price is for the whole stack.
 			\\The result has the party's gold and the seller's pack after the sale, because the items after the sold one move up a slot.
-			\\A party can't have more than 15,000 gold and the game drops the rest, so sell is refused when the price would take the party's gold over that.
+			\\A party can't have more than 30,000 gold (15,000 without this project's ddraw.dll) and the game drops the rest, so sell is refused when the price would take the party's gold over that.
 			\\Refused for the Orb of Thralni, a quest item.
 		,
 		.schema = item_arguments,

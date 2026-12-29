@@ -8,7 +8,6 @@
 #include "avernum3.h"
 #include "game.h"
 
-#define MAX_GOLD 15000
 /* u8: 3 means the party can't buy mage spells, which the game only finds out after taking the gold. */
 #define SPELL_BAN 0xC5CB16u
 #define SHOP_TYPE_MAGE_SPELLS 10
@@ -130,13 +129,13 @@ static void run_sell(void)
 {
 	uint8_t *slot = item_slot(request.pc, request.slot);
 	struct game_item item = load_item(slot);
-	int gold, before = GAME_I16(GOLD);
+	int gold, before = GAME_I16(GOLD), limit = (int)GAME_U32(GOLD_LIMIT);
 	char name[GAME_TEXT_SIZE(ITEM_TYPE_NAME_SIZE)], note[160];
 
 	show_shopper(request.pc);
 	play_sound(-0x27);
 	gold = before + sell_price(item);
-	GAME_I16(GOLD) = (int16_t)(gold > MAX_GOLD ? MAX_GOLD : gold < 0 ? 0 : gold);
+	GAME_I16(GOLD) = (int16_t)(gold > limit ? limit : gold < 0 ? 0 : gold);
 	/* The game shows the sale only in the shop window, so the result carries it. */
 	item_name(&item, name, sizeof(name));
 	snprintf(note, sizeof(note), "sold %s for %d gold", name, GAME_I16(GOLD) - before);
@@ -199,7 +198,7 @@ static int check_pack_item(struct action *action, struct game_item *item)
 
 int shop_begin(struct action *action, const char *op)
 {
-	int screen = GAME_I16(SCREEN);
+	int screen = GAME_I16(SCREEN), limit;
 	struct game_item item;
 
 	if (strcmp(op, "identify") == 0) {
@@ -260,11 +259,12 @@ int shop_begin(struct action *action, const char *op)
 		return 0;
 	}
 	/* Gold over the limit is lost, so such a sale would pay less than the item's price. */
-	if (GAME_I16(GOLD) + sell_price(item) > MAX_GOLD) {
+	limit = (int)GAME_U32(GOLD_LIMIT);
+	if (GAME_I16(GOLD) + sell_price(item) > limit) {
 		char text[192];
 
 		snprintf(text, sizeof(text), "the party has %d gold and a party can't have more than %d, so selling it for %d would lose %d",
-			GAME_I16(GOLD), MAX_GOLD, sell_price(item), GAME_I16(GOLD) + sell_price(item) - MAX_GOLD);
+			GAME_I16(GOLD), limit, sell_price(item), GAME_I16(GOLD) + sell_price(item) - limit);
 		fail(action, text);
 		return 0;
 	}

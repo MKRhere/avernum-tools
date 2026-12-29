@@ -19,6 +19,7 @@ The window behaviour comes from running a copy of the game on a 2880×1800 displ
 10. AutoMap
 11. Look
 12. Containers
+13. Gold
 
 ## 1. Executable
 
@@ -205,3 +206,13 @@ A tile with a script, a search event, a crate or a barrel is offered whatever it
 Here a click on an item in the window gave it to the active member at once, with `0x443950(member, item, 1, 0)` at `0x40370E`, and nothing called `0x449090` for an item from the window.
 The rest of what the other games do is still in place: `0x448EF0` puts such an item back, the portraits and the inventory take it, and the letter keys click with Control.
 `ddraw.dll` replaces the call at `0x40370E`, so that a click puts the item on the pointer and only a click with Control gives it to the active member.
+
+## 13. Gold
+
+The party's gold is an i16 at `0xC85F9C`, and the game limits it to 30,000.
+
+For a sum of 30,000 or more, the routine that adds a gain (`0x444FB0(amount, print)`) set the gold to 30,000 and then added the gain all the same, so 29,000 and a gain of 5,000 came to −30,536.
+`ddraw.dll` changes the end of the routine (`0x444FCC`) to stop at 30,000.
+
+A sale adds its price in 16 bits (`0x4047E5`) before `0x42B510(low, high, value)` limits it, so a sum above 32,767 left the party with 0.
+`ddraw.dll` replaces that call, at `0x4047FA`, as section 18 of `docs/avernum3/window.md` describes for Avernum 3.

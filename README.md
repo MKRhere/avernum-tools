@@ -42,6 +42,8 @@ The DLL also:
 - in Avernum 1, 2 and 3 and Blades of Avernum, scrolls the list under the pointer with the mouse wheel, shows the AutoMap enlarged with Tab, lets Look take a click on any tile in view, and lets the party drag items into containers, rearrange them there, and put items on tables and counters, with Ctrl+Shift-click puts an item from the inventory into the open container or on the ground, and describes an item in a container, on the ground or in Avernum 1's inventory with a right click;
 - in Blades of Avernum, picks an item up with a click in the item window, as the other games do, instead of giving it to the active character, which Ctrl-click and the letter keys still do;
 - in Avernum 1, 2 and 3, marks the party on the AutoMap in combat too, as Blades of Avernum does;
+- raises the limit on the party's gold to 30,000 in Avernum 1 (from 9,000) and Avernum 2 and 3 (from 15,000);
+- in Blades of Avernum, keeps the gold at the game's limit of 30,000 when a gain goes over it, which could leave the party in debt or without any;
 - in Avernum 3, names in the message log what the game leaves out: the items that Item Lore identifies, the party member who can't carry an item, the file the game saved or loaded, and the quest added or completed, with a completed quest's reward in the same line;
 - in Avernum 4, stops the crash at startup on current Windows;
 - in Avernum 5 and 6, scrolls the view when the pointer is at the window's edge, and Ctrl-click in the inventory drops an item from the pack onto the ground or into the open container;

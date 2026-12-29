@@ -514,7 +514,7 @@ The agent doesn't apply this rule itself: `buy` reports the level the shopper ha
 
 `0x417300` gives every outcome of a purchase through `0x464A00(text)`, which copies the text into `0xC59DF8` and draws it as the shop window's line: "You purchase an item.", "Can't carry any more items.", "Not enough cash.", "Item is too heavy.", "You own too many of this.", "You can't buy this skill above level 5 here.", "You pay the healer." and the like.
 `buy` clears the first byte of that text before calling the routine, reads it back afterwards, and takes a purchase as made when the party's gold went down.
-Selling adds the price to the gold and caps it at 15,000, as the inventory's click handler does, so near the cap the shop takes the item and pays less than its price; `sell` refuses a sale that would go over.
+Selling adds the price to the gold and caps it at the limit in the inventory's click handler (`push 15000` at `0x4946A4`, which `ddraw.dll` changes to 30,000), as that does, so near the cap the shop takes the item and pays less than its price; `sell` refuses a sale that would go over.
 The click handler's sale (`0x49465B`) writes nothing to the log or the shop's line, so for `watch`, `record_trade` (`events.c`) takes a rise in gold while a shop is open as a sale and a drop as a purchase, and finds the items by comparing each member's items, kind by kind, with the last time.
 Using an item logs "Use: Healing Potion" without the user's name, giving an item logs "Tamsin gets Bread." as a find does, and dropping, equipping and unequipping log nothing.
 

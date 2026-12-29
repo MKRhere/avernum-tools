@@ -18,6 +18,7 @@ The window behaviour comes from running a copy of the game on a 2880×1800 displ
 9. AutoMap
 10. Look
 11. Containers
+12. Gold
 
 ## 1. Executable
 
@@ -180,3 +181,18 @@ Containers work as section 17 of `docs/avernum3/window.md` describes for Avernum
 | `0x42B44D` | The click handler's call for a click in the inventory, to `0x42D8E0` |
 | `0x4634F0` | `(member, points)` takes action points in combat |
 | `0x4389A0` | `(type, name, identified)` writes an item's name |
+
+## 12. Gold
+
+The gold works as section 18 of `docs/avernum3/window.md` describes for Avernum 3, with the same limit of 15,000, and `ddraw.dll` raises it to 30,000 in the same way, with these addresses.
+
+| Address | Meaning |
+|---|---|
+| `0x7233FC` | The party's gold, an i16 |
+| `0x42A550` | `(low, high, value)` returns the value within the limits |
+| `0x441740` | `(amount, print)` adds a gain, with the limit at `0x441769` and the call at `0x441770` |
+| `0x42E0F8` | The limit for a sale, with the call at `0x42E0FF` |
+| `0x46E9FD` | Adds the gold that comes with an item, without a limit |
+| `0x41F9CB` | The limit in a dialog that sets the gold |
+
+One event adds 500 (`0x41DAE8`) without a limit, which is too little to reach 32,767.

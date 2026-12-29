@@ -144,6 +144,21 @@ struct save_lines {
 	DWORD path, path_size;
 };
 
+/*
+ * Where a game limits the party's gold, an i16. limit is the game's own limit,
+ * limits are the instructions that pass it to clamp(low, high, value), and
+ * additions are the calls to clamp for gold that has been added to. gift is
+ * where the gold that comes with an item is added without a limit: mov eax,
+ * [ebp + 0x1C]; add word ptr [gold], ax. An address is 0 for a place that a
+ * game doesn't have, or that needs no change.
+ */
+struct gold {
+	DWORD gold;
+	DWORD limit, limits[3];
+	DWORD clamp, additions[2];
+	DWORD gift;
+};
+
 /* A routine to hook: its address and its first bytes, whole instructions that can run anywhere. */
 struct hooked_routine {
 	DWORD address;
@@ -329,6 +344,7 @@ struct game {
 	const struct look_click *look_click;
 	/* NULL for a game that doesn't put items into containers, and otherwise used together with look_click. */
 	const struct containers *containers;
+	const struct gold *gold;
 	/* NULL for a game whose Item Lore lines the DLL leaves as they are. */
 	const struct item_lore *item_lore;
 	/* NULL for a game whose lines that refuse an item the DLL leaves as they are. */
@@ -2068,6 +2084,18 @@ static const struct patch blades_patches[] = {
 	 * numbered from 256, such as pots and sarcophagi, and they couldn't be opened.
 	 */
 	{0x46B9C9, 3, "\x0F\xB6\xD1", "\x0F\xB7\xD1"},
+	/*
+	 * The end of the routine that adds gold, with the sum in edx. For a sum of
+	 * 30,000 or more, it set the gold to 30,000 and then added to it all the
+	 * same, which could take it above 32,767, and so below 0. It becomes: cmp
+	 * edx, 30000; jl past mov edx, 30000; mov word ptr [0xC85F9C], dx; jmp over
+	 * the rest.
+	 */
+	{0x444FCC, 31,
+		"\x81\xFA\x30\x75\x00\x00\x7C\x09\x66\xC7\x05\x9C\x5F\xC8\x00\x30\x75"
+		"\x66\xA1\x9C\x5F\xC8\x00\x01\xC8\x66\xA3\x9C\x5F\xC8\x00",
+		"\x81\xFA\x30\x75\x00\x00\x7C\x05\xBA\x30\x75\x00\x00\x66\x89\x15\x9C\x5F\xC8\x00\xEB\x09"
+		"\x90\x90\x90\x90\x90\x90\x90\x90\x90"},
 };
 
 /*
@@ -2304,12 +2332,46 @@ static const struct containers blades_containers = {
 	{278, 10},
 };
 
+/*
+ * The gold's addresses, in the order of struct gold. The limits are for a gain,
+ * for a sale and for a dialog that sets the gold; Blades of Avernum's are
+ * GOLD_LIMIT already.
+ */
+static const struct gold avernum1_gold = {
+	0xDC1F88,
+	9000, {0x435067, 0x404672, 0x41B33B},
+	0x425710, {0x43506E, 0x404679},
+	0x463BFD,
+};
+
+static const struct gold avernum2_gold = {
+	0x7233FC,
+	15000, {0x441769, 0x42E0F8, 0x41F9CB},
+	0x42A550, {0x441770, 0x42E0FF},
+	0x46E9FD,
+};
+
+static const struct gold avernum3_gold = {
+	0xC5CA98,
+	15000, {0x443A59, 0x4946A4, 0x41EF2B},
+	0x42BFD0, {0x443A60, 0x4946AB},
+	0x49F0ED,
+};
+
+static const struct gold blades_gold = {
+	0xC85F9C,
+	30000, {0},
+	0x42B510, {0x4047FA},
+	0,
+};
+
 static const struct game avernum1 = {
 	"Avernum", "Avernum Dialogs",
 	avernum1_patches, sizeof(avernum1_patches) / sizeof(avernum1_patches[0]),
 	&avernum1_automap,
 	&avernum1_look_click,
 	&avernum1_containers,
+	&avernum1_gold,
 };
 
 static const struct game avernum2 = {
@@ -2318,6 +2380,7 @@ static const struct game avernum2 = {
 	&avernum2_automap,
 	&avernum2_look_click,
 	&avernum2_containers,
+	&avernum2_gold,
 };
 
 static const struct item_lore avernum3_item_lore = {
@@ -2373,6 +2436,7 @@ static const struct game avernum3 = {
 	&avernum3_automap,
 	&avernum3_look_click,
 	&avernum3_containers,
+	&avernum3_gold,
 	&avernum3_item_lore,
 	&avernum3_carry_refusal,
 	&avernum3_save_lines,
@@ -2390,26 +2454,40 @@ static const struct game blades = {
 	&blades_automap,
 	&blades_look_click,
 	&blades_containers,
+	&blades_gold,
 };
 
-static void patch_code(void)
+/* Whether the game has these bytes at an address. */
+static BOOL has_code(DWORD address, const void *expected, size_t length)
 {
 	BYTE *base = (BYTE *)GetModuleHandleW(NULL);
 	IMAGE_NT_HEADERS *headers = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+	const BYTE *code = (const BYTE *)(DWORD_PTR)address;
+
+	return code >= base && code + length <= base + headers->OptionalHeader.SizeOfImage &&
+		memcmp(code, expected, length) == 0;
+}
+
+static void write_code(DWORD address, const void *replacement, size_t length)
+{
+	void *code = (void *)(DWORD_PTR)address;
+	DWORD protection;
+
+	VirtualProtect(code, length, PAGE_EXECUTE_READWRITE, &protection);
+	memcpy(code, replacement, length);
+	VirtualProtect(code, length, protection, &protection);
+	FlushInstructionCache(GetCurrentProcess(), code, length);
+}
+
+static void patch_code(void)
+{
 	size_t i;
 
 	for (i = 0; i < game->patch_count; i++) {
 		const struct patch *patch = &game->patches[i];
-		BYTE *code = (BYTE *)(DWORD_PTR)patch->address;
-		DWORD protection;
 
-		if (code < base || code + patch->length > base + headers->OptionalHeader.SizeOfImage ||
-			memcmp(code, patch->expected, patch->length) != 0)
-			continue;
-		VirtualProtect(code, patch->length, PAGE_EXECUTE_READWRITE, &protection);
-		memcpy(code, patch->replacement, patch->length);
-		VirtualProtect(code, patch->length, protection, &protection);
-		FlushInstructionCache(GetCurrentProcess(), code, patch->length);
+		if (has_code(patch->address, patch->expected, patch->length))
+			write_code(patch->address, patch->replacement, patch->length);
 	}
 }
 
@@ -3492,6 +3570,60 @@ static void start_containers(const struct containers *containers)
 }
 
 /*
+ * The party can have 30,000 gold in every game, as in Blades of Avernum and the
+ * later games, and not 9,000 in Avernum 1 or 15,000 in Avernum 2 and 3. The
+ * gold is an i16, and the games add to it before they limit it, so with the
+ * higher limit a gain could take it above 32,767, which reads as below 0 and
+ * would leave the party with nothing. The additions are made safe for that.
+ */
+#define GOLD_LIMIT 30000
+
+/* Replaces the call that limits gold after an addition. The gold and the gain are at most 32,767 each, so the WORD still has their sum. */
+static int __cdecl limit_gold(int low, int high, int value)
+{
+	(void)low;
+	return min((WORD)value, high);
+}
+
+/* Replaces the code that adds the gold that comes with an item. */
+static void __cdecl add_gift(int amount)
+{
+	short *gold = (short *)(DWORD_PTR)game->gold->gold;
+
+	*gold = (short)min(*gold + (short)amount, GOLD_LIMIT);
+}
+
+static void start_gold(const struct gold *gold)
+{
+	/* push limit; mov eax, [ebp + 0x1C] and add word ptr [gold], ax; push [ebp + 0x1C], call add_gift, pop ecx and nop. */
+	BYTE push[5] = {0x68}, gift[10] = {0x8B, 0x45, 0x1C, 0x66, 0x01, 0x05};
+	BYTE call[10] = {0xFF, 0x75, 0x1C, 0xE8, 0, 0, 0, 0, 0x59, 0x90};
+	DWORD limit = GOLD_LIMIT, offset = (DWORD)(DWORD_PTR)add_gift - (gold->gift + 8);
+	size_t i;
+
+	memcpy(push + 1, &gold->limit, sizeof(gold->limit));
+	memcpy(gift + 6, &gold->gold, sizeof(gold->gold));
+	memcpy(call + 4, &offset, sizeof(offset));
+	/* The higher limit is only safe with all of the changes. */
+	for (i = 0; i < ARRAYSIZE(gold->limits); i++)
+		if (gold->limits[i] && !has_code(gold->limits[i], push, sizeof(push)))
+			return;
+	for (i = 0; i < ARRAYSIZE(gold->additions); i++)
+		if (gold->additions[i] && !calls(gold->additions[i], gold->clamp))
+			return;
+	if (gold->gift && !has_code(gold->gift, gift, sizeof(gift)))
+		return;
+	for (i = 0; i < ARRAYSIZE(gold->limits); i++)
+		if (gold->limits[i])
+			write_code(gold->limits[i] + 1, &limit, sizeof(limit));
+	for (i = 0; i < ARRAYSIZE(gold->additions); i++)
+		if (gold->additions[i])
+			redirect_call(gold->additions[i], gold->clamp, limit_gold);
+	if (gold->gift)
+		write_code(gold->gift, call, sizeof(call));
+}
+
+/*
  * The lines that say the game was saved or loaded name the file: "Save: Game
  * saved to Delan.sav." and "Load: Game loaded from Delan.sav.", in place of
  * "Save: Game saved." and "Load: Save file loaded.". The game writes them
@@ -3918,6 +4050,7 @@ static void start(HINSTANCE instance, const struct game *started)
 		redirect_call(game->automap->panel_copy, game->automap->blit.address, copy_panel);
 	if (game->look_click && start_look_click(game->look_click) && game->containers)
 		start_containers(game->containers);
+	start_gold(game->gold);
 	if (game->item_lore)
 		start_item_lore(game->item_lore);
 	if (game->carry_refusal)
