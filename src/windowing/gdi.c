@@ -3380,9 +3380,9 @@ static void put_back(void)
 
 /*
  * The party's horses carry items. A click with the right button on horses of
- * the party's, next to it, shows their items in the item window, which works as
- * it does for a container. The game opens that window only in towns and fights,
- * but it works outdoors as well.
+ * the party's, next to it, or on the party while it rides them outdoors, shows
+ * their items in the item window, which works as it does for a container. The
+ * game opens that window only in towns and fights, but it works outdoors as well.
  *
  * The game stores the items of 200 towns, and has 180 towns. The horses' items
  * are in the places of the towns after those, one for each set of horses. The
@@ -3588,23 +3588,44 @@ static int add_town_item(const BYTE *record)
 	return number;
 }
 
+/*
+ * The number of the horses whose saddlebags a click at a point of the view opens,
+ * with their tile, or -1. While the party rides outdoors, its own tile stands for
+ * the horses, also when Look asks for a tile.
+ */
+static int horses_clicked(POINT point, WORD *tile)
+{
+	int riding = *(const short *)(DWORD_PTR)game->horses->riding;
+	RECT rect;
+
+	if (riding < 0)
+		return game_screen() == SCREEN_NORMAL && find_tile(horses_cover, point, tile) ? own_horses_at(*tile) : -1;
+	*tile = *(const WORD *)(DWORD_PTR)game->horses->party_tile;
+	rect = look_target_rect(*tile);
+	return game_mode() == MODE_OUTDOORS && riding < STORED_TOWNS - TOWNS && own_horses(riding) && PtInRect(&rect, point) ?
+		riding : -1;
+}
+
 /* Opens the item window for the party's horses at a point of the main window. Returns FALSE when there are none that it can open. */
 static BOOL open_saddlebags(POINT position)
 {
 	const struct containers *containers = game->containers;
 	const struct horses *horses = game->horses;
 	POINT point = {position.x - containers->view.x, position.y - containers->view.y};
-	int count, free = 0, i;
+	int number, count, free = 0, i;
 	const BYTE *stored;
 	char line[64];
 	WORD tile;
 
-	if (!saddlebags.started || saddlebags.open || game_screen() != SCREEN_NORMAL ||
+	if (!saddlebags.started || saddlebags.open || (game_screen() != SCREEN_NORMAL && game_screen() != SCREEN_LOOK) ||
 		(game_mode() != MODE_TOWN && game_mode() != MODE_OUTDOORS) ||
-		*(const short *)(DWORD_PTR)containers->carried > 0 || *(const short *)(DWORD_PTR)horses->riding >= 0 ||
-		!PtInRect((const RECT *)(DWORD_PTR)horses->view_rect, point) || !find_tile(horses_cover, point, &tile))
+		*(const short *)(DWORD_PTR)containers->carried > 0 ||
+		!PtInRect((const RECT *)(DWORD_PTR)horses->view_rect, point))
 		return FALSE;
-	saddlebags.horses = own_horses_at(tile);
+	number = horses_clicked(point, &tile);
+	if (number < 0)
+		return FALSE;
+	saddlebags.horses = number;
 	stored = horses_items(saddlebags.horses);
 	count = count_horses_items(saddlebags.horses);
 	if (game_mode() == MODE_OUTDOORS) {
@@ -3829,7 +3850,7 @@ static LRESULT handle_click(HWND window, UINT message, WPARAM keys, LPARAM posit
 	POINT point = {(short)LOWORD(position), (short)HIWORD(position)};
 	LRESULT result;
 
-	if (message == WM_RBUTTONDOWN && open_saddlebags(point))
+	if ((message == WM_RBUTTONDOWN || (message == WM_LBUTTONDOWN && game_screen() == SCREEN_LOOK)) && open_saddlebags(point))
 		return 0;
 	putting_down = message == WM_LBUTTONDOWN && puts_down(keys);
 	describing = message == WM_RBUTTONDOWN;

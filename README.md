@@ -24,7 +24,7 @@ In Avernum 1, 2 and 3:
 - The party can have 30,000 gold, instead of 9,000 in Avernum 1 and 15,000 in Avernum 2 and 3.
 - The AutoMap marks the party in combat too.
 - In Avernum 1, a right click on an item in the inventory opens its description, as it does in the other games.
-- In Avernum 3, each set of horses that you own carries up to 40 items: a right click on the horses, when the party is next to them, opens their saddlebags.
+- In Avernum 3, each set of horses that you own carries up to 40 items: a right click on the horses, when the party is next to them, or on the party, when it rides outdoors, opens their saddlebags.
 - In Avernum 3, the message log names the items that Item Lore identifies, the party member who can't carry an item, the file that was saved or loaded, and the quest that was added or completed, with its reward.
 
 In Blades of Avernum:

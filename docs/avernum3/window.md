@@ -332,7 +332,8 @@ The game defines 15 sets, and a set keeps its number wherever it goes.
 
 A right click on the party's horses opens the item window (section 17) with their items, in a town or outdoors.
 The party has to be next to them with a clear way, as for mounting them, and can't be riding.
-Other right clicks go to the game: on someone else's horses, on horses farther away, and in combat.
+While the party rides outdoors, a right click on the party itself opens the window for the set that it rides, and so does a click there while Look waits for a tile.
+Other right clicks go to the game: on someone else's horses, on horses farther away, on a party that rides in a town, and in combat.
 The window works as it does for a container.
 Outdoors, where the game never opens it, `gdi.c` loads its picture (`0x436FA0(0x329)`, kept at `0xC5C784`) as `0x444FE0` does.
 
