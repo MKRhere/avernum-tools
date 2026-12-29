@@ -181,7 +181,7 @@ Avernum 1's inventory takes a right click as a left one, and only its ? buttons 
 | `0xD8A090`, `[0xDCAF14] + 0xAE60` | The town's floors, a byte for each tile, and the floors' names, 20 bytes each |
 | `0x41FF80`, `0x420010` | `(x, y)` tell whether a crate or a barrel stands on a tile |
 | `0x43DCE0` | `(member)` tells whether a party member is there and alive |
-| `0xD95710` | The first member's tile, with the others `0x27C` apart |
+| `0xD95710`, `0xD954BA` | The first member's tile and name, with the others' `0x27C` apart |
 | `0x439440` | `(from, to, light, walk)` tells whether the way between two tiles is clear |
 | `0xD917B0` | The town's movement mask |
 | `0x436600` | `(member, at, tile)` opens the item window; the jump for an empty container is at `0x436964` |

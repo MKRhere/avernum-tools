@@ -185,7 +185,7 @@ A tile with a script, a search event, a crate or a barrel is offered whatever it
 | `0xBE0E18`, `0xBF7C18` | The town's floors, a byte for each tile, and the floors' records, 66 bytes each, with the name at the start |
 | `0x422AD0`, `0x422B60` | `(x, y)` tell whether a crate or a barrel stands on a tile |
 | `0x450740` | `(member)` tells whether a party member is there and alive |
-| `0xC30914` | The first member's tile, with the others `0x3E8` apart |
+| `0xC30914`, `0xC3063A` | The first member's tile and name, with the others' `0x3E8` apart |
 | `0x44A2A0` | `(from, to, light, walk)` tells whether the way between two tiles is clear |
 | `0xC13A18` | The town's movement mask |
 | `0x446990` | `(member, at, tile)` opens the item window; the jump for an empty container is at `0x446F68` |

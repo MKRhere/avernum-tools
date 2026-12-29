@@ -165,7 +165,7 @@ Containers work as section 17 of `docs/avernum3/window.md` describes for Avernum
 | `0x6F9270`, `[0x748010] + 0xAE60` | The town's floors, a byte for each tile, and the floors' names, 20 bytes each |
 | `0x424940`, `0x4249D0` | `(x, y)` tell whether a crate or a barrel stands on a tile |
 | `0x44AA30` | `(member)` tells whether a party member is there and alive |
-| `0x70C6D8` | The first member's tile, with the others `0x2BC` apart |
+| `0x70C6D8`, `0x70C442` | The first member's tile and name, with the others' `0x2BC` apart |
 | `0x4461E0` | `(from, to, light, walk)` tells whether the way between two tiles is clear |
 | `0x700990` | The town's movement mask |
 | `0x442FF0` | `(member, at, tile)` opens the item window; the jump for an empty container is at `0x4435A5` |

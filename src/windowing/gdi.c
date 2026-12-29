@@ -260,14 +260,15 @@ struct containers {
 	/*
 	 * What the game goes by to offer an item that a party member is next to.
 	 * present(member) returns whether the member is there and alive, and
-	 * members is the first one's tile, with the others member_size apart.
+	 * members is the first one's tile, with the others member_size apart, as
+	 * their names are from member_names on.
 	 * clear_path(from, to, light, walk) returns whether nothing is in the way,
 	 * such as a wall, or with walk a window, a ledge or a tile that can't be
 	 * entered. movement has a byte for each tile in the town, by x and then y,
 	 * which says from which sides it can't be entered.
 	 */
 	struct routine present;
-	DWORD members, member_size;
+	DWORD members, member_size, member_names;
 	struct routine clear_path;
 	DWORD movement;
 	/* The town's items: an i16 type, above 0 for an item, then the tile, the charges and the flags. */
@@ -2249,7 +2250,7 @@ static const struct containers avernum1_containers = {
 	{0x41FF80, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x420010, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x43DCE0, {0x8B, 0x4C, 0x24, 0x04, 0x66, 0x85, 0xC9, 0x7C, 0x06, 0x66, 0x83, 0xF9}},
-	0xD95710, 0x27C,
+	0xD95710, 0x27C, 0xD954BA,
 	{0x439440, {0x55, 0x89, 0xE5, 0x83, 0xEC, 0x08, 0x8D, 0x4D, 0xFF, 0x51, 0x8D, 0x45}},
 	0xD917B0,
 	0xDCCC04, 6, 215,
@@ -2283,7 +2284,7 @@ static const struct containers avernum2_containers = {
 	{0x424940, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x4249D0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x44AA30, {0x8B, 0x4C, 0x24, 0x04, 0x66, 0x85, 0xC9, 0x7C, 0x06, 0x66, 0x83, 0xF9}},
-	0x70C6D8, 0x2BC,
+	0x70C6D8, 0x2BC, 0x70C442,
 	{0x4461E0, {0x55, 0x89, 0xE5, 0x83, 0xEC, 0x08, 0x8D, 0x4D, 0xFF, 0x51, 0x8D, 0x45}},
 	0x700990,
 	0x6F7BB8, 8, 215,
@@ -2316,7 +2317,7 @@ static const struct containers avernum3_containers = {
 	{0x424420, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x4244B0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x454C80, {0x8B, 0x4C, 0x24, 0x04, 0x66, 0x85, 0xC9, 0x7C, 0x06, 0x66, 0x83, 0xF9}},
-	0xC1C24A, 0x3D0,
+	0xC1C24A, 0x3D0, 0xC1BF72,
 	{0x44FCC0, {0x55, 0x89, 0xE5, 0x83, 0xEC, 0x08, 0x8D, 0x4D, 0xFF, 0x51, 0x8D, 0x45}},
 	0xC0B100,
 	0xC01E28, 10, 300,
@@ -2349,7 +2350,7 @@ static const struct containers blades_containers = {
 	{0x422AD0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x422B60, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x450740, {0x8B, 0x4C, 0x24, 0x04, 0x66, 0x85, 0xC9, 0x7C, 0x06, 0x66, 0x83, 0xF9}},
-	0xC30914, 0x3E8,
+	0xC30914, 0x3E8, 0xC3063A,
 	{0x44A2A0, {0x55, 0x89, 0xE5, 0x83, 0xEC, 0x08, 0x8D, 0x4D, 0xFF, 0x51, 0x8D, 0x45}},
 	0xC13A18,
 	0xBDE4B8, 8, 300,
@@ -3058,6 +3059,8 @@ static void start_carry_refusal(const struct carry_refusal *carry)
 /* The first of a town's own terrains, and the most characters in a terrain's name. */
 #define TOWN_TERRAINS 240
 #define TERRAIN_NAME_LENGTH 20
+/* The most characters in a party member's name. */
+#define MEMBER_NAME_LENGTH 20
 
 /* Where the last click that dropped an item in the view was. */
 static POINT drop_point;
@@ -3394,11 +3397,25 @@ static BOOL scroll_window(POINT point)
 	return PtInRect(&down, point) && scroll_items(1);
 }
 
+/* Says in the message log that a party member put an item down, and where, such as "on the" "floor". */
+static void write_put_down(int member, const char *item, const char *on, const char *place)
+{
+	const struct containers *containers = game->containers;
+	char name[MEMBER_NAME_LENGTH + 1], sentence[350];
+
+	copy_game_name(name, (const BYTE *)(DWORD_PTR)(containers->member_names + (DWORD)member * containers->member_size),
+		MEMBER_NAME_LENGTH);
+	wsprintfA(sentence, "%s puts %s %s %s.", name, item, on, place);
+	write_container_line(sentence);
+}
+
 /* Has the game put a party member's item on a tile, or into the container there, and says where in the message log. */
 static void drop_item(int member, const DWORD item[3], WORD tile, BOOL contained)
 {
 	const struct containers *containers = game->containers;
-	char name[256], place[TERRAIN_NAME_LENGTH + 1], sentence[300];
+	/* Whose item it is. member can be another, at whose feet the item falls. */
+	int owner = *(const short *)(DWORD_PTR)containers->carried_from;
+	char name[256], place[TERRAIN_NAME_LENGTH + 1];
 
 	write_item_name(name, item);
 	if (contained)
@@ -3411,10 +3428,8 @@ static void drop_item(int member, const DWORD item[3], WORD tile, BOOL contained
 	else
 		((void (__cdecl *)(int, DWORD, DWORD, DWORD))(DWORD_PTR)containers->drop)(member, item[0], item[1], tile);
 	/* The game leaves an item that it has no room for on the pointer, and says so. */
-	if (*(const short *)(DWORD_PTR)containers->carried > 0)
-		return;
-	wsprintfA(sentence, "You put %s %s the %s.", name, contained ? "in" : "on", place);
-	write_container_line(sentence);
+	if (*(const short *)(DWORD_PTR)containers->carried <= 0)
+		write_put_down(owner, name, contained ? "in the" : "on the", place);
 }
 
 /*
@@ -3911,7 +3926,7 @@ static int put_in_saddlebags(void)
 {
 	const struct containers *containers = game->containers;
 	BYTE carried[ITEM_SIZE + sizeof(DWORD)] = {0};
-	char name[256], line[300];
+	char name[256];
 	int number;
 
 	if (window_item(SADDLEBAG_ITEMS - 1) >= 0) {
@@ -3925,8 +3940,7 @@ static int put_in_saddlebags(void)
 		return -1;
 	}
 	write_item_name(name, (const DWORD *)(const void *)carried);
-	wsprintfA(line, "You put %s in the saddlebags.", name);
-	write_container_line(line);
+	write_put_down(*(const short *)(DWORD_PTR)containers->carried_from, name, "in the", "saddlebags");
 	/* put_back(0) only takes the item off the pointer. */
 	((void (__cdecl *)(int))(DWORD_PTR)containers->put_back.address)(0);
 	return number;

@@ -263,7 +263,8 @@ While the item window is open, a click goes to `0x4927B0(x, y, control, acted, h
 `gdi.c` replaces both calls.
 When a member's item is dropped on a container next to the party, or on the window while that shows a container's items, it calls the drop routine with flag 4 and the container's tile.
 A drop on a container takes the click in the same rectangle as Look does.
-The game writes nothing in the message log when an item is put down, so `gdi.c` writes a line that says where it is: "You put Wand of Ice in the crate.", "You put Bread on the bed." or "You put Bread on the grass.".
+The game writes nothing in the message log when an item is put down, so `gdi.c` writes a line that says whose it was and where it is: "Garrick puts Wand of Ice in the crate.", "Wren puts Bread on the bed." or "Wren puts Bread on the grass.".
+The members' names are at `0xC1BF72`, `0x3D0` apart.
 It names the container, the table or the floor as Look does, in lower case, and leaves out what a name goes on to say, as in "Pedestal w. Book" or "Floor with Rug".
 It writes the line after the drop, and only when the item has left the pointer, where the game leaves an item that it has no room for.
 Look has the words for a crate and a barrel in its code, and takes any other container's name from the terrains' names, 20 bytes each from `[0xC69C88] + 0xBFE0`, or from `0xC8ACFA` for the town's own terrains, numbered from 240.
