@@ -248,11 +248,14 @@ struct containers {
 	/* put_back(1) returns the item on the pointer to where it is from: one of the item window's to the end of what it shows. */
 	struct routine put_back;
 	/*
-	 * pick_up(-1, number, ITEM_FROM_WINDOW, 0) copies one of the town's items
-	 * to the pointer. Only for Blades of Avernum, where a click on an item in
-	 * the window takes it at once; in the other games it does this itself.
+	 * Only for Blades of Avernum, whose click_window gives an item that is
+	 * clicked to the active member, with give(member, item, print, 0) at
+	 * give_call. In the other games it does that for a click with Control, and
+	 * otherwise calls pick_up(-1, number, ITEM_FROM_WINDOW, 0), which copies
+	 * one of the town's items to the pointer.
 	 */
 	struct routine pick_up;
+	DWORD give_call, give;
 	/* draw_view() draws the view, with the item window over it. */
 	DWORD draw_view;
 	/* The calls in the click handler, and what they call: click_window(x, y, control, acted, help) and drop(member, item, tile). */
@@ -2111,7 +2114,7 @@ static const struct containers avernum1_containers = {
 	1,
 	0x45E4C0,
 	{0x438580, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF, 0x66, 0x83, 0x3D, 0x18, 0xC1}},
-	{0},
+	{0}, 0, 0,
 	0x427E70,
 	0x401D6C, 0x402950,
 	0x4022AB,
@@ -2133,7 +2136,7 @@ static const struct containers avernum2_containers = {
 	1,
 	0x468D00,
 	{0x4451F0, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF, 0x66, 0x83, 0x3D, 0xD0, 0xE5}},
-	{0},
+	{0}, 0, 0,
 	0x4035D0,
 	0x42B5A3, 0x42C2F0,
 	0x42BAD9,
@@ -2155,7 +2158,7 @@ static const struct containers avernum3_containers = {
 	3,
 	0x4A58A0,
 	{0x447060, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF, 0x66, 0x83, 0x3D, 0x24, 0x44}},
-	{0},
+	{0}, 0, 0,
 	0x42E9B0,
 	0x491A5E, 0x4927B0,
 	0x491FB9,
@@ -2177,7 +2180,7 @@ static const struct containers blades_containers = {
 	2,
 	0x4728B0,
 	{0x448EF0, {0x55, 0x89, 0xE5, 0x53, 0x83, 0xCA, 0xFF, 0x66, 0x83, 0x3D, 0x90, 0x3D}},
-	{0x449090, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x08, 0x8B, 0x7D, 0x08}},
+	{0x449090, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x08, 0x8B, 0x7D, 0x08}}, 0x40370E, 0x443950,
 	0x42E730,
 	0x401D6E, 0x402A20,
 	0x402349,
@@ -2739,8 +2742,12 @@ static void start_carry_refusal(const struct carry_refusal *carry)
  *
  * In the window, the item goes to the cell it is dropped on, and so does an
  * item dragged from another cell. The items keep that order, since the town's
- * items change places with each other as well. In Blades of Avernum a click on
- * an item takes it, so there an item is dragged with Control held.
+ * items change places with each other as well.
+ *
+ * In Blades of Avernum, a click on an item in the window gave it to the active
+ * member at once. It picks the item up, as in the other games, and a click
+ * with Control gives it. The letter keys click with Control, so they still
+ * take an item.
  */
 #define SCREEN_ITEMS 8
 #define TOWN_ITEMS 300
@@ -2750,7 +2757,6 @@ static void start_carry_refusal(const struct carry_refusal *carry)
 /* An item's flags are at this byte of it. */
 #define ITEM_FLAGS 5
 #define ITEM_IDENTIFIED 0x01
-#define ITEM_NOT_YOURS 0x02
 #define ITEM_CONTAINED 0x04
 /* The item window in the coordinates that its click routine takes, and its left side while it makes room for a description. */
 #define ITEM_WINDOW_LEFT 165
@@ -2763,6 +2769,8 @@ static void start_carry_refusal(const struct carry_refusal *carry)
 
 /* Where the last click that dropped an item in the view was. */
 static POINT drop_point;
+/* While click_window runs: the number of the item clicked without Control, or -1. */
+static int clicked_item = -1;
 
 static BOOL is_container(int x, int y)
 {
@@ -2902,27 +2910,20 @@ static void show_in_window(int number, int place)
 	draw_view();
 }
 
-/* Moves the item at a place in the item window to the pointer. Returns FALSE when there is none, or the game asks before the party takes it. */
-static BOOL pick_up_from_window(int place)
+/*
+ * Replaces click_window's give in Blades of Avernum. The routine then takes the
+ * item out of the town and out of the window, whether the party member has it
+ * or the pointer.
+ */
+static int __cdecl window_item_given(DWORD member, DWORD item, DWORD item_end, DWORD print, DWORD flag)
 {
 	const struct containers *containers = game->containers;
-	int number = window_item(place);
-	BYTE *item = (BYTE *)(DWORD_PTR)containers->items + number * (int)containers->item_size;
 
-	if (number < 0 || (item[ITEM_FLAGS] & ITEM_NOT_YOURS))
-		return FALSE;
-	((void (__cdecl *)(int, int, int, int))(DWORD_PTR)containers->pick_up.address)(-1, number, ITEM_FROM_WINDOW, 0);
-	*(short *)item = -1;
-	for (; window_item(place) >= 0; place++) {
-		int next = window_item(place + 1);
-
-		set_window_item(place, next >= 0 ? next : (int)containers->window_end);
-	}
-	/* The game leaves out the arrows when all the items fit. */
-	if (window_item(ITEM_WINDOW_CELLS) < 0)
-		*(short *)(DWORD_PTR)containers->window_scroll = 0;
-	draw_view();
-	return TRUE;
+	if (clicked_item < 0)
+		return ((BYTE (__cdecl *)(DWORD, DWORD, DWORD, DWORD, DWORD))(DWORD_PTR)containers->give)(member, item, item_end,
+			print, flag);
+	((void (__cdecl *)(int, int, int, int))(DWORD_PTR)containers->pick_up.address)(-1, clicked_item, ITEM_FROM_WINDOW, 0);
+	return 1;
 }
 
 /* Scrolls the item window for a click on one of its arrows with an item on the pointer, which the game would put back. */
@@ -3010,15 +3011,12 @@ static void __cdecl window_clicked(int x, int y, DWORD control, DWORD acted, DWO
 		ITEM_WINDOW_LEFT_WITH_DESCRIPTION;
 	POINT point = {x - left, y - ITEM_WINDOW_TOP};
 
-	if (!(WORD)help && in_container_window(point, tile)) {
+	if (!(WORD)help && *(const short *)(DWORD_PTR)containers->carried > 0 && in_container_window(point, tile)) {
 		int place = window_place(point), number = -1;
 
-		if (*(const short *)(DWORD_PTR)containers->carried <= 0) {
-			if (containers->pick_up.address && (BYTE)control && pick_up_from_window(place))
-				return;
-		} else if (scroll_window(point)) {
+		if (scroll_window(point))
 			return;
-		} else if (from == ITEM_FROM_WINDOW) {
+		if (from == ITEM_FROM_WINDOW) {
 			number = free_item();
 			put_back();
 		} else if (from >= 0 && from < PARTY_SIZE) {
@@ -3029,7 +3027,9 @@ static void __cdecl window_clicked(int x, int y, DWORD control, DWORD acted, DWO
 			return;
 		}
 	}
+	clicked_item = (BYTE)control ? -1 : window_item(window_place(point));
 	((void (__cdecl *)(int, int, DWORD, DWORD, DWORD))(DWORD_PTR)containers->click_window)(x, y, control, acted, help);
+	clicked_item = -1;
 }
 
 static void start_containers(const struct containers *containers)
@@ -3038,13 +3038,14 @@ static void start_containers(const struct containers *containers)
 
 	if (!check_routine(&containers->terrain_record) || !check_routine(&containers->crate_at) ||
 		!check_routine(&containers->barrel_at) || !check_routine(&containers->item_name) ||
-		!check_routine(&containers->put_back) || (containers->pick_up.address && !check_routine(&containers->pick_up)) ||
-		!calls(containers->window_call, containers->click_window) ||
+		!check_routine(&containers->put_back) || !calls(containers->window_call, containers->click_window) ||
 		!calls(containers->view_call, point_in_rect) || !calls(containers->drop_call, containers->drop))
 		return;
 	redirect_call(containers->window_call, containers->click_window, window_clicked);
 	redirect_call(containers->view_call, point_in_rect, dropped_in_view);
 	redirect_call(containers->drop_call, containers->drop, dropped);
+	if (containers->pick_up.address && check_routine(&containers->pick_up))
+		redirect_call(containers->give_call, containers->give, window_item_given);
 }
 
 /*

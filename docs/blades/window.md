@@ -190,6 +190,6 @@ Containers work as section 17 of `docs/avernum3/window.md` describes for Avernum
 | `0x449090` | `(-1, number, 10, 0)` puts one of the town's items on the pointer |
 | `0x4423D0` | `(item, name, identified)` writes an item's name |
 
-Here a click on an item in the window gives it to the active member at once, and nothing calls `0x449090` for an item from the window, though `0x448EF0` still puts one back.
-`ddraw.dll` calls it for a click with Control on an item in a container, so that the item can be dragged to another cell.
-It leaves an item that isn't the party's to the game, which asks before the party takes it.
+Here a click on an item in the window gave it to the active member at once, with `0x443950(member, item, 1, 0)` at `0x40370E`, and nothing called `0x449090` for an item from the window.
+The rest of what the other games do is still in place: `0x448EF0` puts such an item back, the portraits and the inventory take it, and the letter keys click with Control.
+`ddraw.dll` replaces the call at `0x40370E`, so that a click puts the item on the pointer and only a click with Control gives it to the active member.
