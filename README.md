@@ -1,57 +1,64 @@
 # Avernum Tools
 
-Tools for Spiderweb Software's Avernum games: a resizable window, and an MCP server that lets a Claude session play the game or follow a person playing it.
+Quality-of-life improvements for Spiderweb Software's Avernum 1 to 6 (the originals, not the remakes) and Blades of Avernum, in the Windows versions sold by GOG.
 
-The window works with Avernum 1 to 6 and Blades of Avernum, and the MCP server with Avernum 3 and Avernum 5, in the Windows versions that GOG sells.
-The tools check that they run in one of those exact builds before they change anything.
+## Improvements
 
-To build the tools from source, see [DEVELOPMENT.md](https://github.com/MKRhere/avernum-tools/blob/master/DEVELOPMENT.md).
-The [docs](https://github.com/MKRhere/avernum-tools/tree/master/docs) folder describes the games' code that the tools work with.
+In every game:
 
-## Contents
+- The game runs in a window that you can resize, and F11 switches to a borderless window that covers the monitor.
+- The game keeps running, with its sound, while its window isn't focused.
 
-1. Files
-2. The window
-3. The MCP server
-4. Wine and Proton
-5. License
+In Avernum 1, 2 and 3 and Blades of Avernum:
 
-## 1. Files
+- You can drag items into containers, including empty ones, and rearrange them there.
+- You can put items on a table or a counter next to the party.
+- Ctrl+Shift-click puts an item from the inventory into the open container, or on the ground when none is open.
+- A right click on an item in a container or on the ground opens its description.
+- The mouse wheel scrolls the list under the pointer, such as the inventory, the message log or a full container.
+- Look takes a click on any tile in view, not only on the lettered ones.
+- Tab shows the AutoMap enlarged.
 
-Download `avernum-tools.zip` from the [latest release](https://github.com/MKRhere/avernum-tools/releases/latest) and extract it into a folder.
+In Avernum 1, 2 and 3:
 
-| File | What it is |
-|---|---|
-| `ddraw.dll` | The window for Avernum 1 to 5 and Blades of Avernum. |
-| `opengl32.dll` | The window for Avernum 6. |
-| `avernum-mcp.exe` | The MCP server. |
-| `avernum-agent.dll` | The part of the MCP server that runs inside the game. |
+- The party can have 30,000 gold, instead of 9,000 in Avernum 1 and 15,000 in Avernum 2 and 3.
+- The AutoMap marks the party in combat too.
+- In Avernum 1, a right click on an item in the inventory opens its description, as it does in the other games.
+- In Avernum 3, the message log names the items that Item Lore identifies, the party member who can't carry an item, the file that was saved or loaded, and the quest that was added or completed, with its reward.
 
-The window and the MCP server work without each other.
-Keep `avernum-mcp.exe` and `avernum-agent.dll` together in a folder you can write to, because the server copies the agent into a `loaded` folder next to it.
+In Blades of Avernum:
 
-## 2. The window
+- A click on an item in a container or on the ground picks it up, as in the other games, instead of giving it to the active character.
+  Ctrl-click and the letter keys still give it.
+- Pots, sarcophagi and other containers that the game never opened can be opened.
+- Gold stops at the game's limit of 30,000, where a large gain could leave the party in debt.
 
-Copy `ddraw.dll` into the game folder, next to the game's `.exe`, or for Avernum 6 copy `opengl32.dll` next to `Avernum 6.exe`.
-The game then runs in a resizable window, and F11 switches between that and a borderless window that covers the monitor.
-In Avernum 1, 2 and 3 and Blades of Avernum, the game's "takes up full screen" setting chooses which of the two it starts in.
+In Avernum 4, 5 and 6:
 
-The DLL also:
+- Avernum 4 starts on current Windows instead of crashing.
+- Ctrl-click in the inventory drops an item from the pack onto the ground or into the open container, and in Avernum 4 and 5 it also takes one from there into the pack.
+- The view scrolls when the pointer is at the window's edge in Avernum 5 and 6.
+- Avernum 6 fills the window, with Interface Size (1x, 2x or 3x) in the preferences in place of Game Area Size.
 
-- keeps the game running, with its sound, while its window isn't focused;
-- in Avernum 1, 2 and 3 and Blades of Avernum, scrolls the list under the pointer with the mouse wheel, shows the AutoMap enlarged with Tab, lets Look take a click on any tile in view, and lets the party drag items into containers, rearrange them there, and put items on tables and counters, with Ctrl+Shift-click puts an item from the inventory into the open container or on the ground, and describes an item in a container, on the ground or in Avernum 1's inventory with a right click;
-- in Blades of Avernum, picks an item up with a click in the item window, as the other games do, instead of giving it to the active character, which Ctrl-click and the letter keys still do;
-- in Avernum 1, 2 and 3, marks the party on the AutoMap in combat too, as Blades of Avernum does;
-- raises the limit on the party's gold to 30,000 in Avernum 1 (from 9,000) and Avernum 2 and 3 (from 15,000);
-- in Blades of Avernum, keeps the gold at the game's limit of 30,000 when a gain goes over it, which could leave the party in debt or without any;
-- in Avernum 3, names in the message log what the game leaves out: the items that Item Lore identifies, the party member who can't carry an item, the file the game saved or loaded, and the quest added or completed, with a completed quest's reward in the same line;
-- in Avernum 4, stops the crash at startup on current Windows;
-- in Avernum 5 and 6, scrolls the view when the pointer is at the window's edge, and Ctrl-click in the inventory drops an item from the pack onto the ground or into the open container;
-- in Avernum 6, lays the game out to fill the window, with Interface Size (1x, 2x or 3x) in the preferences in place of Game Area Size.
+## Installing
 
+Download `avernum-tools.zip` from the [latest release](https://github.com/MKRhere/avernum-tools/releases/latest), extract it, and copy one file into the game's folder:
+
+| Game | File | Copy it next to |
+|---|---|---|
+| Avernum 1 to 5, Blades of Avernum | `ddraw.dll` | The game's `.exe` |
+| Avernum 6 | `opengl32.dll` | `Avernum 6.exe` |
+
+In Avernum 1, 2 and 3 and Blades of Avernum, the game's "takes up full screen" setting chooses whether it starts in the borderless window.
 `Avernum 6 DX.exe`, the DirectX version, isn't supported.
 
-## 3. The MCP server
+The tools check that they run in one of the exact builds that GOG sells before they change anything.
+
+## The MCP server
+
+The zip also has an MCP server, with which a Claude session can play Avernum 3 or Avernum 5, or follow a person playing.
+The server and the DLLs above work without each other.
+Keep its two files, `avernum-mcp.exe` and `avernum-agent.dll`, together in a folder you can write to, because the server copies the agent into a `loaded` folder next to it.
 
 ### Connecting
 
@@ -158,11 +165,11 @@ A call waits up to 50 seconds for something to happen; a client that allows long
 `--help` after any of them lists its options.
 Several servers and commands can be connected to a game at the same time, and their tool calls run one after another.
 
-## 4. Wine and Proton
+## Wine and Proton
 
 The tools are Windows programs and haven't been tried under Wine or Proton yet.
 
-### The window
+### The DLLs
 
 Wine ignores the game folder's `ddraw.dll` unless the DLL override for `ddraw` says native then builtin, or for Avernum 6 the override for `opengl32`.
 Set it in `winecfg`'s Libraries tab, or in the game's environment, such as Steam's launch options:
@@ -211,6 +218,11 @@ Proton 11 and newer run in Steam Linux Runtime 4.0 instead of `SteamLinuxRuntime
 With umu, as Heroic and Lutris can run Proton, the script runs `umu-run` with the game's `WINEPREFIX`, `GAMEID`, `PROTONPATH` and `STORE`, and `PROTON_VERB=runinprefix` so that umu doesn't wait for the game to exit.
 On macOS, CrossOver's `wine` in `/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin` takes the game's bottle with `--bottle` in place of `WINEPREFIX`.
 
-## 5. License
+## Development
+
+To build the tools from source, see [DEVELOPMENT.md](https://github.com/MKRhere/avernum-tools/blob/master/DEVELOPMENT.md).
+The [docs](https://github.com/MKRhere/avernum-tools/tree/master/docs) folder describes the games' code that the tools work with.
+
+## License
 
 MIT; see `LICENSE`.
