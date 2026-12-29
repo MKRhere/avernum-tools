@@ -234,6 +234,19 @@ struct containers {
 	DWORD terrain_kind, container_kind, table_kind, item_height;
 	/* crate_at(x, y) and barrel_at(x, y) return whether one stands on a tile. */
 	struct routine crate_at, barrel_at;
+	/*
+	 * What the game goes by to offer an item that a party member is next to.
+	 * present(member) returns whether the member is there and alive, and
+	 * members is the first one's tile, with the others member_size apart.
+	 * clear_path(from, to, light, walk) returns whether nothing is in the way,
+	 * such as a wall, or with walk a window, a ledge or a tile that can't be
+	 * entered. movement has a byte for each tile in the town, by x and then y,
+	 * which says from which sides it can't be entered.
+	 */
+	struct routine present;
+	DWORD members, member_size;
+	struct routine clear_path;
+	DWORD movement;
 	/* The town's items: an i16 type, above 0 for an item, then the tile, the charges and the flags. */
 	DWORD items, item_size, item_count;
 	/* The item on the pointer, and whose it is: an i16, the party member's number, or above PARTY_SIZE for the item window's. */
@@ -2109,6 +2122,10 @@ static const struct containers avernum1_containers = {
 	74, 11, 32, 56,
 	{0x41FF80, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x420010, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
+	{0x43DCE0, {0x8B, 0x4C, 0x24, 0x04, 0x66, 0x85, 0xC9, 0x7C, 0x06, 0x66, 0x83, 0xF9}},
+	0xD95710, 0x27C,
+	{0x439440, {0x55, 0x89, 0xE5, 0x83, 0xEC, 0x08, 0x8D, 0x4D, 0xFF, 0x51, 0x8D, 0x45}},
+	0xD917B0,
 	0xDCCC04, 6, 215,
 	0x47C118, 0xDE8F40,
 	0xDE8FC2, 1, 0xFA,
@@ -2131,6 +2148,10 @@ static const struct containers avernum2_containers = {
 	74, 11, 32, 56,
 	{0x424940, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x4249D0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
+	{0x44AA30, {0x8B, 0x4C, 0x24, 0x04, 0x66, 0x85, 0xC9, 0x7C, 0x06, 0x66, 0x83, 0xF9}},
+	0x70C6D8, 0x2BC,
+	{0x4461E0, {0x55, 0x89, 0xE5, 0x83, 0xEC, 0x08, 0x8D, 0x4D, 0xFF, 0x51, 0x8D, 0x45}},
+	0x700990,
 	0x6F7BB8, 8, 215,
 	0x48E5D0, 0x765AF2,
 	0x765B6E, 1, 0xFA,
@@ -2153,6 +2174,10 @@ static const struct containers avernum3_containers = {
 	74, 11, 32, 56,
 	{0x424420, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x4244B0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
+	{0x454C80, {0x8B, 0x4C, 0x24, 0x04, 0x66, 0x85, 0xC9, 0x7C, 0x06, 0x66, 0x83, 0xF9}},
+	0xC1C24A, 0x3D0,
+	{0x44FCC0, {0x55, 0x89, 0xE5, 0x83, 0xEC, 0x08, 0x8D, 0x4D, 0xFF, 0x51, 0x8D, 0x45}},
+	0xC0B100,
 	0xC01E28, 10, 300,
 	0x4B4424, 0xC8956A,
 	0xC00460, 2, 0x136,
@@ -2175,6 +2200,10 @@ static const struct containers blades_containers = {
 	106, 39, 41, 68,
 	{0x422AD0, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
 	{0x422B60, {0x0F, 0xBF, 0x54, 0x24, 0x08, 0x0F, 0xBF, 0x4C, 0x24, 0x04, 0xC1, 0xE1}},
+	{0x450740, {0x8B, 0x4C, 0x24, 0x04, 0x66, 0x85, 0xC9, 0x7C, 0x06, 0x66, 0x83, 0xF9}},
+	0xC30914, 0x3E8,
+	{0x44A2A0, {0x55, 0x89, 0xE5, 0x83, 0xEC, 0x08, 0x8D, 0x4D, 0xFF, 0x51, 0x8D, 0x45}},
+	0xC13A18,
 	0xBDE4B8, 8, 300,
 	0xC63D90, 0xC9BC38,
 	0xBDA7C8, 2, 0x136,
@@ -2810,18 +2839,36 @@ static BOOL is_container(int x, int y)
 		((BYTE (__cdecl *)(int, int))(DWORD_PTR)containers->barrel_at.address)(x, y);
 }
 
-/* Whether a tile is next to a party member. */
-static BOOL is_beside_party(int x, int y)
+/* Whether a party member next to a tile could take an item from it, by the game's own rules. */
+static BOOL can_reach(int x, int y)
 {
-	return ((short (__cdecl *)(DWORD))(DWORD_PTR)game->look_click->distance)(MAKEWORD(x, y)) <= 1;
+	const struct containers *containers = game->containers;
+	BYTE *movement = (BYTE *)(DWORD_PTR)(containers->movement + (DWORD)(x * 64 + y));
+	BYTE blocked = *movement;
+	DWORD tile = MAKEWORD(x, y);
+	BOOL reached = FALSE;
+	int i;
+
+	/* A table or a container can't be entered from any side, which would end the path before it. The game does this for a table. */
+	if (blocked == 0xFF)
+		*movement = 0;
+	for (i = 0; i < PARTY_SIZE && !reached; i++) {
+		DWORD member = *(const WORD *)(DWORD_PTR)(containers->members + (DWORD)i * containers->member_size);
+
+		reached = ((BYTE (__cdecl *)(int))(DWORD_PTR)containers->present.address)(i) &&
+			((BYTE (__cdecl *)(DWORD, DWORD))(DWORD_PTR)game->look_click->adjacent)(member, tile) &&
+			((BYTE (__cdecl *)(DWORD, DWORD, int, int))(DWORD_PTR)containers->clear_path.address)(member, tile, 1, 1);
+	}
+	*movement = blocked;
+	return reached;
 }
 
-/* Whether a click at a point is on a container that the party could look into: the game takes the click for a target there. */
+/* Whether a click at a point is on a container within the party's reach: the game takes the click for a target there. */
 static BOOL container_covers(int x, int y, POINT point)
 {
 	RECT rect = look_target_rect(MAKEWORD(x, y));
 
-	return PtInRect(&rect, point) && is_container(x, y) && is_beside_party(x, y);
+	return PtInRect(&rect, point) && is_container(x, y) && can_reach(x, y);
 }
 
 /* Whether an item dropped at a point falls on a tile: on its floor, or on or against the table there. */
@@ -3033,7 +3080,7 @@ static void __cdecl dropped(DWORD member, DWORD a, DWORD b, DWORD c, DWORD d)
 		if (find_tile(drop_covers, drop_point, &tile)) {
 			int x = (signed char)LOBYTE(tile), y = (signed char)HIBYTE(tile);
 
-			if (is_table(x, y) && is_beside_party(x, y))
+			if (is_table(x, y) && can_reach(x, y))
 				*(containers->item_size > 2 * sizeof(DWORD) ? &d : &c) = tile;
 		}
 	}
@@ -3084,7 +3131,8 @@ static void start_containers(const struct containers *containers)
 	DWORD point_in_rect = game->look_click->point_in_rect;
 
 	if (!check_routine(&containers->terrain_record) || !check_routine(&containers->crate_at) ||
-		!check_routine(&containers->barrel_at) || !check_routine(&containers->item_name) ||
+		!check_routine(&containers->barrel_at) || !check_routine(&containers->present) ||
+		!check_routine(&containers->clear_path) || !check_routine(&containers->item_name) ||
 		!check_routine(&containers->put_back) || !calls(containers->window_call, containers->click_window) ||
 		!calls(containers->view_call, point_in_rect) || !calls(containers->drop_call, containers->drop))
 		return;

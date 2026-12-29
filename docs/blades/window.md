@@ -178,6 +178,10 @@ Containers work as section 17 of `docs/avernum3/window.md` describes for Avernum
 | `0x445F50`, `0x446120` | Place an item, and delete one from a full list |
 | `0x449290` | `(record, terrain)` fills in a terrain's record, with the special property at +106, 39 for a container and 41 for a table, and the height of items on it at +68 |
 | `0x422AD0`, `0x422B60` | `(x, y)` tell whether a crate or a barrel stands on a tile |
+| `0x450740` | `(member)` tells whether a party member is there and alive |
+| `0xC30914` | The first member's tile, with the others `0x3E8` apart |
+| `0x44A2A0` | `(from, to, light, walk)` tells whether the way between two tiles is clear |
+| `0xC13A18` | The town's movement mask |
 | `0x446990` | `(member, at, tile)` opens the item window; the jump for an empty container is at `0x446F68` |
 | `0xBDA7C8` | The items that the window shows, an i16 for each, ended by `0x136` |
 | `0xC56A78`, `0xC97B40` | The rectangles of the window's cells, and how far it is scrolled |

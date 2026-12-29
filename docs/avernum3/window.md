@@ -268,7 +268,13 @@ An item can also lie on a table, a counter, a bed or an altar, a terrain with sp
 The game draws it higher by the i16 at +56 of the terrain's record, 10 to 19 pixels (`0x4317A0`), and lets the party pick it up from beside the table.
 When a member's item is dropped on one next to the party, `gdi.c` passes that tile to the drop routine in place of the member's.
 It takes the tile whose floor or table top is drawn at the click, from the front to the back as for Look, with the table top at that height.
-When no party member is next to the table, or in combat, the item falls at the member's feet.
+In combat, the item falls at the member's feet.
+
+Walls stand on the edges of tiles, so a table or a container on the other side of one can still be next to a party member, and the view shows it when another member sees it.
+Look goes by the distance alone and opens such a container.
+For a drop, `gdi.c` asks what the game asks before it offers an item to a member next to it: whether the way from the member to the item is clear (`0x44FCC0(from, to, 1, 1)`), which it isn't through a wall or a window or off a ledge.
+A table or a container can't be entered itself, so its byte of the town's movement mask (`0xC0B100`), `0xFF`, is cleared while `gdi.c` asks, as the game does for a table.
+When no member can reach the table or the container, the item falls at the member's feet.
 
 The window shows the items whose numbers are in the list at `0xC00460`, ended by `0x136`, which `0x444FE0` fills in the order of the town's items each time it opens the window.
 It has 20 cells, whose rectangles are at `0xC42FB0`, relative to the window, and scrolls by 12 items at a time (`0xC6C38C`) with two arrows.
