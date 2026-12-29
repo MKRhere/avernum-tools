@@ -346,9 +346,14 @@ struct horses {
 	DWORD party_tile, view_rect;
 	/* Pointers to the stored items of STORED_TOWNS towns, STORED_TOWNS_BLOCK to each. */
 	DWORD stored_towns;
-	/* The item window's picture, 0 until load_picture(picture_id) has loaded it. */
-	DWORD picture, picture_id;
-	struct routine load_picture;
+	/* The item window's picture, 0 until load_picture(picture_id) has loaded it, and the number of the buttons' picture. */
+	DWORD picture, picture_id, buttons_id;
+	struct routine load_picture, free_picture;
+	/* The calls with which the item window fills its picture with wood, outlines a cell and writes the three lines of a description, and what they call. */
+	DWORD fill_call, outline_call, write_calls[3];
+	struct routine fill, outline, write;
+	/* write_plain(dc, left, top, right, bottom, text, 0, size) writes in the device context's own colour, without a shadow. */
+	struct routine write_plain;
 	/* A byte that is 1 once the party has taken an item from the window. */
 	DWORD taken;
 	/* mark_items() marks the town's tiles that have items on them. */
@@ -2396,8 +2401,14 @@ static const struct horses avernum3_horses = {
 	0xC64CD4,
 	0xC60564, 0x4B4304,
 	0xC3B088,
-	0xC5C784, 0x329,
+	0xC5C784, 809, 2000,
 	{0x436FA0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x81, 0xEC, 0x18, 0x04, 0x00, 0x00}},
+	{0x415910, {0x55, 0x89, 0xE5, 0x53, 0x8B, 0x4D, 0x08, 0x89, 0xCB, 0x51, 0xE8, 0xA1}},
+	0x435AAD, 0x436508, {0x436A40, 0x436A9C, 0x436B36},
+	{0x438B90, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x81, 0xEC, 0xC8, 0x00, 0x00, 0x00}},
+	{0x4A6590, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x10, 0x8B, 0x75, 0x18}},
+	{0x4A6030, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x83, 0xEC, 0x18, 0x8B, 0x5D, 0x28}},
+	{0x4A6270, {0x55, 0x89, 0xE5, 0x81, 0xEC, 0x00, 0x01, 0x00, 0x00, 0x8B, 0x55, 0x1C}},
 	0xC8B740,
 	{0x452EC0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57, 0x31, 0xDB, 0xEB, 0x2D, 0x8D, 0x80}},
 	{0x4257C0, {0x55, 0x89, 0xE5, 0x53, 0x56, 0x57}, 6},
@@ -3519,14 +3530,195 @@ static void update_saddlebags(void)
 		end_saddlebags();
 }
 
+/*
+ * The item window is dark leather while it shows saddlebags. The game draws the
+ * window on its picture each time, over a fresh fill of light wood, and frees the
+ * picture when the window closes, so the leather replaces that fill and is gone
+ * with the window. It is made from the game's pictures: the frame is the window's
+ * own in the colours of the buttons' dark wood, and the leather is the grain of
+ * two blank buttons, drawn out until it no longer looks like wood. The game's
+ * black text and lines don't show on it, so they are light.
+ */
+#define LEATHER_WIDTH 173
+#define LEATHER_HEIGHT 272
+#define LEATHER_STRIDE 520
+#define LEATHER_LINE_COLOUR 132, 74, 50
+#define LEATHER_TEXT_COLOUR RGB(255, 236, 190)
+#define LEATHER_SHADOW_COLOUR RGB(20, 7, 4)
+
+static struct {
+	BOOL started, made;
+	/* As in the window's picture: blue, green and red for each pixel, from the bottom row to the top one. */
+	BYTE pixels[LEATHER_HEIGHT][LEATHER_STRIDE];
+} leather;
+
+/* The buttons' dark wood, from its darkest colours to its lightest, in the order of the pixels. */
+static const BYTE dark_wood[9][3] = {
+	{0, 1, 28}, {0, 2, 47}, {1, 4, 60}, {3, 8, 69}, {8, 17, 74}, {13, 22, 81}, {14, 29, 90}, {17, 39, 113}, {46, 71, 143},
+};
+
+/* The pixels of a picture that the game has loaded, if it is as expected: 24 bits deep and with the bottom row first. */
+static BOOL picture_pixels(DWORD picture, DIBSECTION *info)
+{
+	/* The picture's HBITMAP is at +8. */
+	return picture && GetObjectA(*(HBITMAP *)(DWORD_PTR)(picture + 8), sizeof(*info), info) == sizeof(*info) &&
+		info->dsBm.bmBits && info->dsBm.bmBitsPixel == 24 && info->dsBmih.biHeight > 0;
+}
+
+static const BYTE *picture_pixel(const DIBSECTION *info, int x, int y)
+{
+	return (const BYTE *)info->dsBm.bmBits + (info->dsBm.bmHeight - 1 - y) * info->dsBm.bmWidthBytes + x * 3;
+}
+
+static int mirror(int i, int length)
+{
+	i %= 2 * length;
+	return i < length ? i : 2 * length - 1 - i;
+}
+
+/* One colour of the grain of the blank button that starts at left, at a point in 256ths of a pixel, mirrored past its edges. */
+static int button_grain(const DIBSECTION *buttons, int left, int x, int y, int colour)
+{
+	int sum = 0, i;
+
+	for (i = 0; i < 4; i++) {
+		int right = i & 1, down = i >> 1;
+
+		sum += picture_pixel(buttons, left + mirror((x >> 8) + right, 94), 135 + mirror((y >> 8) + down, 15))[colour] *
+			(right ? x & 255 : 256 - (x & 255)) * (down ? y & 255 : 256 - (y & 255));
+	}
+	return sum >> 16;
+}
+
+static void make_leather(void)
+{
+	const struct horses *horses = game->horses;
+	DWORD (__cdecl *load)(DWORD) = (DWORD (__cdecl *)(DWORD))(DWORD_PTR)horses->load_picture.address;
+	void (__cdecl *release)(DWORD) = (void (__cdecl *)(DWORD))(DWORD_PTR)horses->free_picture.address;
+	DWORD window = load(horses->picture_id), buttons = load(horses->buttons_id);
+	DIBSECTION light, wood;
+	int x, y, i;
+
+	GdiFlush();
+	if (picture_pixels(window, &light) && picture_pixels(buttons, &wood) &&
+		light.dsBm.bmWidth == LEATHER_WIDTH && light.dsBm.bmHeight == LEATHER_HEIGHT &&
+		wood.dsBm.bmWidth >= 201 && wood.dsBm.bmHeight >= 150) {
+		for (y = 0; y < LEATHER_HEIGHT; y++)
+			for (x = 0; x < LEATHER_WIDTH; x++) {
+				BYTE *pixel = &leather.pixels[LEATHER_HEIGHT - 1 - y][x * 3];
+
+				if (x >= 6 && x < LEATHER_WIDTH - 8 && y >= 6 && y < LEATHER_HEIGHT - 8) {
+					for (i = 0; i < 3; i++) {
+						int brown = button_grain(&wood, 4, x * 128 + y * 28, y * 59, i);
+						int red = button_grain(&wood, 107, x * 105 + 20 * 256, y * 44 + 5 * 256, i);
+
+						pixel[i] = (BYTE)(brown + (red - brown) * 2 / 5);
+					}
+				} else {
+					const BYTE *old = picture_pixel(&light, x, y);
+					/* The place among dark_wood's colours, in 256ths, for a light wood whose middle is a grey of 205. */
+					int shade = 1024 + (old[2] * 3 + old[1] * 6 + old[0] - 2050) * 3 / 2;
+
+					shade = shade < 0 ? 0 : shade > 2047 ? 2047 : shade;
+					for (i = 0; i < 3; i++) {
+						int dark = dark_wood[shade >> 8][i];
+
+						pixel[i] = (BYTE)(dark + (dark_wood[(shade >> 8) + 1][i] - dark) * (shade & 255) / 256);
+					}
+				}
+			}
+		leather.made = TRUE;
+	}
+	if (window)
+		release(window);
+	if (buttons)
+		release(buttons);
+}
+
+static BOOL leather_shown(void)
+{
+	return saddlebags.open && leather.made && game_screen() == SCREEN_ITEMS;
+}
+
+/* Replaces the item window's fill with light wood. */
+static void __cdecl fill_item_window(DWORD picture, DWORD empty, int left, int top, int right, int bottom, int wood)
+{
+	DIBSECTION info;
+
+	if (leather_shown() && picture_pixels(picture, &info) && info.dsBm.bmWidth == LEATHER_WIDTH &&
+		info.dsBm.bmHeight == LEATHER_HEIGHT && info.dsBm.bmWidthBytes == LEATHER_STRIDE) {
+		GdiFlush();
+		memcpy(info.dsBm.bmBits, leather.pixels, sizeof(leather.pixels));
+		return;
+	}
+	((void (__cdecl *)(DWORD, DWORD, int, int, int, int, int))(DWORD_PTR)game->horses->fill.address)(
+		picture, empty, left, top, right, bottom, wood);
+}
+
+/* Replaces the item window's outline of a cell. */
+static void __cdecl outline_cell(HDC dc, int left, int top, int right, int bottom, int red, int green, int blue)
+{
+	void (__cdecl *outline)(HDC, int, int, int, int, int, int, int) =
+		(void (__cdecl *)(HDC, int, int, int, int, int, int, int))(DWORD_PTR)game->horses->outline.address;
+
+	if (leather_shown())
+		outline(dc, left, top, right, bottom, LEATHER_LINE_COLOUR);
+	else
+		outline(dc, left, top, right, bottom, red, green, blue);
+}
+
+/* Replaces the item window's writing of a line of the description. */
+static void __cdecl write_description(HDC dc, int left, int top, int right, int bottom, const char *text, int flags, int size, int colour)
+{
+	void (__cdecl *plain)(HDC, int, int, int, int, const char *, int, int) =
+		(void (__cdecl *)(HDC, int, int, int, int, const char *, int, int))(DWORD_PTR)game->horses->write_plain.address;
+
+	if (!leather_shown()) {
+		((void (__cdecl *)(HDC, int, int, int, int, const char *, int, int, int))(DWORD_PTR)game->horses->write.address)(
+			dc, left, top, right, bottom, text, flags, size, colour);
+		return;
+	}
+	SetTextColor(dc, LEATHER_SHADOW_COLOUR);
+	plain(dc, left + 1, top + 1, right + 1, bottom + 1, text, flags, size);
+	SetTextColor(dc, LEATHER_TEXT_COLOUR);
+	plain(dc, left, top, right, bottom, text, flags, size);
+	/* As the game's own routine leaves it. */
+	SetTextColor(dc, RGB(0, 0, 0));
+}
+
+static void start_leather(const struct horses *horses)
+{
+	size_t i;
+
+	if (!check_routine(&horses->free_picture) || !check_routine(&horses->fill) || !check_routine(&horses->outline) ||
+		!check_routine(&horses->write) || !check_routine(&horses->write_plain) ||
+		!calls(horses->fill_call, horses->fill.address) || !calls(horses->outline_call, horses->outline.address))
+		return;
+	for (i = 0; i < sizeof(horses->write_calls) / sizeof(horses->write_calls[0]); i++)
+		if (!calls(horses->write_calls[i], horses->write.address))
+			return;
+	redirect_call(horses->fill_call, horses->fill.address, fill_item_window);
+	redirect_call(horses->outline_call, horses->outline.address, outline_cell);
+	for (i = 0; i < sizeof(horses->write_calls) / sizeof(horses->write_calls[0]); i++)
+		redirect_call(horses->write_calls[i], horses->write.address, write_description);
+	leather.started = TRUE;
+}
+
 static void close_saddlebags(void)
 {
+	DWORD *picture = (DWORD *)(DWORD_PTR)game->horses->picture;
+
 	update_saddlebags();
 	if (!saddlebags.open)
 		return;
 	end_saddlebags();
 	if (game_screen() == SCREEN_ITEMS) {
 		*(short *)(DWORD_PTR)game->look_click->screen = SCREEN_NORMAL;
+		/* As the game does when the window closes, so that the next one doesn't have the leather's frame. */
+		if (leather.started && *picture) {
+			((void (__cdecl *)(DWORD))(DWORD_PTR)game->horses->free_picture.address)(*picture);
+			*picture = 0;
+		}
 		draw_view();
 	}
 }
@@ -3648,6 +3840,8 @@ static BOOL open_saddlebags(POINT position)
 	if (!*(const DWORD *)(DWORD_PTR)horses->picture)
 		*(DWORD *)(DWORD_PTR)horses->picture =
 			((DWORD (__cdecl *)(DWORD))(DWORD_PTR)horses->load_picture.address)(horses->picture_id);
+	if (leather.started && !leather.made)
+		make_leather();
 	*(short *)(DWORD_PTR)game->look_click->screen = SCREEN_ITEMS;
 	saddlebags.open = TRUE;
 	store_saddlebags();
@@ -3751,6 +3945,7 @@ static void start_horses(const struct horses *horses)
 		return;
 	}
 	saddlebags.started = TRUE;
+	start_leather(horses);
 }
 
 /* Replaces the handler's test of whether a click with an item on the pointer is in the view. */

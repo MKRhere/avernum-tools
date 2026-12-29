@@ -337,6 +337,23 @@ Other right clicks go to the game: on someone else's horses, on horses farther a
 The window works as it does for a container.
 Outdoors, where the game never opens it, `gdi.c` loads its picture (`0x436FA0(0x329)`, kept at `0xC5C784`) as `0x444FE0` does.
 
+### Leather
+
+The window is dark leather for the saddlebags, so that they don't look like any other container.
+The game has no such picture, so `gdi.c` makes one from two of the game's: the frame of the window's own, `809.bmp`, in the colours of the buttons' dark wood, around the grain of two blank buttons in `2000.bmp`, drawn out.
+
+`0x435880` draws the window on its picture each time, from the start, and copies the picture to the screen.
+`gdi.c` replaces these of its calls, which act as before for any other window:
+
+| Call | Target | With the saddlebags |
+|---|---|---|
+| `0x435AAD` | `0x438B90(picture, 0, left, top, right, bottom, 1)`, which fills the inside of the frame with light wood | Copies the leather, with its frame, over the picture |
+| `0x436508` | `0x4A6590(dc, left, top, right, bottom, red, green, blue)`, which outlines a cell in nearly black | Outlines it in light brown |
+| `0x436A40`, `0x436A9C`, `0x436B36` | `0x4A6030(dc, left, top, right, bottom, text, 0, size, colour)`, which writes a line of the description in black with a white shadow | Writes it in a light colour with a dark shadow, with `0x4A6270` |
+
+When the window closes, the game frees the picture (`0x415910`), and the next window loads it again.
+`gdi.c` does the same when it closes the window itself, before a save.
+
 ### Storage
 
 The game stores the items of towns in four blocks of 150,000 bytes, whose addresses are at `0xC3B088`.
