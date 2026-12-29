@@ -839,9 +839,60 @@ fn dropFind(message: *const json.Json, member: c_int, name: c_int, out: *json.Bu
 	}
 }
 
+/// Whether text starts with words, where any run of spaces and line breaks counts as one space in either: the log cuts
+/// a long line in two, and a name of the game's can end in a space.
+fn startsWithWords(text: []const u8, words: []const u8) bool {
+	var i: usize = 0;
+
+	for (words) |c| {
+		if (c == ' ' and i > 0 and std.ascii.isWhitespace(text[i - 1]))
+			continue;
+		if (i >= text.len)
+			return false;
+		if (c == ' ') {
+			if (!std.ascii.isWhitespace(text[i]))
+				return false;
+			while (i < text.len and std.ascii.isWhitespace(text[i]))
+				i += 1;
+		} else {
+			if (text[i] != c)
+				return false;
+			i += 1;
+		}
+	}
+	return true;
+}
+
+/// Whether the result has a line of the log that says where a party member put an item: "Garrick puts Bread on the
+/// floor.", or "in the crate". ddraw.dll writes it, and the game itself writes nothing.
+fn saysPut(message: *const json.Json, member: c_int, name: c_int, out: *const json.Buffer) bool {
+	var member_text: [64]u8 = undefined;
+	var name_text: [128]u8 = undefined;
+	const member_length = message.string(member, &member_text);
+	const name_length = message.string(name, &name_text);
+
+	if (member_length <= 0 or name_length <= 0)
+		return false;
+	for ([_][]const u8{ "on", "in" }) |preposition| {
+		var words_text: [256]u8 = undefined;
+		const words = std.fmt.bufPrint(&words_text, "{s} puts {s} {s} the ", .{
+			member_text[0..@intCast(member_length)], name_text[0..@intCast(name_length)], preposition,
+		}) catch return false;
+		const text = out.items();
+		var start: usize = 0;
+
+		while (true) {
+			if (startsWithWords(text[start..], words))
+				return true;
+			start = 1 + (std.mem.findScalarPos(u8, text, start, '\n') orelse break);
+		}
+	}
+	return false;
+}
+
 /// The items of one inventory list, a sentence for each party member and, for given items, each receiver: "Garrick
 /// drops Bread (2) and Candle.", "Garrick gives Fish (6) to Wren.". For given and unequipped items, the game's own
-/// find line goes.
+/// find line goes, and a dropped item that the log tells of is left out.
 fn appendActions(message: *const json.Json, list: c_int, verb: []const u8, given: bool, first: *bool, out: *json.Buffer) void {
 	const member_key = if (given) "from" else "by";
 	var told: [64]bool = @splat(false);
@@ -852,6 +903,13 @@ fn appendActions(message: *const json.Json, list: c_int, verb: []const u8, given
 			const item = message.element(list, @intCast(i));
 
 			dropFind(message, message.get(item, if (given) "to" else "by"), message.get(item, "name"), out);
+		}
+	}
+	if (std.mem.eql(u8, verb, "drops")) {
+		for (0..count) |i| {
+			const item = message.element(list, @intCast(i));
+
+			told[i] = saysPut(message, message.get(item, "by"), message.get(item, "name"), out);
 		}
 	}
 	for (0..count) |i| {
@@ -906,6 +964,11 @@ fn appendInventory(message: *const json.Json, event: c_int, out: *json.Buffer) v
 
 		if (message.typeOf(list) == .array)
 			appendActions(message, list, action.verb, std.mem.eql(u8, action.key, "given"), &first, out);
+	}
+	// With nothing left to say, the line break before the event goes too.
+	if (first and std.mem.endsWith(u8, out.items(), "\n")) {
+		out.length -= 1;
+		out.data.?[out.length] = 0;
 	}
 }
 
